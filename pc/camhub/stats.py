@@ -81,6 +81,10 @@ def kinds_of(event):
         return ["activity", "person"] if event.get("person") else ["activity"]
     if t == "person":
         return ["person"]
+    if t == "doorbell":
+        return ["activity", "person"]
+    if t == "doorbell_motion":
+        return ["activity", "person"] if event.get("person") else ["activity"]
     if t == "known_person":
         return ["family"]
     if t in ("stranger", "returning_stranger"):

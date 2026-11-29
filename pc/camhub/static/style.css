@@ -582,3 +582,14 @@ h2.has-help { display: flex; align-items: center; gap: 6px; }
   body > nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 16;
     transform: translateZ(0); will-change: transform; backface-visibility: hidden; }
 }
+
+/* Ring doorbell (ring.js) */
+.ring-card h3 { font-size: 14px; margin: 16px 0 8px; }
+.ring-devs { display: flex; flex-direction: column; gap: 6px; }
+.ring-recent { display: flex; flex-direction: column; gap: 8px; }
+.ring-ev { display: flex; align-items: center; gap: 10px; }
+.ring-ev img, .ring-nopic { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; background: var(--panel-2); flex: none; }
+.ring-ev > span { flex: 1; min-width: 0; }
+.ring-tile .ring-pic { touch-action: auto; }
+.ring-tile .cam-tools { gap: 8px 12px; }
+.ring-card .ring-wide { grid-template-columns: 1fr; }

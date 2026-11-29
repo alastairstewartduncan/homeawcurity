@@ -41,6 +41,7 @@ from .presence import clean_schedule, in_schedule
 log = logging.getLogger("camhub.homelinks")
 
 EVENTS = [
+    ("doorbell", "The Ring doorbell is pressed"),
     ("stranger", "Someone it doesn't recognise"),
     ("person", "Any person"),
     ("motion", "Any movement"),
@@ -88,6 +89,12 @@ def event_keys(e):
     t = e.get("type") or ""
     keys = set()
     if t == "clip_started":
+        keys.add("motion")
+        if e.get("person"):
+            keys.add("person")
+    if t == "doorbell":
+        keys.update(("doorbell", "person"))
+    if t == "doorbell_motion":
         keys.add("motion")
         if e.get("person"):
             keys.add("person")

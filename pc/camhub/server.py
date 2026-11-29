@@ -147,6 +147,8 @@ def create_app(hub):
             "min_free_gb": config.storage.get("min_free_gb"),
             "presence": hub.presence.state() if getattr(hub, "presence", None) else None,
             "health": hub.health.status() if getattr(hub, "health", None) else [],
+            # Ring doorbells: not live cameras, but their recordings and alerts have names.
+            "extra_cameras": hub.ring.camera_list() if getattr(hub, "ring", None) else [],
         }
 
     # Home/away mode and health alerts (alerts_api.py).
@@ -161,6 +163,10 @@ def create_app(hub):
     if getattr(hub, "home_links", None):
         from .homelinks import add_home_link_routes
         add_home_link_routes(app, hub)
+    # Ring doorbell through Ring's servers (ring.py): off until signed in.
+    if getattr(hub, "ring", None) is not None:
+        from .ring import add_ring_routes
+        add_ring_routes(app, hub)
 
     def cam_or_404(cam_id):
         cam = hub.cameras.get(cam_id)

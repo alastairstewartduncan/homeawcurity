@@ -81,6 +81,9 @@ class Hub:
         self.updater = Updater(config, os.path.dirname(config.path), hub=self)
         from .homelinks import HomeLinks
         self.home_links = HomeLinks(self)
+        # Ring doorbell, through Ring's servers: off until you sign in (ring.py).
+        from .ring import RingDoorbell
+        self.ring = RingDoorbell(self)
         # Away-from-home access: an encrypted port for paired phones (remote.py).
         from .remote import RemoteAccess
         self.remote = RemoteAccess(config, self.events)
@@ -116,6 +119,7 @@ class Hub:
         self.stats.start()
         self.updater.start()
         self.home_links.start()
+        self.ring.start()
         for cam in self.cameras.values():
             cam.start()
 
@@ -127,6 +131,7 @@ class Hub:
         self.tv.stop_all()
         self.updater.stop()
         self.home_links.stop()
+        self.ring.stop()
         self.remote.stop()
         for cam in self.cameras.values():
             cam.stop()

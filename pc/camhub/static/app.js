@@ -127,6 +127,7 @@ function buildLive() {
     setupPositions(el, c.id);
     wrap.appendChild(el);
   }
+  if (window.ringLiveTiles) window.ringLiveTiles(wrap);
   updateLive();
 }
 
@@ -511,7 +512,7 @@ function renderClips() {
       : `Nothing was recorded on ${esc(fmtDay(currentDay))}.`}</div>`;
     updateSelBar(); return;
   }
-  const multi = status.cameras.length > 1;
+  const multi = allCams().length > 1;
   for (const c of list) {
     const b = document.createElement('button'); b.className = 'clip';
     b.classList.toggle('current', playing === c.id);
@@ -614,7 +615,9 @@ $('#sel-delete').addEventListener('click', async () => {
   await loadDays();
   updateSelBar();
 });
-function camName(id) { const c = status.cameras.find(x => x.id === id); return c ? c.name : id; }
+// Cameras plus Ring doorbells (which have recordings and alerts, but no live stream here).
+function allCams() { return status.cameras.concat(status.extra_cameras || []); }
+function camName(id) { const c = allCams().find(x => x.id === id); return c ? c.name : id; }
 
 function openClip(id) {
   playing = id;
@@ -727,6 +730,7 @@ const SETTINGS_SECTIONS = [
   ['cameras', 'Cameras and motion', '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 8v8l-5-2.5"/>'],
   ['privacy', 'Privacy areas', '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/>'],
   ['alerts', 'Alerts', '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>'],
+  ['ring', 'Ring doorbell', '<rect x="7" y="3" width="10" height="18" rx="3"/><circle cx="12" cy="9" r="2.2"/><circle cx="12" cy="16" r="1.6"/>'],
   ['smarthome', 'Smart home', '<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/><path d="M10 19v-4h4v4"/>'],
   ['storage', 'Recordings and backup', '<ellipse cx="12" cy="6" rx="7.5" ry="2.5"/><path d="M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>'],
   ['away', 'Away from home and TV', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>'],
@@ -752,6 +756,7 @@ async function buildSettings() {
   }
   if (!status.cameras.length) groups.privacy.push(note('Set up a camera first, then cover parts of its picture here.'));
   if (window.alertCards) for (const card of await window.alertCards()) groups.alerts.push(card);
+  if (window.ringCard) groups.ring.push(await window.ringCard());
   if (window.homeLinksCard) groups.smarthome.push(await window.homeLinksCard());
   groups.storage.push(storageCard());
   if (window.backupCard) groups.storage.push(await backupCard());
@@ -1097,7 +1102,7 @@ async function loadLatest() {
   box.classList.toggle('hidden', !status.cameras.length);
   const list = $('.le-list', box);
   if (!clips.length) { list.innerHTML = '<p class="muted small">Nothing recorded yet. New recordings show up here.</p>'; return; }
-  const multi = status.cameras.length > 1;
+  const multi = allCams().length > 1;
   list.innerHTML = '';
   for (const c of clips.slice(0, 8)) {
     const what = c.summary || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Movement');
@@ -1132,16 +1137,25 @@ function steerHint() {
 }
 
 // ---------- status and live events ----------
+let lastExtra = null;
 async function refreshStatus() {
   try {
     status = await api('/api/status');
     updateLive();
     if (window.onAlertStatus) window.onAlertStatus(status);
     const sel = $('#cam-filter');
-    sel.classList.toggle('hidden', status.cameras.length < 2);
-    if (sel.options.length !== status.cameras.length + 1) {
+    const cams = allCams();
+    // A Ring doorbell added or removed: redraw the Live tab's tiles.
+    const extra = (status.extra_cameras || []).map(c => c.id).join(',');
+    if (extra !== lastExtra) {
+      const first = lastExtra === null; lastExtra = extra;
+      if (!first && window.ringLiveTiles) window.ringLiveTiles($('#live'));
+    }
+    sel.classList.toggle('hidden', cams.length < 2);
+    if (sel.options.length !== cams.length + 1) {
       sel.innerHTML = '<option value="">All cameras</option>' +
-        status.cameras.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+        cams.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+      sel.value = camFilter;
     }
   } catch (e) { /* offline: try again shortly */ }
 }
@@ -1166,7 +1180,8 @@ function listen() {
     if (e.type === 'clip_saved' || e.type === 'clip_started' || e.type === 'clip_described') refreshLatest(true);
     if (window.onAlertEvent) window.onAlertEvent(e);
     if (window.onSummaryEvent) window.onSummaryEvent(e);
-    if (e.smart && window.onSmartEvent) window.onSmartEvent(e);
+    if (e.ring && window.onRingEvent) window.onRingEvent(e);
+    else if (e.smart && window.onSmartEvent) window.onSmartEvent(e);
     if (e.type === 'clip_saved' && !$('#tab-recordings').classList.contains('hidden') && !playing) loadDays();
   };
 }

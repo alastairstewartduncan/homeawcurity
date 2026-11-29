@@ -10,7 +10,7 @@
   const st = {days: 7, camera: '', heat: 'people'};
   let data = null, health = null, wrap = null;
 
-  const hourName = (hr) => hr === 0 ? '12am' : hr < 12 ? `${hr}am` : hr === 12 ? '12pm' : `${hr - 12}pm`;
+  const hourName = (hr) => `${String(hr).padStart(2, '0')}:00`;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
   const dayLabel = (d) => new Date(d + 'T12:00:00').toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'});
   const narrow = () => matchMedia('(max-width: 760px)').matches;
@@ -280,7 +280,7 @@
       const cls = !s ? 'none' : s.online >= 0.99 ? 'ok' : s.online > 0 ? 'warn' : 'bad';
       const c = h(`<i class="${cls}"></i>`);
       const when = new Date(t * 1000);
-      hover(c, () => `<b>${when.toLocaleString([], {weekday: 'short', hour: 'numeric'})}</b><br>` +
+      hover(c, () => `<b>${when.toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}</b><br>` +
         (!s ? 'No data (the PC was off or just started)' : `Online ${Math.round(s.online * 100)}% of the hour` +
           (s.fps != null ? `<br>${s.fps.toFixed(1)} pictures a second` : '')));
       box.appendChild(c);
@@ -320,7 +320,7 @@
         const p = pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
         cross.setAttribute('x1', x(p.t)); cross.setAttribute('x2', x(p.t));
         dot.setAttribute('cx', x(p.t)); dot.setAttribute('cy', y(p[key]));
-        showTip(e, `<b>${new Date(p.t * 1000).toLocaleString([], {weekday: 'short', hour: 'numeric'})}</b><br>${esc(fmt(p[key]))}`);
+        showTip(e, `<b>${new Date(p.t * 1000).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}</b><br>${esc(fmt(p[key]))}`);
       };
       hit.addEventListener('mousemove', move);
       hit.addEventListener('touchmove', move, {passive: true});

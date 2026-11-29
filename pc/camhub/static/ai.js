@@ -9,7 +9,7 @@ function busy(btn, text) { const old = btn.textContent; btn.disabled = true; btn
 function fmtWhen(iso) {
   const d = new Date(iso); if (isNaN(d)) return iso || '';
   const today = new Date().toDateString() === d.toDateString();
-  return d.toLocaleString([], today ? {hour: '2-digit', minute: '2-digit'} : {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+  return d.toLocaleString([], today ? {hourCycle: 'h23', hour: '2-digit', minute: '2-digit'} : {day: 'numeric', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit'});
 }
 
 async function loadAi() {
@@ -452,7 +452,7 @@ function buildAsk() {
       for (const c of r.clips) {
         const t = new Date(c.start);
         const b = el(`<button class="clip"><div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb?w=480')"></div>
-          <div class="meta"><span>${esc(t.toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'}))} · ${esc(camName(c.camera))}</span></div>
+          <div class="meta"><span>${esc(t.toLocaleString([], {weekday: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit'}))} · ${esc(camName(c.camera))}</span></div>
           ${c.summary ? `<div class="ai-summary">${esc(c.summary)}</div>` : ''}</button>`);
         b.addEventListener('click', () => goToClip(c.id));
         list.append(b);

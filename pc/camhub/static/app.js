@@ -36,6 +36,12 @@ function fmtDay(d) {
   if (diff === 1) return 'Yesterday';
   return dt.toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 }
+// Times are shown the same way everywhere: 24-hour clock, no seconds (e.g. 13:05).
+const hhmm = (d) => new Date(d).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+function store(k, v) {
+  try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* private window */ }
+  return null;
+}
 function toast(text) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
   document.body.appendChild(t); setTimeout(() => t.remove(), 5000);
@@ -124,14 +130,14 @@ function updateLive() {
     why.classList.toggle('hidden', c.online || !c.problem);
     $('.ptz', el).classList.toggle('hidden', !c.ptz);
     $('.ptz-speed', el).classList.toggle('hidden', !c.ptz);
+    $('.cam-tools', el).classList.toggle('hidden', !c.ptz);
+    $('.ov-home', el).classList.toggle('hidden', !c.ptz);
+    el.classList.toggle('has-ptz', !!c.ptz);
     $('.lens', el).classList.toggle('hidden', !c.ptz_zoom);
     $('.talk', el).classList.toggle('hidden', !c.talk);
     $('.positions', el).classList.toggle('hidden', !c.ptz);
     if (c.ptz && el.renderPositions) el.renderPositions(c);
   }
-  const s = status.storage;
-  if (s) $('#storage').textContent = `Recordings ${fmtBytes(s.recordings_bytes)} · ${fmtBytes(s.disk_free)} free`;
-  $('#version').textContent = 'v' + ((status.version || {}).version || 'dev');
 }
 
 function setupPtz(el, camId) {
@@ -143,6 +149,22 @@ function setupPtz(el, camId) {
     holdButton(b, () => send({action: 'move', pan: x * speed(), tilt: y * speed()}), () => send({action: 'stop'}));
   });
   $('.ptz .home', el).addEventListener('click', () => send({action: 'home'}));
+  $('.ov-home', el).addEventListener('click', () => send({action: 'home'}));
+  // Dragging the picture (when it isn't zoomed in) turns the camera, like dragging a map:
+  // drag right to look further left. Only one move is sent each time the direction changes.
+  let dir = '';
+  el.steer = {
+    available: () => el.classList.contains('has-ptz'),
+    move(dx, dy) {
+      const ax = Math.abs(dx) > 24 ? -Math.sign(dx) : 0, ay = Math.abs(dy) > 24 ? Math.sign(dy) : 0;
+      const d = `${ax},${ay}`;
+      if (d === (dir || '0,0')) return;
+      dir = d;
+      if (d === '0,0') send({action: 'stop'});
+      else send({action: 'move', pan: ax * speed(), tilt: ay * speed()});
+    },
+    end() { if (dir && dir !== '0,0') send({action: 'stop'}); dir = ''; },
+  };
   for (const [cls, dir] of [['.lens-in', 1], ['.lens-out', -1]]) {
     holdButton($(cls, el), () => send({action: 'move', pan: 0, tilt: 0, zoom: dir * speed()}), () => send({action: 'stop'}));
   }
@@ -187,22 +209,28 @@ function setupZoom(el, camId) {
   $('.zoom-in', el).addEventListener('click', () => zoomAt(z * 1.5, ...centre()));
   $('.zoom-out', el).addEventListener('click', () => zoomAt(z / 1.5, ...centre()));
   level.addEventListener('click', () => { z = 1; apply(); });
+  const onTools = (ev) => ev.target.closest && ev.target.closest('.overlay-tools');
   wrap.addEventListener('wheel', ev => {
+    if (onTools(ev)) return;
     ev.preventDefault();
     const r = wrap.getBoundingClientRect();
     zoomAt(z * (ev.deltaY < 0 ? 1.2 : 1 / 1.2), ev.clientX - r.left, ev.clientY - r.top);
   }, {passive: false});
   wrap.addEventListener('dblclick', ev => {
+    if (onTools(ev)) return;
     const r = wrap.getBoundingClientRect();
     if (z > 1) { z = 1; apply(); } else zoomAt(2.5, ev.clientX - r.left, ev.clientY - r.top);
   });
   // Drag to look around when zoomed in; pinch with two fingers to zoom.
   const pts = new Map();
-  let pinch = null;
+  let pinch = null, steerFrom = null;
   wrap.addEventListener('pointerdown', ev => {
+    if (onTools(ev)) return;
     wrap.setPointerCapture(ev.pointerId);
     pts.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    steerFrom = pts.size === 1 && z === 1 && el.steer && el.steer.available() ? [ev.clientX, ev.clientY] : null;
     if (pts.size === 2) {
+      if (steerFrom) { steerFrom = null; el.steer.end(); }
       const [a, b] = [...pts.values()];
       pinch = {d: Math.hypot(a[0] - b[0], a[1] - b[1]), z};
     }
@@ -218,10 +246,14 @@ function setupZoom(el, camId) {
       zoomAt(pinch.z * d / pinch.d, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top);
       return;
     }
+    if (steerFrom) { el.steer.move(ev.clientX - steerFrom[0], ev.clientY - steerFrom[1]); return; }
     if (z > 1) { ox += ev.clientX - p[0]; oy += ev.clientY - p[1]; apply(); }
     pts.set(ev.pointerId, [ev.clientX, ev.clientY]);
   });
-  const end = ev => { pts.delete(ev.pointerId); if (pts.size < 2) pinch = null; };
+  const end = ev => {
+    pts.delete(ev.pointerId); if (pts.size < 2) pinch = null;
+    if (steerFrom && !pts.size) { steerFrom = null; el.steer.end(); }
+  };
   wrap.addEventListener('pointerup', end);
   wrap.addEventListener('pointercancel', end);
   window.addEventListener('resize', apply);
@@ -302,15 +334,16 @@ function setupPositions(el, camId) {
 function setupListen(el, camId) {
   const b = $('.listen', el);
   let ctl = null;
+  const label = (t) => { b.title = t; b.setAttribute('aria-label', t); };
   const off = () => {
     if (ctl) { ctl.abort(); ctl = null; }
-    b.setAttribute('aria-pressed', 'false'); b.textContent = '🔈 Listen';
+    b.setAttribute('aria-pressed', 'false'); b.classList.remove('waiting'); label('Listen');
   };
   b.addEventListener('click', async () => {
     if (ctl) { off(); return; }
     ctl = new AbortController();
     const mine = ctl;
-    b.setAttribute('aria-pressed', 'true'); b.textContent = '🔊 Listening…';
+    b.setAttribute('aria-pressed', 'true'); b.classList.add('waiting'); label('Connecting to the sound…');
     const ac = new (window.AudioContext || window.webkitAudioContext)();
     mine.signal.addEventListener('abort', () => ac.close());
     try {
@@ -319,7 +352,7 @@ function setupListen(el, camId) {
         const j = await r.json().catch(() => ({}));
         throw new Error(j.detail || r.statusText);
       }
-      b.textContent = '🔊 Stop listening';
+      b.classList.remove('waiting'); label('Stop listening');
       const rate = parseInt(r.headers.get('X-Sample-Rate') || '8000', 10);
       const reader = r.body.getReader();
       let next = 0, spare = null;
@@ -423,21 +456,30 @@ function setupTalk(el, camId) {
 }
 
 // ---------- recordings ----------
+let pickedDay = false;   // a day chosen with the date picker, kept even if nothing was recorded then
 async function loadDays() {
   const days = await api('/api/days' + (camFilter ? `?camera=${camFilter}` : ''));
   const wrap = $('#days'); wrap.innerHTML = '';
-  if (!days.length) {
+  const pick = $('#day-pick');
+  if (days.length) { pick.min = days[days.length - 1].date; pick.max = days[0].date; }
+  if (!days.length && !pickedDay) {
     selecting = false; selected.clear(); updateSelBar();
     $('#clips').innerHTML = '<div class="empty">No recordings yet. Clips appear here when the camera sees movement.</div>'; return;
   }
-  if (!currentDay || !days.find(d => d.date === currentDay)) currentDay = days[0].date;
-  for (const d of days) {
+  if (!currentDay || (!pickedDay && !days.find(d => d.date === currentDay))) currentDay = days[0].date;
+  pick.value = currentDay;
+  $('.day-pick-text').textContent = days.slice(0, 7).find(d => d.date === currentDay) ? 'Pick a day' : fmtDay(currentDay);
+  $('.day-pick').classList.toggle('active', !days.slice(0, 7).find(d => d.date === currentDay));
+  // The last week as buttons; older days are in the date picker.
+  for (const d of days.slice(0, 7)) {
     const b = document.createElement('button');
     b.textContent = `${fmtDay(d.date)} (${d.count})`;
     b.classList.toggle('active', d.date === currentDay);
-    b.addEventListener('click', () => { currentDay = d.date; selected.clear(); lastPicked = null; loadDays(); });
+    b.addEventListener('click', () => { currentDay = d.date; pickedDay = false; selected.clear(); lastPicked = null; loadDays(); });
     wrap.appendChild(b);
   }
+  const act = $('button.active', wrap);
+  if (act) act.scrollIntoView({block: 'nearest', inline: 'nearest'});
   await loadClips();
 }
 
@@ -452,7 +494,11 @@ function visibleClips() { return clipList.filter(c => filter === 'all' || c.pers
 function renderClips() {
   const wrap = $('#clips'); wrap.innerHTML = '';
   const list = visibleClips();
-  if (!list.length) { wrap.innerHTML = '<div class="empty">Nothing here for this day.</div>'; return; }
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty">${clipList.length ? 'No recordings with people on this day.'
+      : `Nothing was recorded on ${esc(fmtDay(currentDay))}.`}</div>`;
+    updateSelBar(); return;
+  }
   const multi = status.cameras.length > 1;
   for (const c of list) {
     const b = document.createElement('button'); b.className = 'clip';
@@ -460,7 +506,7 @@ function renderClips() {
     const t = new Date(c.start);
     b.innerHTML = `<div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb?w=480')">
         <span class="badge ${c.person ? 'person' : ''}">${c.person ? 'Person' : 'Motion'}</span></div>
-      <div class="meta"><span>${t.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'})}${multi ? ' · ' + camName(c.camera) : ''}</span>
+      <div class="meta"><span class="when">${hhmm(t)}${multi ? ' · ' + esc(camName(c.camera)) : ''}</span>
       <span class="muted">${fmtDur(c.duration)}</span></div>
       ${c.summary ? `<div class="ai-summary" title="Described by AI">${esc(c.summary)}</div>` : ''}
       ${(c.seen || []).length ? `<div class="clip-seen">${c.seen.map(s => `<span class="pill">${esc(s)}</span>`).join(' ')}</div>` : ''}`;
@@ -565,8 +611,10 @@ function openClip(id) {
   v.src = `/api/clips/${id}/video`;
   v.play().catch(() => {});
   const when = c ? new Date(c.start) : null;
-  $('#player-title').textContent = when
-    ? `${camName(c.camera)} · ${when.toLocaleString()} · ${c.summary || (c.person ? 'Person' : 'Motion')}` : id;
+  $('#player-title').innerHTML = when
+    ? `<b>${esc(camName(c.camera))} · ${esc(fmtDay(c.start.slice(0, 10)))} ${esc(hhmm(when))}</b>
+       <span class="muted">${esc(c.summary || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Motion'))}</span>` : esc(id);
+  closeMenu();
   $('#describe').classList.toggle('hidden', !c || !!c.summary || !window.describeClip);
   $('#download').href = `/api/clips/${id}/video?download=1`;
   $('#photo').href = `/api/clips/${id}/thumb?w=0`;
@@ -576,7 +624,33 @@ function openClip(id) {
   $('#prev').disabled = i <= 0; $('#next').disabled = i < 0 || i >= list.length - 1;
   history.replaceState(null, '', '#clip=' + id);
 }
+function closeMenu() {
+  $('#player-menu').classList.add('hidden'); $('#player-more').setAttribute('aria-expanded', 'false');
+}
+$('#player-more').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = $('#player-menu').classList.contains('hidden');
+  $('#player-menu').classList.toggle('hidden', !open); $('#player-more').setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenu(); });
+$$('#player-menu a').forEach(a => a.addEventListener('click', () => setTimeout(closeMenu, 50)));
+// Swipe the video left for the next (older) recording, right for the newer one.
+(function swipe() {
+  const v = $('#video'); let start = null;
+  v.addEventListener('touchstart', (e) => {
+    const t = e.touches[0], r = v.getBoundingClientRect();
+    // Not on the video's own controls along the bottom.
+    start = e.touches.length === 1 && t.clientY < r.bottom - 70 ? [t.clientX, t.clientY, Date.now()] : null;
+  }, {passive: true});
+  v.addEventListener('touchend', (e) => {
+    if (!start) return;
+    const t = e.changedTouches[0], dx = t.clientX - start[0], dy = t.clientY - start[1];
+    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - start[2] < 600) step(dx < 0 ? 1 : -1);
+    start = null;
+  }, {passive: true});
+})();
 function closeClip() {
+  closeMenu();
   const v = $('#video'); v.pause(); v.removeAttribute('src'); v.load();
   $('#player').classList.add('hidden'); playing = null;
   history.replaceState(null, '', location.pathname);
@@ -590,7 +664,8 @@ $('#close').addEventListener('click', closeClip);
 $('#prev').addEventListener('click', () => step(-1));
 $('#next').addEventListener('click', () => step(1));
 $('#delete').addEventListener('click', async () => {
-  if (!playing || !confirm('Delete this recording?')) return;
+  closeMenu();
+  if (!playing || !confirm("Delete this recording? This can't be undone.")) return;
   const id = playing; const list = visibleClips(); const i = list.findIndex(x => x.id === id);
   await api('/api/clips/' + id, {method: 'DELETE'});
   clipList = clipList.filter(x => x.id !== id);
@@ -602,14 +677,25 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && selecting) stopSelect();
     return;
   }
-  if (e.key === 'Escape') closeClip();
+  if (e.key === 'Escape') { if (!$('#player-menu').classList.contains('hidden')) closeMenu(); else closeClip(); }
   if (e.key === 'ArrowLeft' && e.altKey) step(-1);
   if (e.key === 'ArrowRight' && e.altKey) step(1);
 });
 $$('#filter button').forEach(b => b.addEventListener('click', () => {
   filter = b.dataset.f; $$('#filter button').forEach(x => x.classList.toggle('active', x === b)); renderClips();
 }));
-$('#cam-filter').addEventListener('change', (e) => { camFilter = e.target.value; currentDay = null; loadDays(); });
+$('#cam-filter').addEventListener('change', (e) => { camFilter = e.target.value; currentDay = null; pickedDay = false; loadDays(); });
+$('#day-pick').addEventListener('change', (e) => {
+  if (!e.target.value) return;
+  currentDay = e.target.value; pickedDay = true; selected.clear(); lastPicked = null; loadDays();
+});
+// On phones the "Ask your recordings" box stays tucked away until the search button is pressed.
+$('#ask-toggle').addEventListener('click', () => {
+  const ask = $('#ask'); const open = !ask.classList.contains('open');
+  ask.classList.toggle('open', open);
+  $('#ask-toggle').setAttribute('aria-expanded', String(open));
+  if (open) { const i = $('input', ask); if (i) i.focus(); }
+});
 
 // ---------- settings ----------
 const FIELDS = [
@@ -623,25 +709,156 @@ const FIELDS = [
   ['max_clip_minutes', 'Longest single clip (minutes)', 'number', 'Long activity is split into clips of this length.', 1, 60, 1],
 ];
 
+// Settings come in sections, one shown at a time: a menu down the side on the PC, a row of
+// buttons along the top on phones.
+const SETTINGS_SECTIONS = [
+  ['cameras', 'Cameras and motion', '<rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 8v8l-5-2.5"/>'],
+  ['privacy', 'Privacy areas', '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/>'],
+  ['alerts', 'Alerts', '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>'],
+  ['smarthome', 'Smart home', '<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/><path d="M10 19v-4h4v4"/>'],
+  ['storage', 'Recordings and backup', '<ellipse cx="12" cy="6" rx="7.5" ry="2.5"/><path d="M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>'],
+  ['away', 'Away from home and TV', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>'],
+  ['app', 'Updates and look', '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'],
+];
+let settingsSection = store('settings-section') || 'cameras';
+let settingsBuilding = null;
+
 async function loadSettings() {
-  const wrap = $('#settings'); wrap.innerHTML = '';
-  wrap.appendChild(await camerasCard());
+  // Opening the tab twice quickly shouldn't build everything twice.
+  if (settingsBuilding) return settingsBuilding;
+  settingsBuilding = buildSettings().finally(() => { settingsBuilding = null; });
+  return settingsBuilding;
+}
+
+async function buildSettings() {
+  const groups = Object.fromEntries(SETTINGS_SECTIONS.map(([k]) => [k, []]));
+  groups.cameras.push(await camerasCard());
   for (const c of status.cameras) {
     const s = await api(`/api/cameras/${c.id}/settings`);
-    wrap.appendChild(settingsCard(c, s.motion));
-    if (window.privacyCard) wrap.appendChild(await window.privacyCard(c));
+    groups.cameras.push(settingsCard(c, s.motion));
+    if (window.privacyCard) groups.privacy.push(await window.privacyCard(c));
   }
-  if (window.alertCards) for (const card of await window.alertCards()) wrap.appendChild(card);
-  if (window.homeLinksCard) wrap.appendChild(await window.homeLinksCard());
-  wrap.appendChild(storageCard());
-  if (window.backupCard) wrap.appendChild(await backupCard());
-  if (window.summaryCard) wrap.appendChild(await window.summaryCard());
-  if (window.tvCard) wrap.appendChild(window.tvCard());
-  if (window.remoteCard) wrap.appendChild(await window.remoteCard());
-  if (window.updatesCard) wrap.appendChild(await window.updatesCard());
-  if (window.appearanceCard) wrap.appendChild(window.appearanceCard());
-  wrap.appendChild(aboutCard());
+  if (!status.cameras.length) groups.privacy.push(note('Set up a camera first, then cover parts of its picture here.'));
+  if (window.alertCards) for (const card of await window.alertCards()) groups.alerts.push(card);
+  if (window.homeLinksCard) groups.smarthome.push(await window.homeLinksCard());
+  groups.storage.push(storageCard());
+  if (window.backupCard) groups.storage.push(await backupCard());
+  if (window.summaryCard) groups.storage.push(await window.summaryCard());
+  if (window.remoteCard) groups.away.push(await window.remoteCard());
+  if (window.tvCard) groups.away.push(window.tvCard());
+  if (window.updatesCard) groups.app.push(await window.updatesCard());
+  if (window.appearanceCard) groups.app.push(window.appearanceCard());
+  groups.app.push(aboutCard());
+
+  const wrap = $('#settings'), nav = $('#settings-nav');
+  wrap.innerHTML = ''; nav.innerHTML = '';
+  if (!groups[settingsSection] || !groups[settingsSection].length) settingsSection = 'cameras';
+  for (const [key, name, icon] of SETTINGS_SECTIONS) {
+    if (!groups[key].length) continue;
+    const pane = document.createElement('div');
+    pane.className = 'settings settings-pane'; pane.dataset.sec = key; pane.id = 'set-' + key;
+    pane.setAttribute('role', 'tabpanel');
+    pane.innerHTML = `<h1 class="pane-title">${esc(name)}</h1>`;
+    for (const card of groups[key]) pane.appendChild(card);
+    wrap.appendChild(pane);
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.sec = key; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', pane.id);
+    b.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${esc(name)}</span>`;
+    b.addEventListener('click', () => showSettingsSection(key, true));
+    nav.appendChild(b);
+  }
+  setupAutoSave(wrap);
+  tuckHelp(wrap);
+  showSettingsSection(settingsSection);
 }
+
+function showSettingsSection(key, user) {
+  settingsSection = key; store('settings-section', key);
+  $$('#settings-nav button').forEach(b => {
+    const on = b.dataset.sec === key;
+    b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on));
+    if (on && user) b.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
+  });
+  $$('#settings .settings-pane').forEach(p => p.classList.toggle('hidden', p.dataset.sec !== key));
+  if (user) window.scrollTo({top: 0});
+}
+// Brings a settings card into view, switching to its section first.
+window.revealSettingsCard = function (card) {
+  const pane = card.closest('.settings-pane');
+  if (pane) showSettingsSection(pane.dataset.sec);
+  card.scrollIntoView({behavior: 'smooth', block: 'start'});
+};
+
+function note(text) {
+  const d = document.createElement('div'); d.className = 'card wide muted'; d.textContent = text; return d;
+}
+
+// ---------- settings that save by themselves ----------
+// These cards save a moment after anything in them changes, so their Save button is hidden.
+// The motion and alert-hours cards keep theirs too, because drawing an area or removing a
+// row of times isn't a change to a field.
+const AUTO_SAVE = [
+  ['.save-storage'], ['.save-health'], ['.ns-save'], ['.up-save'],
+  ['.bk-save', {skip: (t) => t.id === 'bk-pick' && !t.value}],
+  ['.save-presence', {keep: true}], ['.save-motion', {keep: true}],
+];
+function setupAutoSave(root) {
+  for (const card of $$('.card', root)) {
+    const rule = AUTO_SAVE.find(([sel]) => $(sel, card));
+    if (!rule || card.dataset.autosave) continue;
+    const [sel, opt = {}] = rule;
+    card.dataset.autosave = '1';
+    let timer = null;
+    card.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (!t.matches('input, select, textarea') || t.type === 'file' || (opt.skip && opt.skip(t))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { const b = $(sel, card); if (b && !b.disabled) b.click(); }, 600);
+    });
+    if (opt.keep) continue;
+    // Some cards redraw themselves after saving; keep the button hidden when they do.
+    const hide = () => {
+      const b = $(sel, card); if (!b || b.classList.contains('hidden')) return;
+      b.classList.add('hidden');
+      if (!$('.autosave-note', card)) b.insertAdjacentHTML('afterend', '<span class="autosave-note muted small">Changes save by themselves.</span>');
+    };
+    hide();
+    new MutationObserver(hide).observe(card, {childList: true, subtree: true});
+  }
+}
+
+// ---------- help text tucked behind an (i) button ----------
+// Long explanations under a card's title are hidden until asked for, so the switches come first.
+function tuckHelp(root) {
+  for (const card of $$('.card', root)) {
+    const h2 = $(':scope > h2', card);
+    if (!h2) continue;
+    const long = $$(':scope > p, :scope > .smart-opts + p.small, :scope > p.small', card)
+      .filter(p => !p.dataset.tucked && !p.classList.contains('warn-box') && !$('input, select, button, a', p)
+        && p.textContent.trim().length > 150);
+    if (!long.length) continue;
+    long.forEach(p => { p.dataset.tucked = '1'; p.classList.add('tucked'); });
+    if ($('.help-btn', h2)) continue;
+    h2.classList.add('has-help');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'help-btn'; b.setAttribute('aria-expanded', 'false');
+    b.title = 'How this works'; b.setAttribute('aria-label', 'How this works');
+    b.innerHTML = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.1"/></svg>';
+    b.addEventListener('click', () => {
+      const open = !card.classList.contains('help-open');
+      card.classList.toggle('help-open', open); b.setAttribute('aria-expanded', String(open));
+    });
+    h2.appendChild(b);
+  }
+}
+window.tuckHelp = tuckHelp;
+// The Smart tab redraws its cards as you use it, so tuck the help again each time.
+(function watchSmart() {
+  const box = $('#smart'); if (!box) return;
+  let t = null;
+  new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => tuckHelp(box), 30); })
+    .observe(box, {childList: true, subtree: true});
+})();
 
 function versionText() {
   const v = (status.version || {}).version || 'dev';
@@ -655,7 +872,7 @@ function aboutCard() {
   const built = v.built ? new Date(v.built) : null;
   card.innerHTML = `<h2>About</h2>
     <p><b>A.S.D Home Security ${esc(versionText())}</b> on this PC${built && !isNaN(built) ?
-      `, built ${esc(built.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}))}` : ''}.</p>
+      `, built ${esc(built.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23'}))}` : ''}.</p>
     ${phone ? `<p>Phone app: version ${esc(phone)}.</p>` : ''}
     <p class="muted">Each new download has a higher version number. Updates install by themselves (see
       Updates above), or run the newest HomeCameraSetup.exe from the
@@ -835,7 +1052,7 @@ function settingsCard(cam, m) {
   $('.undo', zh).addEventListener('click', () => { draft.pop(); draw(); });
   window.addEventListener('resize', draw);
 
-  const save = document.createElement('button'); save.className = 'primary'; save.textContent = 'Save settings';
+  const save = document.createElement('button'); save.className = 'primary save-motion'; save.textContent = 'Save areas';
   save.style.marginTop = '12px';
   save.addEventListener('click', async () => {
     if (draft.length >= 3) { zones.push({name: `Area ${zones.length + 1}`, points: draft}); draft = []; }
@@ -846,6 +1063,60 @@ function settingsCard(cam, m) {
   });
   card.appendChild(save);
   return card;
+}
+
+// ---------- latest recordings beside (PC) or under (phone) the live picture ----------
+let latestTimer = null;
+function refreshLatest(soon) {
+  clearTimeout(latestTimer);
+  latestTimer = setTimeout(loadLatest, soon ? 1500 : 0);
+}
+async function loadLatest() {
+  const box = $('#live-events'); if (!box) return;
+  let clips = [];
+  try {
+    const days = await api('/api/days');
+    // Today's, topped up from the day before so the list isn't empty first thing in the morning.
+    for (const d of days.slice(0, 2)) {
+      if (clips.length >= 8) break;
+      clips = clips.concat(await api('/api/clips?' + new URLSearchParams({date: d.date})));
+    }
+  } catch (e) { return; }
+  box.classList.toggle('hidden', !status.cameras.length);
+  const list = $('.le-list', box);
+  if (!clips.length) { list.innerHTML = '<p class="muted small">Nothing recorded yet. New recordings show up here.</p>'; return; }
+  const multi = status.cameras.length > 1;
+  list.innerHTML = '';
+  for (const c of clips.slice(0, 8)) {
+    const what = c.summary || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Movement');
+    const b = document.createElement('button'); b.className = 'le-item';
+    b.innerHTML = `<span class="le-thumb" style="background-image:url('/api/clips/${encodeURIComponent(c.id)}/thumb?w=320')"></span>
+      <span class="le-text"><b>${esc(fmtDay(c.start.slice(0, 10)))} ${esc(hhmm(c.start))}</b>
+        <span class="le-what ${c.person ? 'person' : ''}">${esc(what)}</span>
+        <span class="muted small">${multi ? esc(camName(c.camera)) + ' · ' : ''}${esc(fmtDur(c.duration))}</span></span>`;
+    b.addEventListener('click', () => goToClipFromLive(c.id));
+    list.appendChild(b);
+  }
+}
+$('#live-events .le-all').addEventListener('click', () => showTab('recordings'));
+
+// Opens a recording from anywhere: the Recordings tab on its day, with the player open.
+async function goToClipFromLive(id) {
+  const d = id.split('_').slice(-2)[0];
+  currentDay = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+  pickedDay = true;
+  showTab('recordings');
+  await loadDays();
+  openClip(id);
+}
+
+// The first time a phone shows a camera that can turn, say that the picture can be swiped.
+function steerHint() {
+  if (store('steer-hint') || !matchMedia('(max-width: 760px)').matches) return;
+  const el = $('#live .cam.has-ptz'); if (!el) return;
+  store('steer-hint', '1');
+  const h = $('.steer-hint', el); h.classList.remove('hidden');
+  setTimeout(() => h.classList.add('hidden'), 5000);
 }
 
 // ---------- status and live events ----------
@@ -880,6 +1151,7 @@ function listen() {
       if (window.refreshAiActivity && !$('#tab-ai').classList.contains('hidden')) window.refreshAiActivity();
     }
     refreshStatus();
+    if (e.type === 'clip_saved' || e.type === 'clip_started' || e.type === 'clip_described') refreshLatest(true);
     if (window.onAlertEvent) window.onAlertEvent(e);
     if (window.onSummaryEvent) window.onSummaryEvent(e);
     if (e.smart && window.onSmartEvent) window.onSmartEvent(e);
@@ -890,14 +1162,10 @@ function listen() {
 (async function init() {
   await refreshStatus();
   buildLive();
+  steerHint();
+  loadLatest();
   listen();
   setInterval(refreshStatus, 15000);
   const m = location.hash.match(/clip=([\w-]+)/);
-  if (m) {
-    const id = m[1]; const d = id.split('_')[1];
-    currentDay = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
-    showTab('recordings');
-    await loadDays();
-    openClip(id);
-  }
+  if (m) await goToClipFromLive(m[1]);
 })();

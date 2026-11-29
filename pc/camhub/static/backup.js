@@ -17,7 +17,7 @@ function backupStatusText(s) {
   if (!s.enabled) return '<span class="muted">Off. Recordings are only on this PC.</span>';
   if (s.state === 'error') return `<span class="warn-text">⚠ ${esc(s.message)}</span>`;
   const last = s.last_copy ? new Date(s.last_copy).toLocaleString(undefined,
-    {weekday: 'short', hour: '2-digit', minute: '2-digit'}) : 'nothing new yet';
+    {weekday: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit'}) : 'nothing new yet';
   return `<span class="ok-text">✓ Working.</span> ${s.clips || 0} clips (${fmtBytes(s.bytes || 0)}) backed up.
     Last copy: ${esc(last)}.`;
 }

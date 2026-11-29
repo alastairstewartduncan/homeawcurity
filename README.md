@@ -19,9 +19,13 @@ Windows recorder and an Android app.
   plays from that moment together.
 - **Watch on TV**: show the cameras live on a Chromecast, Google TV or a smart TV's web browser.
 - **Privacy areas**: cover a neighbour's window or the street with blur or black. They are hidden in
-  the live picture, saved pictures, phone alerts and new recordings (Settings > Privacy).
+  the live picture, saved pictures, phone alerts and new recordings (Settings > Privacy areas).
 - **Live view and recordings** on the PC (in its own window) and on the phone, by day, with
   thumbnails, a "People" filter, download and delete. Tap **Select** (or press and hold a recording on the phone) to tick several, or **Select all** for the day, and delete them in one go.
+- **Easy to find your way around**: the live picture's tools (zoom, listen, talk, save picture, full
+  screen) sit on the picture itself; drag the picture to turn a pan and tilt camera. The latest
+  recordings are listed beside the live picture (under it on a phone). Settings are split into
+  sections, and most of them save as soon as you change them. All times use the 24-hour clock.
 - **Phone alerts** with a snapshot when a recording starts, sent straight from your PC to the app.
 - **Pan and tilt** from the PC and phone, if the camera supports ONVIF PTZ.
 - **Looks after the disk**: deletes clips older than 30 days, and the oldest first if space runs low.
@@ -87,7 +91,7 @@ PowerShell**. It installs Python and FFmpeg, asks for a password and the camera,
 
 ### Off-site backup (OneDrive or Google Drive)
 
-So you keep the footage if the PC is stolen, open **Settings > Off-site backup**, tick
+So you keep the footage if the PC is stolen, open **Settings > Recordings and backup > Off-site backup**, tick
 **Back up recordings**, pick your OneDrive or Google Drive folder and press **Save**.
 
 - The picture from the start of each recording is copied within seconds; the video as soon as
@@ -219,7 +223,7 @@ setting to keep costs down, or run a local model with Ollama for free.
   times when no camera recorded anything are skipped. A camera that recorded nothing at that moment
   says so. **Back to live** returns to the live pictures. Works the same in the phone app.
 - **Watch on TV**:
-  - **Chromecast or Google TV**: in the phone app, press **📺 TV** on the Live tab and choose a camera
+  - **Chromecast or Google TV**: in the phone app, press **TV** (the screen icon at the top) and choose a camera
     (or all cameras together), then your TV. Night summaries have a **Play on TV** button. The TV
     fetches the video straight from the PC, so the phone, TV and PC need to be on the same home
     network. Live view on the TV is a few seconds behind. While casting, the PC turns the live

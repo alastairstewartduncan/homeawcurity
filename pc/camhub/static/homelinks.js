@@ -270,7 +270,7 @@
     const rows = (M.activity || []).slice(0, 8);
     if (!rows.length) return '<p class="muted">Nothing has been switched yet.</p>';
     return rows.map(x => `<div class="hl-log ${x.ok ? '' : 'warn-text'}">${x.ok ? '✓' : '⚠'}
-      ${esc(new Date(x.time).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'}))}:
+      ${esc(new Date(x.time).toLocaleString([], {weekday: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit'}))}:
       ${esc(x.rule)} → ${esc(x.device)}${x.ok ? '' : ': ' + esc(x.message)}</div>`).join('');
   }
 

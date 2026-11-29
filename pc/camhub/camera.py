@@ -298,6 +298,9 @@ def sharpness(img):
 class Camera:
     ANALYZE_FPS = 5
     LIVE_FPS = 10
+    HIRES_REUSE = 0.8     # seconds a full quality picture is reused for
+    PHOTO_QUALITY = 90    # JPEG quality of alert photos and recording pictures
+    PHOTO_MAX_WAIT = 6    # longest an alert waits for its full quality photo (seconds)
 
     def __init__(self, cfg, storage, events, detector, ptz=None):
         self.cfg = cfg  # this camera's dict inside the shared config (edited in place)
@@ -330,6 +333,13 @@ class Camera:
         self._frame_id = 0
         self._frame_cond = threading.Condition()
         self._jpeg_cache = (None, None)
+        # Full quality pictures from the main stream (hires_frame): one made at a time, and
+        # one made moments ago is reused rather than decoded again.
+        self._hires_lock = threading.Lock()
+        self._hires_last = (0.0, False, None)   # (when, sharpest, picture)
+        # Alert pictures: taken from the main stream, then the alert is sent, in order.
+        self._photo_q = queue.Queue(maxsize=20)
+        self._photo_thread = None
         self._mask = None
         self._mask_key = None
         self.motion_level = 0.0
@@ -684,7 +694,9 @@ class Camera:
                                views=self.views_between)
         self.last_activity = time.monotonic()
         log.info("[%s] Recording started (%s)", self.id, trigger)
-        self.events.publish({
+        # The quick picture above is from the small stream. Swap it for a full quality photo
+        # from the main stream before the alert goes out, so the phone shows the sharp one.
+        self._queue_photo(base + ".jpg" if trigger != "continued" else None, boxes, {
             "type": "clip_started", "camera": self.id, "camera_name": self.cfg.get("name") or self.id,
             "clip": clip_id, "trigger": trigger, "person": person,
             "time": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -971,6 +983,16 @@ class Camera:
         """A full quality picture from the main stream, made from the last second or two held
         in memory. Used to recognise faces, which are too small in the live picture.
         sharpest: of the last few pictures, the least blurred (people move, the camera turns)."""
+        with self._hires_lock:
+            when, was_sharpest, img = self._hires_last
+            if img is not None and time.monotonic() - when < self.HIRES_REUSE and (was_sharpest or not sharpest):
+                return img
+            img = self._make_hires(timeout, sharpest)
+            if img is not None:
+                self._hires_last = (time.monotonic(), sharpest, img)
+            return img
+
+    def _make_hires(self, timeout, sharpest):
         with self._lock:
             if not self.stream_online or not self.preroll.gops:
                 return None
@@ -983,7 +1005,7 @@ class Camera:
             data = self.ts.headers() + b"".join(bytes(g[1]) for g in gops)
         cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0", "-an",
                "-vf", "select='not(mod(n\\,5))'", "-fps_mode", "vfr",
-               "-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe", "pipe:1"]
+               "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "pipe:1"]
         try:
             out = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout,
                                  creationflags=NO_WINDOW).stdout
@@ -1006,6 +1028,54 @@ class Camera:
             return None
         return privacy.apply_to_frame(img, self.privacy_recent())
 
+    def photo_jpeg(self, boxes=None, quality=None, timeout=8):
+        """A full quality photo from the main stream as a JPEG, with boxes (0 to 1) marked on
+        it, or None if the main stream has nothing to give."""
+        img = self.hires_frame(timeout=timeout, sharpest=True)
+        if img is None:
+            return None
+        img = img.copy()
+        h, w = img.shape[:2]
+        t = max(2, w // 640)
+        for _, (x1, y1, x2, y2) in boxes or []:
+            cv2.rectangle(img, (int(x1 * w), int(y1 * h)), (int(x2 * w), int(y2 * h)), (0, 200, 255), t)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality or self.PHOTO_QUALITY])
+        return buf.tobytes() if ok else None
+
+    def _queue_photo(self, path, boxes, event):
+        """Takes a full quality photo for the recording at path (when given), then sends event.
+        Done in the background, one at a time, so alerts keep their order and the motion
+        checks never wait for it. Only the recording's own picture is written: no extra disk use."""
+        job = (time.monotonic(), path, list(boxes or []), event)
+        if self._photo_thread is None or not self._photo_thread.is_alive():
+            self._photo_thread = threading.Thread(target=self._photo_loop, name=f"photo-{self.id}", daemon=True)
+            self._photo_thread.start()
+        try:
+            self._photo_q.put_nowait(job)
+        except queue.Full:
+            self.events.publish(event)
+
+    def _photo_loop(self):
+        while True:
+            try:
+                queued, path, boxes, event = self._photo_q.get(timeout=60)
+            except queue.Empty:
+                if self._stop.is_set():
+                    return
+                continue
+            try:
+                # Don't hold an alert back for long: if it's been waiting, send it as it is.
+                if path and os.path.exists(path) and time.monotonic() - queued < self.PHOTO_MAX_WAIT:
+                    data = self.photo_jpeg(boxes, timeout=self.PHOTO_MAX_WAIT)
+                    if data:
+                        tmp = path + ".tmp"
+                        with open(tmp, "wb") as f:
+                            f.write(data)
+                        os.replace(tmp, path)
+            except Exception:
+                log.exception("[%s] Couldn't take the full quality photo", self.id)
+            self.events.publish(event)
+
     def _on_motion(self, frame, now, people):
         m = self.motion
         with self._lock:
@@ -1018,10 +1088,13 @@ class Camera:
                 self.last_activity = now
                 if people and not self.clip.person:
                     self.clip.mark_person()
-                    self.events.publish({"type": "person", "camera": self.id,
-                                         "camera_name": self.cfg.get("name") or self.id,
-                                         "clip": self.clip.clip_id,
-                                         "time": datetime.datetime.now().isoformat(timespec="seconds")})
+                    # The recording began with movement only: retake its photo with the person
+                    # in it, then send the person alert (which shows that photo).
+                    self._queue_photo(self.clip.base + ".jpg", people, {
+                        "type": "person", "camera": self.id,
+                        "camera_name": self.cfg.get("name") or self.id,
+                        "clip": self.clip.clip_id,
+                        "time": datetime.datetime.now().isoformat(timespec="seconds")})
                 return
             if m.get("person_only") and self.detector.available:
                 if people:

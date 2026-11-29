@@ -1086,19 +1086,17 @@ class CameraWatcher:
             parked["log"] = self._log_vehicle(frame, now, box, car)
         if not vs["enabled"]:
             return      # only logging number plates, not alerting
-        crop = facemod.box_crop(frame, box)
-        picture = draw(frame, boxes=[box])
         if car is not None:
             self.cam.add_seen(car["name"])
-            self.hub.publish(self, "vehicle", f"{self.name}: {car['name']} is here",
-                             f"{car['name']} arrived.", picture,
-                             {"known": True, "vehicle": car["name"], "alert": bool(vs["alert_known"])})
+            self.hub.publish_photo(self, "vehicle", f"{self.name}: {car['name']} is here",
+                                   f"{car['name']} arrived.", frame, {"boxes": [box]},
+                                   {"known": True, "vehicle": car["name"], "alert": bool(vs["alert_known"])})
             return
         self.cam.add_seen("Unknown vehicle")
-        self.hub.store.add_seen("vehicle", self.id, self.name, crop, sig=sig)
-        self.hub.publish(self, "vehicle", f"{self.name}: unknown vehicle",
-                         "A vehicle you haven't marked as yours has stopped. Tap to watch.", picture,
-                         {"known": False})
+        self.hub.store.add_seen("vehicle", self.id, self.name, facemod.box_crop(frame, box), sig=sig)
+        self.hub.publish_photo(self, "vehicle", f"{self.name}: unknown vehicle",
+                               "A vehicle you haven't marked as yours has stopped. Tap to watch.", frame,
+                               {"boxes": [box]}, {"known": False})
 
     def _log_vehicle(self, frame, now, box, car):
         """A sightings log entry for a vehicle that stopped on your property; its number plate
@@ -1124,36 +1122,40 @@ class CameraWatcher:
     def _line_event(self, ln, track, frame):
         who = "Someone" if track["kind"] == "person" else "A vehicle"
         self.cam.add_seen(f"Crossed {ln['name']}")
-        self.hub.publish(self, "line_crossed", f"{self.name}: {ln['name']}",
-                         f"{who} crossed {ln['name']}.", draw(frame, boxes=[track["box"]], line=ln),
-                         {"rule": ln["name"], "what": track["kind"], "person": track["kind"] == "person"})
+        self.hub.publish_photo(self, "line_crossed", f"{self.name}: {ln['name']}",
+                               f"{who} crossed {ln['name']}.", frame, {"boxes": [track["box"]], "line": ln},
+                               {"rule": ln["name"], "what": track["kind"], "person": track["kind"] == "person"})
 
     def _loiter_event(self, ar, objs, seconds, frame):
         kind = "person" if any(o["kind"] == "person" for o in objs) else "vehicle"
         who = "Someone" if kind == "person" else "A vehicle"
         self.cam.add_seen(f"Loitering by {ar['name']}")
-        self.hub.publish(self, "loitering", f"{self.name}: loitering by {ar['name']}",
-                         f"{who} has been by {ar['name']} for {fmt_secs(seconds)}.",
-                         draw(frame, boxes=[o["box"] for o in objs], area=ar["points"]),
-                         {"rule": ar["name"], "what": kind, "seconds": int(seconds), "person": kind == "person"})
+        self.hub.publish_photo(self, "loitering", f"{self.name}: loitering by {ar['name']}",
+                               f"{who} has been by {ar['name']} for {fmt_secs(seconds)}.", frame,
+                               {"boxes": [o["box"] for o in objs], "area": ar["points"]},
+                               {"rule": ar["name"], "what": kind, "seconds": int(seconds), "person": kind == "person"})
 
     def _parcel_event(self, result, frame, area):
         if result == "arrived":
             self.cam.add_seen("Parcel")
-            pic = draw(frame, area=area)
-            name = self.hub.publish(self, "parcel_arrived", f"{self.name}: parcel delivered",
-                                    "Something was left on the doorstep. Tap to see.", pic, {})
             self.parcel.since = datetime.datetime.now().isoformat(timespec="seconds")
-            self.parcel.picture = name
+            parcel = self.parcel
+
+            def saved(name):
+                parcel.picture = name
+
+            self.hub.publish_photo(self, "parcel_arrived", f"{self.name}: parcel delivered",
+                                   "Something was left on the doorstep. Tap to see.", frame, {"area": area}, {},
+                                   on_done=saved)
             return
         away = not self.hub.someone_home()
         always = self.hub.settings["parcels"]["taken_alert"] == "always"
         self.cam.add_seen("Parcel taken")
-        self.hub.publish(self, "parcel_taken",
-                         f"{self.name}: parcel taken" if away else f"{self.name}: parcel picked up",
-                         ("The parcel on the doorstep was taken while nobody was home. Tap to watch."
-                          if away else "The parcel on the doorstep was picked up."),
-                         draw(frame, area=area), {"away": away, "alert": away or always})
+        self.hub.publish_photo(self, "parcel_taken",
+                               f"{self.name}: parcel taken" if away else f"{self.name}: parcel picked up",
+                               ("The parcel on the doorstep was taken while nobody was home. Tap to watch."
+                                if away else "The parcel on the doorstep was picked up."),
+                               frame, {"area": area}, {"away": away, "alert": away or always})
 
     def parcel_status(self):
         with self._lock:
@@ -1171,7 +1173,7 @@ def fmt_secs(s):
     return f"{round(s / 60)} minutes"
 
 
-def draw(frame, boxes=(), line=None, area=None, max_w=1280):
+def draw(frame, boxes=(), line=None, area=None, max_w=1600):
     """A copy of the picture with what was seen marked on it, as a JPEG."""
     if frame is None:
         return None
@@ -1191,7 +1193,7 @@ def draw(frame, boxes=(), line=None, area=None, max_w=1280):
         cv2.line(img, a, b, (255, 180, 60), t)
     for x1, y1, x2, y2 in boxes or []:
         cv2.rectangle(img, (int(x1 * w), int(y1 * h)), (int(x2 * w), int(y2 * h)), (0, 200, 255), t)
-    return facemod.jpeg(img, 82)
+    return facemod.jpeg(img, 88)
 
 
 # ---- the whole PC ----------------------------------------------------------------------
@@ -1226,6 +1228,8 @@ class SmartHub:
         self._load_activity()
         self._ensure_section()
         self._jobs = queue.Queue(maxsize=3)
+        self._photo_jobs = queue.Queue(maxsize=10)
+        self._photo_thread = None
         if start_worker:
             threading.Thread(target=self._work, name="smart-faces", daemon=True).start()
 
@@ -1380,6 +1384,46 @@ class SmartHub:
                 pass
         self.store.prune_event_pics()
         return name
+
+    def publish_photo(self, watcher, kind, title, message, frame, marks, extra, on_done=None):
+        """publish, with the alert picture drawn (marks: draw's boxes/line/area) on a full quality
+        photo from the camera's main stream rather than the small stream used for detection.
+        That takes a moment, so it's done in the background, in order; detection never waits.
+        Without the main stream (or in tests), the small picture is used straight away."""
+        cam = watcher.cam
+        if not getattr(cam, "stream_online", False) or not hasattr(cam, "hires_frame"):
+            name = self.publish(watcher, kind, title, message, draw(frame, **marks), extra)
+            if on_done is not None:
+                on_done(name)
+            return
+        job = (watcher, kind, title, message, frame, marks, extra, on_done)
+        with self._lock:
+            if self._photo_thread is None or not self._photo_thread.is_alive():
+                self._photo_thread = threading.Thread(target=self._photo_work, name="smart-photos", daemon=True)
+                self._photo_thread.start()
+        try:
+            self._photo_jobs.put_nowait(job)
+        except queue.Full:
+            self._photo_job(*job, hires=False)
+
+    def _photo_work(self):
+        while True:
+            job = self._photo_jobs.get()
+            try:
+                self._photo_job(*job)
+            except Exception:
+                log.exception("Couldn't send an alert with its photo")
+
+    def _photo_job(self, watcher, kind, title, message, frame, marks, extra, on_done, hires=True):
+        img = None
+        if hires:
+            try:
+                img = watcher.cam.hires_frame(sharpest=True)
+            except Exception:
+                log.exception("Couldn't take a full quality photo")
+        name = self.publish(watcher, kind, title, message, draw(img if img is not None else frame, **marks), extra)
+        if on_done is not None:
+            on_done(name)
 
     def _load_activity(self):
         try:

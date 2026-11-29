@@ -226,7 +226,7 @@
       const c = clipAt(s, t);
       const next = c || s.clips.find(k => k.t > t);
       const thumb = q('.tl-thumb', bubble);
-      thumb.style.backgroundImage = next ? `url('/api/clips/${next.id}/thumb')` : 'none';
+      thumb.style.backgroundImage = next ? `url('/api/clips/${next.id}/thumb?w=640')` : 'none';
       thumb.classList.toggle('hidden', !next);
       q('span', bubble).textContent = c ? `${hms(t)}${c.person ? ' · Person' : ''}`
         : next ? `${hm(t)} · nothing recorded, next at ${hm(next.t)}` : `${hm(t)} · nothing recorded`;

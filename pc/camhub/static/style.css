@@ -574,3 +574,11 @@ h2.has-help { display: flex; align-items: center; gap: 6px; }
 .smart-editor { max-width: 900px; }
 .player-bar button { white-space: nowrap; }
 @media (max-width: 760px) { .player-bar button { padding: 8px 12px; } }
+
+/* Phones: the tab bar is pinned to the bottom of the screen at all times (app.js moves it out of
+   the top bar). Its own layer keeps Android's web view from dragging it along while scrolling. */
+@media (max-width: 760px) {
+  body { background-attachment: scroll; }   /* a fixed background makes Android repaint while scrolling */
+  body > nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 16;
+    transform: translateZ(0); will-change: transform; backface-visibility: hidden; }
+}

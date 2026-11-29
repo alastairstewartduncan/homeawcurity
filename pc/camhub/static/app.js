@@ -68,6 +68,18 @@ function showTab(name) {
   if (name === 'stats' && window.loadStats) window.loadStats();
 }
 $$('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+// On phones the tab bar is moved out of the top bar to sit directly in the page. Inside the
+// top bar (which sticks to the top) Android's web view could let it slide away, or only show it
+// at the very end of the page; on its own it stays pinned to the bottom of the screen.
+(function pinTabBar() {
+  const bar = $('nav'), header = $('header'), phone = matchMedia('(max-width: 760px)');
+  const place = () => {
+    if (phone.matches) { if (bar.parentElement !== document.body) header.after(bar); }
+    else if (bar.parentElement !== header) $('.header-right', header).before(bar);
+  };
+  place();
+  if (phone.addEventListener) phone.addEventListener('change', place); else phone.addListener(place);
+})();
 $('#logout').addEventListener('click', async () => {
   // A phone set up for away access forgets its key, and the PC forgets the phone.
   const rm = window.HomeCamera && window.HomeCamera.remoteInfo ? JSON.parse(window.HomeCamera.remoteInfo()) : null;

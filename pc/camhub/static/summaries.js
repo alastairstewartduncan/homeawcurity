@@ -55,7 +55,7 @@
       <div class="ns-chapters"></div>
       <div class="player-bar">
         <div class="title"></div>
-        <button class="ns-cast hidden">📺 Play on TV</button>
+        <button class="ns-cast hidden">Play on TV</button>
         <a class="ns-dl"><button>Download</button></a>
         <button class="primary ns-close">Close</button>
       </div></div>`);
@@ -210,7 +210,7 @@
     }
     const box = el(`<div class="player ns-help"><div class="card" style="max-width:560px;margin:auto">
       <h2>Watch on TV</h2>
-      <p><b>Chromecast or Google TV:</b> in the A.S.D Home Security phone app, press <b>📺 TV</b> on the Live tab and pick your TV.</p>
+      <p><b>Chromecast or Google TV:</b> in the A.S.D Home Security phone app, press <b>TV</b> at the top of the screen and pick your TV.</p>
       <p><b>Smart TV with a web browser</b> (Samsung, LG, Fire TV and others): open the TV's browser, go to
         <code class="u"></code> and sign in once. Every camera shows full screen; use the remote's arrows and OK to pick one.</p>
       <p><b>From this computer:</b> open <a class="tvlink" href="/tv" target="_blank">the TV page</a> in Google Chrome,

@@ -34,7 +34,7 @@ function remoteStatusText(s) {
 function fmtWhen(t) {
   if (!t) return 'never';
   const d = new Date(t); if (isNaN(d)) return t;
-  return d.toLocaleString(undefined, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+  return d.toLocaleString(undefined, {day: 'numeric', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit'});
 }
 
 function drawRemote(card, s) {

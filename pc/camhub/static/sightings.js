@@ -13,8 +13,8 @@
   function when(iso, withDay = true) {
     const d = new Date(iso); if (isNaN(d)) return iso || '';
     const today = new Date().toDateString() === d.toDateString();
-    return d.toLocaleString([], today || !withDay ? {hour: '2-digit', minute: '2-digit'}
-      : {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+    return d.toLocaleString([], today || !withDay ? {hourCycle: 'h23', hour: '2-digit', minute: '2-digit'}
+      : {weekday: 'short', day: 'numeric', month: 'short', hourCycle: 'h23', hour: '2-digit', minute: '2-digit'});
   }
   function day(iso) { return iso ? fmtDay(iso.slice(0, 10)) : ''; }
   function times(n) { return n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`; }

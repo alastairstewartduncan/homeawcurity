@@ -24,11 +24,17 @@
   // ---------- the bar above the cameras: Each camera | Grid, and TV ----------
   const bar = document.createElement('div');
   bar.className = 'toolbar live-bar';
-  bar.innerHTML = `<div class="seg view-seg hidden" title="How to show the cameras">
-      <button data-v="each">Each camera</button><button data-v="grid">Grid</button></div>
-    <div style="flex:1"></div>
-    <button class="tv-btn" title="Show the cameras on a Chromecast or smart TV">📺 TV</button>`;
-  tab.insertBefore(bar, live);
+  bar.innerHTML = `<div class="seg view-seg" title="How to show the cameras">
+      <button data-v="each">Each camera</button><button data-v="grid">Grid</button></div>`;
+  bar.classList.add('hidden');   // only needed with two or more cameras
+  live.before(bar);
+  // Watch on TV sits in the top bar, so it doesn't take a row of its own above the picture.
+  const tvBtn = document.createElement('button');
+  tvBtn.className = 'tv-btn ghost';
+  tvBtn.title = 'Show the cameras on a Chromecast or smart TV';
+  tvBtn.setAttribute('aria-label', 'Watch on TV');
+  tvBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>TV</span>';
+  document.querySelector('.header-right').prepend(tvBtn);
 
   const view = document.createElement('div');
   view.id = 'grid-view';
@@ -90,7 +96,7 @@
     }
   }
   qa('.view-seg button', bar).forEach(b => b.addEventListener('click', () => setMode(b.dataset.v === 'grid')));
-  q('.tv-btn', bar).addEventListener('click', () => {
+  tvBtn.addEventListener('click', () => {
     if (window.HomeCamera && window.HomeCamera.castMedia) pickTvSource();
     else if (window.tvHelp) window.tvHelp();
   });
@@ -482,7 +488,7 @@
   // Shows the Each camera / Grid choice once there's more than one camera.
   function onStatus() {
     const many = cams().length > 1;
-    q('.view-seg', bar).classList.toggle('hidden', !many);
+    bar.classList.toggle('hidden', !many);
     if (!many && s.on) setMode(false);
     else if (many && !s.on && store('homecamera.view') === 'grid' && !s.tried) { s.tried = true; setMode(true); }
     if (s.on) updateTiles();

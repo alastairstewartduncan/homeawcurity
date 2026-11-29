@@ -20,7 +20,7 @@ function phoneInfo() {
 }
 
 function when(t) {
-  return t ? new Date(t * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short'}) : '';
+  return t ? new Date(t * 1000).toLocaleString([], {dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23'}) : '';
 }
 
 function hourOptions(sel) {

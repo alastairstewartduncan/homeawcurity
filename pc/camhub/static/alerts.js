@@ -59,7 +59,7 @@ if (pill) pill.addEventListener('click', async () => {
   // Settings are rebuilt when the tab opens; wait for the card, then bring it into view.
   for (let i = 0; i < 30; i++) {
     const card = $('#presence-card');
-    if (card) { card.scrollIntoView({behavior: 'smooth', block: 'start'}); break; }
+    if (card) { if (window.revealSettingsCard) window.revealSettingsCard(card); else card.scrollIntoView({behavior: 'smooth', block: 'start'}); break; }
     await new Promise(r => setTimeout(r, 100));
   }
 });

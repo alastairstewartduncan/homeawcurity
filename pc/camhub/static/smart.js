@@ -369,7 +369,7 @@
           </div>
         </div>
         <div class="visit-strip">${v.visits.map(x => `<div class="visit-tile">
-          <img src="${x.clip ? `/api/clips/${encodeURIComponent(x.clip)}/thumb` : (x.pic ? pic(x.pic) : '')}" alt="" loading="lazy"
+          <img src="${x.clip ? `/api/clips/${encodeURIComponent(x.clip)}/thumb?w=480` : (x.pic ? pic(x.pic) : '')}" alt="" loading="lazy"
             ${x.pic ? `data-fallback="${esc(pic(x.pic))}"` : ''}>
           <div class="muted small">${esc(when(x.time))} · ${esc(x.camera_name || x.camera || '')}</div>
           ${x.clip ? `<button class="watch" data-clip="${esc(x.clip)}">Watch</button>` : ''}</div>`).join('')}</div>

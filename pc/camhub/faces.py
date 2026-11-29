@@ -167,7 +167,9 @@ def enhance(img, want=320):
     return out, scale
 
 
-def face_crop(img, box, out=160):
+def face_crop(img, box, out=None):
+    """The face photo kept for the log and for "Is this ...?": as big as the camera saw it
+    (between 160 and 320 pixels square), so a close face from the main stream stays sharp."""
     x, y, w, h = box
     cx, cy, side = x + w / 2, y + h / 2, max(w, h) * 1.5
     H, W = img.shape[:2]
@@ -175,10 +177,14 @@ def face_crop(img, box, out=160):
     x2, y2 = int(min(W, cx + side / 2)), int(min(H, cy + side / 2))
     if x2 <= x1 or y2 <= y1:
         return None
-    return jpeg(cv2.resize(img[y1:y2, x1:x2], (out, out)), 88)
+    if out is None:
+        out = int(min(320, max(160, max(x2 - x1, y2 - y1))))
+    crop = img[y1:y2, x1:x2]
+    interp = cv2.INTER_AREA if max(crop.shape[:2]) > out else cv2.INTER_CUBIC
+    return jpeg(cv2.resize(crop, (out, out), interpolation=interp), 92)
 
 
-def box_crop(img, box, pad=0.08, max_side=320):
+def box_crop(img, box, pad=0.08, max_side=480):
     """Crop of a 0-1 box from a picture, as a JPEG."""
     H, W = img.shape[:2]
     x1, y1, x2, y2 = box
@@ -190,8 +196,8 @@ def box_crop(img, box, pad=0.08, max_side=320):
     crop = img[b:d, a:c]
     s = min(1.0, max_side / max(crop.shape[:2]))
     if s < 1:
-        crop = cv2.resize(crop, (int(crop.shape[1] * s), int(crop.shape[0] * s)))
-    return jpeg(crop)
+        crop = cv2.resize(crop, (int(crop.shape[1] * s), int(crop.shape[0] * s)), interpolation=cv2.INTER_AREA)
+    return jpeg(crop, 90)
 
 
 # ---- cars ----------------------------------------------------------------------------

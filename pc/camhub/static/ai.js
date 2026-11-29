@@ -451,7 +451,7 @@ function buildAsk() {
       const list = $('.ask-clips', out);
       for (const c of r.clips) {
         const t = new Date(c.start);
-        const b = el(`<button class="clip"><div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb')"></div>
+        const b = el(`<button class="clip"><div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb?w=480')"></div>
           <div class="meta"><span>${esc(t.toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'}))} · ${esc(camName(c.camera))}</span></div>
           ${c.summary ? `<div class="ai-summary">${esc(c.summary)}</div>` : ''}</button>`);
         b.addEventListener('click', () => goToClip(c.id));

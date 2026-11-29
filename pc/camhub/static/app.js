@@ -94,7 +94,7 @@ function buildLive() {
     img.addEventListener('load', () => $('.msg', el).classList.add('hidden'));
     $('.snap', el).addEventListener('click', () => {
       const a = document.createElement('a');
-      a.href = `/api/cameras/${c.id}/snapshot.jpg`;
+      a.href = `/api/cameras/${c.id}/snapshot.jpg?hd=1`;
       a.download = `${c.id}-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`;
       a.click();
     });
@@ -458,7 +458,7 @@ function renderClips() {
     const b = document.createElement('button'); b.className = 'clip';
     b.classList.toggle('current', playing === c.id);
     const t = new Date(c.start);
-    b.innerHTML = `<div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb')">
+    b.innerHTML = `<div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb?w=480')">
         <span class="badge ${c.person ? 'person' : ''}">${c.person ? 'Person' : 'Motion'}</span></div>
       <div class="meta"><span>${t.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'})}${multi ? ' · ' + camName(c.camera) : ''}</span>
       <span class="muted">${fmtDur(c.duration)}</span></div>
@@ -569,6 +569,8 @@ function openClip(id) {
     ? `${camName(c.camera)} · ${when.toLocaleString()} · ${c.summary || (c.person ? 'Person' : 'Motion')}` : id;
   $('#describe').classList.toggle('hidden', !c || !!c.summary || !window.describeClip);
   $('#download').href = `/api/clips/${id}/video?download=1`;
+  $('#photo').href = `/api/clips/${id}/thumb?w=0`;
+  $('#photo').download = `${id.replace(/[^\w-]+/g, '-')}.jpg`;
   $('#player').classList.remove('hidden');
   const list = visibleClips(); const i = list.findIndex(x => x.id === id);
   $('#prev').disabled = i <= 0; $('#next').disabled = i < 0 || i >= list.length - 1;

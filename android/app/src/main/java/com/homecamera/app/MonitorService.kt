@@ -476,13 +476,21 @@ class MonitorService : Service() {
                 conn.setRequestProperty("Authorization", "Bearer ${prefs.token}")
                 conn.connectTimeout = 10_000
                 conn.readTimeout = 15_000
-                if (conn.responseCode == 200) return conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                if (conn.responseCode == 200) return conn.inputStream.use { shrink(BitmapFactory.decodeStream(it)) }
                 conn.disconnect()
             } catch (_: Exception) {
             }
             Thread.sleep(700L * (attempt + 1))
         }
         return null
+    }
+
+    /** Alert photos now come from the camera's full quality stream. A notification can only
+     *  carry so big a picture, so keep it phone-screen sized. */
+    private fun shrink(picture: Bitmap?): Bitmap? {
+        if (picture == null || picture.width <= MAX_PICTURE_WIDTH) return picture
+        val h = (picture.height.toLong() * MAX_PICTURE_WIDTH / picture.width).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(picture, MAX_PICTURE_WIDTH, h, true)
     }
 
     private fun showSignedOut() {
@@ -506,6 +514,7 @@ class MonitorService : Service() {
 
     companion object {
         private const val TAG = "MonitorService"
+        private const val MAX_PICTURE_WIDTH = 1600
         const val CHANNEL_SERVICE = "service"
         const val CHANNEL_PERSON = "person"
         const val CHANNEL_MOTION = "motion"

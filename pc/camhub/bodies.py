@@ -114,11 +114,12 @@ def person_crop(img, box):
     return img[b:d, a:c]
 
 
-def small_jpeg(crop, max_side=220):
+def small_jpeg(crop, max_side=400):
     s = min(1.0, max_side / max(crop.shape[:2]))
     if s < 1:
-        crop = cv2.resize(crop, (max(1, int(crop.shape[1] * s)), max(1, int(crop.shape[0] * s))))
-    return facemod.jpeg(crop, 85)
+        crop = cv2.resize(crop, (max(1, int(crop.shape[1] * s)), max(1, int(crop.shape[0] * s))),
+                          interpolation=cv2.INTER_AREA)
+    return facemod.jpeg(crop, 88)
 
 
 # ---- clothes colours -------------------------------------------------------------------

@@ -1,5 +1,6 @@
 """The web server behind the PC viewer and the Android app."""
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -24,6 +25,29 @@ EDITABLE_MOTION = {
     "post_seconds": (int, 3, 120),
     "max_clip_minutes": (int, 1, 60),
 }
+
+
+@functools.lru_cache(maxsize=48)
+def sized_jpeg(path, mtime, width):
+    """A recording's photo shrunk to width (kept in memory for a while). None: send the file
+    as it is (asked for full size, or already that small). mtime is only part of the key."""
+    if width <= 0:
+        return None
+    import cv2
+    import numpy as np
+
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError:
+        return None
+    img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+    if img is None or img.shape[1] <= width:
+        return None
+    h = max(1, round(img.shape[0] * width / img.shape[1]))
+    small = cv2.resize(img, (width, h), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 85 if width >= 800 else 80])
+    return buf.tobytes() if ok else None
 
 
 def create_app(hub):
@@ -145,8 +169,13 @@ def create_app(hub):
         return cam
 
     @app.get("/api/cameras/{cam_id}/snapshot.jpg")
-    def snapshot(cam_id: str):
-        data, _ = cam_or_404(cam_id).latest_jpeg(90)
+    def snapshot(cam_id: str, hd: int = 0):
+        cam = cam_or_404(cam_id)
+        # hd=1: a full quality photo from the main stream (the Snapshot button). Otherwise the
+        # quick small-stream picture (widget, zone editor).
+        data = cam.photo_jpeg(quality=92) if hd and hasattr(cam, "photo_jpeg") else None
+        if data is None:
+            data, _ = cam.latest_jpeg(90)
         if data is None:
             raise HTTPException(503, "No picture yet")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -503,9 +532,21 @@ def create_app(hub):
         return FileResponse(path, media_type="video/mp4", headers=headers)
 
     @app.get("/api/clips/{clip_id}/thumb")
-    def clip_thumb(clip_id: str):
-        return FileResponse(clip_file(clip_id, ".jpg"), media_type="image/jpeg",
-                            headers={"Cache-Control": "private, max-age=86400"})
+    def clip_thumb(clip_id: str, w: int = 1280):
+        """The recording's photo, which is full quality (from the main stream). w: the width to
+        shrink it to (the clip list asks for small ones, alerts for 1280); 0 for full size."""
+        path = clip_file(clip_id, ".jpg")
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            raise HTTPException(404, "Clip not found")
+        # A new recording's photo is retaken once a person is seen, so don't keep it for long.
+        age = time.time() - mtime
+        headers = {"Cache-Control": "private, max-age=" + ("86400" if age > 600 else "30")}
+        data = sized_jpeg(path, mtime, max(0, min(int(w), 4000)))
+        if data is None:
+            return FileResponse(path, media_type="image/jpeg", headers=headers)
+        return Response(data, media_type="image/jpeg", headers=headers)
 
     @app.post("/api/clips/delete")
     async def delete_clips(request: Request):

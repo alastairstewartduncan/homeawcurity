@@ -1182,6 +1182,10 @@ class CameraWatcher:
             else:
                 c["prev"], c["box"], c["last"] = c["box"], box, now
                 c["hits"] += 1
+                if c["hits"] == 2 and self.hub.vehicle_pass_listeners:
+                    # Its colours and a picture, in case it drives past without stopping.
+                    c["sig"] = facemod.vehicle_signature(frame, box)
+                    c["crop"] = facemod.box_crop(frame, box)
         for p in list(self.parked):
             if id(p) in matched:
                 continue
@@ -1192,6 +1196,8 @@ class CameraWatcher:
         for c in list(self.candidates):
             if now - c["last"] > 6:
                 self.candidates.remove(c)  # drove past
+                if c.get("sig") is not None:
+                    self.hub.vehicle_passed(self, c)
                 continue
             still = iou(c["prev"], c["box"]) >= 0.6
             if c["hits"] >= 3 and now - c["first"] >= 2.5 and still:
@@ -1582,6 +1588,9 @@ class SmartHub:
         self._lock = threading.RLock()
         self.watchers = {}
         self.activity = collections.deque(maxlen=self.ACTIVITY_KEEP)
+        # Called with (watcher, sig, crop, plate, known) when a vehicle drives past without
+        # stopping (routine.py looks for the same one passing again and again).
+        self.vehicle_pass_listeners = []
         self._log_path = os.path.join(folder, "activity.jsonl")
         self._load_activity()
         self._ensure_section()
@@ -1730,6 +1739,18 @@ class SmartHub:
 
     # ---- events ----
 
+    def vehicle_passed(self, watcher, c):
+        """A vehicle drove past without stopping: tell anything listening (not your own cars)."""
+        try:
+            known = self.store.match_car(c["sig"], facemod.CAR_MATCH[self.settings["vehicles"]["strictness"]])[0]
+        except Exception:
+            known = None
+        for fn in list(self.vehicle_pass_listeners):
+            try:
+                fn(watcher, c["sig"], c.get("crop"), None, known is not None)
+            except Exception:
+                log.exception("Vehicle pass listener failed")
+
     def tag_event(self, event):
         """While faces are being recognised, the ordinary "person seen" alert waits for the face
         check, which sends "stranger" instead (or nothing for family)."""
@@ -1753,8 +1774,16 @@ class SmartHub:
         event.update(extra or {})
         log.info("[%s] %s", watcher.id, title)
         self.events.publish(event)
+        self.remember(event)
+        self.store.prune_event_pics()
+        return name
+
+    def remember(self, event):
+        """Lists an alert under Recent smart alerts (and in the alert log)."""
         rec = {k: event.get(k) for k in ("type", "camera", "camera_name", "time", "title", "message",
-                                          "picture", "clip", "alert")}
+                                          "picture", "clip", "alert", "rule", "person", "hour", "kind",
+                                          "vehicle_ref")}
+        rec = {k: v for k, v in rec.items() if v is not None or k in ("picture", "clip", "alert")}
         with self._lock:
             self.activity.appendleft(rec)
             try:
@@ -1762,8 +1791,6 @@ class SmartHub:
                     f.write(json.dumps(rec) + "\n")
             except OSError:
                 pass
-        self.store.prune_event_pics()
-        return name
 
     def publish_photo(self, watcher, kind, title, message, frame, marks, extra, on_done=None):
         """publish, with the alert picture drawn (marks: draw's boxes/line/area) on a full quality

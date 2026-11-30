@@ -55,6 +55,7 @@ EVENTS = [
     ("parcel", "A parcel arrives or is taken"),
     ("loitering", "Someone hanging around"),
     ("line_crossed", "Something crosses a line you drew"),
+    ("unusual", "Something unusual (an odd time, lingering, a car passing again and again)"),
     ("ai_alert", "An AI agent raises an alert"),
     ("camera_offline", "A camera goes offline"),
     ("door_opened", "A door, window or gate opens"),
@@ -131,6 +132,10 @@ def event_keys(e):
         keys.add("loitering")
     if t == "line_crossed":
         keys.add("line_crossed")
+    if t in ("unusual", "lingering", "repeat_vehicle"):
+        keys.add("unusual")
+        if t != "repeat_vehicle":
+            keys.add("person")
     if t == "ai_alert":
         keys.add("ai_alert")
     if t == "frost":

@@ -77,6 +77,11 @@
             android:name=".QuestionReceiver"
             android:exported="false" />
 
+        <!-- Thumbs up/down on alerts, and Stop on an automatic response. -->
+        <receiver
+            android:name=".RateReceiver"
+            android:exported="false" />
+
         <!-- Home screen widget: latest picture, home/away and the last alert. -->
         <receiver
             android:name=".CameraWidget"

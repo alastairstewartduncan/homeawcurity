@@ -919,6 +919,7 @@ const SETTINGS_SECTIONS = [
   ['privacy', 'Privacy areas', '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/>'],
   ['alerts', 'Alerts', '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>'],
   ['ring', 'Ring doorbell', '<rect x="7" y="3" width="10" height="18" rx="3"/><circle cx="12" cy="9" r="2.2"/><circle cx="12" cy="16" r="1.6"/>'],
+  ['guard', 'Smart protection', '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M12 8v4l2.5 1.5"/>'],
   ['smarthome', 'Smart home', '<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/><path d="M10 19v-4h4v4"/>'],
   ['storage', 'Recordings and backup', '<ellipse cx="12" cy="6" rx="7.5" ry="2.5"/><path d="M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>'],
   ['away', 'Away from home and TV', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>'],
@@ -947,6 +948,7 @@ async function buildSettings() {
   if (window.alertCards) for (const card of await window.alertCards()) groups.alerts.push(card);
   if (window.ringCard) groups.ring.push(await window.ringCard());
   if (window.homeLinksCard) groups.smarthome.push(await window.homeLinksCard());
+  if (window.guardCards) for (const card of await window.guardCards()) groups.guard.push(card);
   groups.storage.push(storageCard());
   if (window.backupCard) groups.storage.push(await backupCard());
   if (window.summaryCard) groups.storage.push(await window.summaryCard());
@@ -1008,6 +1010,7 @@ function note(text) {
 const AUTO_SAVE = [
   ['.save-storage'], ['.save-health'], ['.ns-save'], ['.up-save'], ['.nt-save'],
   ['.bk-save', {skip: (t) => t.id === 'bk-pick' && !t.value}],
+  ['.gr-save'], ['.gn-save'], ['.gf-save'],
   ['.save-presence', {keep: true}], ['.save-motion', {keep: true}],
 ];
 function setupAutoSave(root) {
@@ -1491,6 +1494,7 @@ function listen() {
     if (e.type === 'clip_saved' || e.type === 'clip_failed' || e.type === 'vehicle' || e.type === 'parcel_arrived') refreshGlance(true);
     if (window.onAlertEvent) window.onAlertEvent(e);
     if (window.onSummaryEvent) window.onSummaryEvent(e);
+    if (window.onGuardEvent) window.onGuardEvent(e);
     if (e.doors && window.onDoorEvent) window.onDoorEvent(e);
     if (e.ring && window.onRingEvent) window.onRingEvent(e);
     else if (e.smart && window.onSmartEvent) window.onSmartEvent(e);

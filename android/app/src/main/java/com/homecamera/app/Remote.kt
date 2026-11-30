@@ -161,6 +161,9 @@ object Remote {
                     route = r
                     problem = ""
                     checkedAt = System.currentTimeMillis()
+                    prefs.sawPc()
+                    if (r == Route.HOME) HomePresence.onHomeNetwork(prefs.appContext)
+                    else HomePresence.offHomeNetwork(prefs.appContext)
                     return r
                 }
                 // The right PC (its certificate checked out) doesn't know this phone any more.

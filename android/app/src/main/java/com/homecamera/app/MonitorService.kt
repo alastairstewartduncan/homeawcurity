@@ -55,6 +55,8 @@ class MonitorService : Service() {
         if (now == lastNetwork) return
         lastNetwork = now
         Remote.forget()
+        // On mobile data now: if the circle's "left" was put off while on the Wi-Fi, it counts now.
+        if (now != null && !Remote.onLocalNetwork(this)) HomePresence.offHomeNetwork(this)
         if (Prefs(this).paired) Thread { connection?.disconnect() }.start()
     }
 
@@ -150,6 +152,7 @@ class MonitorService : Service() {
                     while (running) {
                         val line = reader.readLine() ?: break
                         lastContact = System.currentTimeMillis() // includes the keep-alive every 20 s
+                        prefs.sawPc()
                         when {
                             line.startsWith("data:") -> data.append(line.substring(5).trim())
                             line.isEmpty() && data.isNotEmpty() -> {
@@ -258,7 +261,7 @@ class MonitorService : Service() {
         return "$where: $alerts"
     }
 
-    /** Camera offline, disk nearly full, recording failed, and when each is fixed. */
+    /** Camera offline or tampered with, disk nearly full, recording failed, and when each is fixed. */
     private fun handleHealth(e: JSONObject) {
         val id = ("health:" + e.optString("key")).hashCode()
         when (e.optString("state")) {
@@ -283,12 +286,26 @@ class MonitorService : Service() {
             .setPriority(if (problem) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .setSilent(!problem)
             .setContentIntent(openApp(this, null))
+        // Tamper alerts come with a before and after picture.
+        val path = e.optString("picture")
+        val picture = if (problem && path.startsWith("/")) fetchPicture(Prefs(this), path) else null
+        if (picture != null) {
+            n.setLargeIcon(picture)
+            n.setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture).bigLargeIcon(null as Bitmap?)
+                .setSummaryText(message))
+        }
         notify(id, n.build())
     }
 
     /** The PC answered: clear any "can't reach" warning and catch up on home/away. */
     private fun reachedPc() {
         lastContact = System.currentTimeMillis()
+        val p = Prefs(this)
+        p.sawPc()
+        // Not set up for away: the home address only answers on the home Wi-Fi, so this phone is home.
+        if (!p.paired && HomePresence.isHomeAddress(p.serverUrl) && Remote.onLocalNetwork(this)) {
+            HomePresence.onHomeNetwork(this)
+        }
         HomePresence.sendIfDue(this)
         if (warnedUnreachable) {
             warnedUnreachable = false

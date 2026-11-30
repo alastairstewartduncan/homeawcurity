@@ -142,6 +142,22 @@ class Prefs(context: Context) {
         get() = sp.getString("presence_text", "") ?: ""
         set(v) = sp.edit().putString("presence_text", v).apply()
 
+    /** The location circle said "left" while the phone was still on the home Wi-Fi. */
+    var exitIgnored: Boolean
+        get() = sp.getBoolean("exit_ignored", false)
+        set(v) = sp.edit().putBoolean("exit_ignored", v).apply()
+
+    /** When the PC last answered this phone (app or alert service), for the offline screen. */
+    var pcSeenAt: Long
+        get() = sp.getLong("pc_seen_at", 0)
+        set(v) = sp.edit().putLong("pc_seen_at", v).apply()
+
+    /** Saves "the PC answered now", at most once a minute (the alert service hears from it every 20 s). */
+    fun sawPc() {
+        val now = System.currentTimeMillis()
+        if (now - pcSeenAt > 60_000) pcSeenAt = now
+    }
+
     companion object {
         /** Adds http:// when missing, removes a trailing slash. */
         fun normalise(input: String): String {

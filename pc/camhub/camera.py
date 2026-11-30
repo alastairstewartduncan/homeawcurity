@@ -26,6 +26,7 @@ import numpy as np
 
 from . import privacy
 from .follow import Follower
+from .tamper import TamperWatch
 from .tsbuffer import PreRollBuffer, TsPacketizer, TsStream
 from .viewmotion import FULL_FRAME, ViewTracker, project_masks
 
@@ -357,6 +358,10 @@ class Camera:
         self._raw = None
         self._view_logged = self.view.version
         self.view_log = collections.deque(maxlen=4000)   # (time, privacy areas in that view)
+        # Tamper alerts (tamper.py): the picture going black, covered or blurred, or the camera
+        # being moved. health.py sets on_tamper, and is told when an alert starts or ends.
+        self.tamper = TamperWatch()
+        self.on_tamper = None
 
     @property
     def motion(self):
@@ -833,6 +838,7 @@ class Camera:
                     self._frame = frame
                     self._frame_id += 1
                     self._frame_cond.notify_all()
+                self._check_tamper(frame)
                 now = time.monotonic()
                 if now - last_analyze >= 1.0 / self.ANALYZE_FPS:
                     last_analyze = now
@@ -909,6 +915,21 @@ class Camera:
                 log.warning("[%s] Motion stream lost, retrying in %d s", self.id, backoff)
                 time.sleep(backoff)
                 backoff = min(backoff * 2, 60)
+
+    def _check_tamper(self, frame):
+        cb = self.on_tamper
+        if cb is None or not self.tamper.enabled:
+            return
+        now = time.monotonic()
+        try:
+            if now < self._quiet_until or self.follower.state != "idle" or self.view.active:
+                change = self.tamper.pause(now)     # this PC is turning or zooming the camera
+            else:
+                change = self.tamper.feed(frame, now)
+            if change:
+                cb(self, change)
+        except Exception:
+            log.exception("[%s] Tamper check failed", self.id)
 
     def _zone_mask(self, shape):
         zones = self.motion.get("ignore_zones") or []

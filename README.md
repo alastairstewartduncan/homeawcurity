@@ -182,7 +182,11 @@ Your phone is told, whether you're home or away, when:
 - a camera has sent no video for 5 minutes (and again when it's back),
 - the recordings disk is nearly full, or the recordings folder can't be reached (for example an
   unplugged USB drive),
-- a recording couldn't be saved.
+- a recording couldn't be saved,
+- a camera has been tampered with: its picture suddenly went black, was covered or smeared, or
+  the camera was knocked or turned. The alert has a before and now picture. Slow changes
+  (nightfall, fog, the infrared switching on) and this PC turning the camera itself don't count.
+  If you moved the camera on purpose, the new view counts as usual from then on.
 
 The phone also warns by itself if it can't reach the PC for 15 minutes while the phone has
 internet, for example after a power cut. Problems also show as a banner on the Live tab. Change the
@@ -249,7 +253,10 @@ Everything here runs on the PC. No pictures are sent anywhere.
 - **Family and friends.** Add the people who live here (a few photos each, or name faces from
   "Faces seen lately"). Turn on *Recognise faces* and "person seen" alerts become **stranger**
   alerts, with no alert for the people you've named. If no face can be seen, you choose whether
-  it still alerts.
+  it still alerts. With *Only alert for people it doesn't recognise* (on by default), line
+  crossing and loitering alerts about people, and the Ring doorbell's motion alerts, also wait
+  for the face check and stay quiet for family ("Alice crossed the drive" goes in the activity
+  list without a notification).
 - **Learns as you go.** When a face looks like someone you've named but it isn't sure, you get
   an **"Is this Sarah?"** notification with the picture instead of a stranger alert. Tap *Yes*
   and that face is added to Sarah; *No* and a face like it is never taken for her again (it goes

@@ -154,6 +154,8 @@ class MainActivity : AppCompatActivity() {
     // ---- first run: where is the recorder? -----------------------------------
 
     private fun showSetup(problem: String?) {
+        offlineGen++
+        offlineShowing = false
         waitingForNetwork = problem != null
         web?.destroy()
         web = null
@@ -246,6 +248,215 @@ class MainActivity : AppCompatActivity() {
             "Set up this phone. From then on the app connects by itself when you're out."
     }
 
+    // ---- the PC can't be reached --------------------------------------------------
+
+    /** Bumped whenever the screen changes, so an old countdown or check stops by itself. */
+    private var offlineGen = 0
+    private var offlineShowing = false
+
+    /**
+     * The PC didn't answer. A phone that has never reached it gets the address screen (the address
+     * may be wrong); otherwise say when it was last seen and keep trying by itself.
+     */
+    private fun showUnreachable(problem: String) {
+        if (prefs.pcSeenAt == 0L && !prefs.paired) showSetup(problem) else showOffline(problem)
+    }
+
+    private fun phoneOnline(): Boolean = try {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (_: Exception) {
+        true
+    }
+
+    private fun seenText(at: Long): String {
+        if (at <= 0) return "Not seen by this phone yet"
+        val now = System.currentTimeMillis()
+        val mins = (now - at) / 60_000
+        val ago = when {
+            mins < 2 -> "just now"
+            mins < 60 -> "$mins min ago"
+            mins < 48 * 60 -> "${(mins + 30) / 60} h ago"
+            else -> "${mins / (24 * 60)} days ago"
+        }
+        val cal = java.util.Calendar.getInstance()
+        val today = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+        cal.timeInMillis = at
+        val then = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+        cal.timeInMillis = now - 86_400_000L
+        val yesterday = cal.get(java.util.Calendar.DAY_OF_YEAR) to cal.get(java.util.Calendar.YEAR)
+        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
+        val day = when (then) {
+            today -> "today"
+            yesterday -> "yesterday"
+            else -> java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(java.util.Date(at))
+        }
+        return "Last seen $day at $time ($ago)"
+    }
+
+    private fun showOffline(problem: String) {
+        val gen = ++offlineGen
+        offlineShowing = true
+        waitingForNetwork = true // a new network (home Wi-Fi, mobile data back) tries again at once
+        web?.destroy()
+        web = null
+        root.removeAllViews()
+        val density = resources.displayMetrics.density
+        val pad = (24 * density).toInt()
+        fun text(t: String, size: Float, color: String, bottom: Int = pad / 2) = TextView(this).apply {
+            text = t; textSize = size; setTextColor(Color.parseColor(color)); setPadding(0, 0, 0, bottom)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        fun rounded(fill: String, stroke: String?) = GradientDrawable().apply {
+            setColor(Color.parseColor(fill))
+            cornerRadius = 14 * density
+            if (stroke != null) setStroke((1 * density).toInt(), Color.parseColor(stroke))
+        }
+        val online = phoneOnline()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(pad, pad * 3, pad, pad)
+        }
+        box.addView(ImageView(this).apply {
+            setImageResource(R.drawable.logo_mark)
+            contentDescription = null
+            alpha = 0.55f
+        }, LinearLayout.LayoutParams((72 * density).toInt(), (72 * density).toInt()).apply { bottomMargin = pad })
+        box.addView(text(if (online) "Can't reach your PC" else "Your phone is offline", 24f, "#E9EEF7")
+            .apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
+        // When it was last seen, in a pill so it stands out.
+        box.addView(TextView(this).apply {
+            text = seenText(prefs.pcSeenAt)
+            textSize = 15f
+            setTextColor(Color.parseColor("#FBBF24"))
+            background = rounded("#2A2412", "#5C4A1A")
+            setPadding(pad * 2 / 3, pad / 4, pad * 2 / 3, pad / 4)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = pad
+        })
+        box.addView(text(
+            if (online) "The PC may be off, asleep or without internet, or there may have been a power cut. " +
+                "If it's on, it keeps recording: you'll see everything once it's back."
+            else "Connect to Wi-Fi or mobile data. The app will connect to your PC by itself.",
+            15f, "#8E9BB3"
+        ))
+        val countdown = text("", 13f, "#5B6781", 0)
+        val retry = Button(this).apply {
+            text = "Try again"
+            isAllCaps = false
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            background = rounded("#3B82F6", null)
+        }
+        box.addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (52 * density).toInt()).apply {
+            topMargin = pad / 2
+            bottomMargin = pad / 3
+        })
+        box.addView(countdown)
+        box.addView(Button(this).apply {
+            text = "Change PC address"
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(Color.parseColor("#60A5FA"))
+            background = null
+            setOnClickListener {
+                offlineGen++
+                offlineShowing = false
+                showSetup(null)
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = pad / 2
+        })
+        if (problem.isNotEmpty()) {
+            val details = text(problem, 13f, "#8E9BB3", 0).apply { visibility = View.GONE; gravity = Gravity.START }
+            box.addView(Button(this).apply {
+                text = "Details"
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(Color.parseColor("#8E9BB3"))
+                background = null
+                setOnClickListener {
+                    details.visibility = if (details.visibility == View.GONE) View.VISIBLE else View.GONE
+                }
+            })
+            box.addView(details)
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(box) }
+        root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // Tries by itself: after 10 s, then less often the longer it's away (up to every 2 minutes).
+        var wait = 10
+        var left = wait
+        var checking = false
+        fun check() {
+            if (checking || gen != offlineGen) return
+            checking = true
+            retry.isEnabled = false
+            retry.text = "Trying…"
+            countdown.text = ""
+            Thread {
+                val ok = probePc()
+                runOnUiThread {
+                    if (gen != offlineGen || isFinishing) return@runOnUiThread
+                    checking = false
+                    if (ok) {
+                        offlineGen++
+                        offlineShowing = false
+                        openWeb(null)
+                    } else {
+                        retry.isEnabled = true
+                        retry.text = "Try again"
+                        wait = (wait * 2).coerceAtMost(120)
+                        left = wait
+                    }
+                }
+            }.start()
+        }
+        retry.setOnClickListener {
+            performHaptic()
+            check()
+        }
+        val tick = object : Runnable {
+            override fun run() {
+                if (gen != offlineGen) return
+                if (!checking) {
+                    left -= 1
+                    if (left <= 0) check() else countdown.text = "Trying again by itself in ${left}s"
+                }
+                root.postDelayed(this, 1000)
+            }
+        }
+        countdown.text = "Trying again by itself in ${left}s"
+        root.postDelayed(tick, 1000)
+    }
+
+    private fun performHaptic() {
+        root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
+    /** Does the PC answer now? Network: call off the main thread. */
+    private fun probePc(): Boolean {
+        if (prefs.paired) {
+            Remote.forget()
+            Remote.choose(prefs)
+            return Remote.problem.isEmpty()
+        }
+        if (prefs.serverUrl.isEmpty()) return false
+        return try {
+            val conn = java.net.URL("${prefs.serverUrl}/login").openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 5_000
+            conn.readTimeout = 5_000
+            conn.instanceFollowRedirects = false
+            val code = conn.responseCode
+            conn.disconnect()
+            code in 200..499
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     // ---- the recorder's pages -------------------------------------------------
 
     /** Set up for away access: work out home or away first (network), then show the pages. */
@@ -261,13 +472,15 @@ class MainActivity : AppCompatActivity() {
                 if (isFinishing) return@runOnUiThread
                 // Neither address answered: say why now, rather than a long black screen and a timeout.
                 val problem = Remote.problem
-                if (prefs.paired && problem.isNotEmpty()) showSetup(problem) else openWeb(clip)
+                if (prefs.paired && problem.isNotEmpty()) showOffline(problem) else openWeb(clip)
             }
         }.start()
     }
 
     /** Shown while the app works out whether the PC answers at home or from outside. */
     private fun showConnecting() {
+        offlineGen++
+        offlineShowing = false
         waitingForNetwork = false
         web?.let { root.removeView(it); it.destroy() }
         web = null
@@ -297,6 +510,8 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun openWeb(clip: String?) {
+        offlineGen++
+        offlineShowing = false
         waitingForNetwork = false
         val old = web
         web = null
@@ -330,7 +545,7 @@ class MainActivity : AppCompatActivity() {
         // A PC that accepts the connection but never answers left a blank screen. Say so instead.
         root.postDelayed({
             if (web === w && !pageArrived) {
-                showSetup("$loadingUrl didn't answer. Check the PC is on and that this is its home address " +
+                showUnreachable("$loadingUrl didn't answer. Check the PC is on and that this is its home address " +
                     "(for example 192.168.1.20:8080).")
             }
         }, 25_000)
@@ -341,6 +556,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 pageArrived = true
+                if (web === w && ownAddress(url)) prefs.pcSeenAt = System.currentTimeMillis()
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -375,7 +591,7 @@ class MainActivity : AppCompatActivity() {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) {
                     Remote.forget()
-                    showSetup("Couldn't reach ${prefs.serverUrl} (${error.description}). Check the PC is on and the address is right.")
+                    showUnreachable("Couldn't reach ${prefs.serverUrl} (${error.description}). Check the PC is on and the address is right.")
                 }
             }
         }
@@ -459,6 +675,7 @@ class MainActivity : AppCompatActivity() {
         Updater.activityVisible = true
         offerUpdate()
         web?.onResume()
+        if (offlineShowing && prefs.serverUrl.isNotEmpty()) showWeb(null)
         // Coming back from the location settings screen: refresh the Home and away card.
         web?.evaluateJavascript("window.onPhoneLocation && window.onPhoneLocation('{}')", null)
     }

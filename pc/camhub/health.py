@@ -3,6 +3,8 @@
 - a camera has been offline for a few minutes (and again when it's back)
 - the recordings disk is nearly full, or the recordings folder can't be reached
 - a recording couldn't be saved
+- a camera has been tampered with: its picture suddenly went black, was covered or blurred, or
+  the camera was knocked or turned (tamper.py), with a before and after picture
 
 These are sent whether you're home or away. The phone also warns by itself if it can't reach
 the PC at all (for example after a power cut), since the PC can't send anything then.
@@ -11,6 +13,8 @@ Settings (config.json, "health"):
   camera_offline_minutes  how long a camera must be offline before an alert (0 turns it off)
   disk_alerts             warn about disk space and the recordings folder
   recording_alerts        warn when a recording couldn't be saved
+  tamper_alerts           warn when a camera is covered, blurred, blacked out or moved
+  tamper_sensitivity      "low", "normal" or "high": how long and how big a change must be
 """
 import logging
 import os
@@ -19,12 +23,16 @@ import shutil
 import threading
 import time
 
+from . import tamper as tampermod
+
 log = logging.getLogger("camhub.health")
 
 DEFAULT_HEALTH = {
     "camera_offline_minutes": 5,
     "disk_alerts": True,
     "recording_alerts": True,
+    "tamper_alerts": True,
+    "tamper_sensitivity": "normal",
 }
 GB = 1024 ** 3
 
@@ -46,6 +54,8 @@ class HealthMonitor:
         cur = self.config.data.get("health") or {}
         merged = dict(DEFAULT_HEALTH)
         merged.update({k: v for k, v in cur.items() if k in DEFAULT_HEALTH})
+        if merged["tamper_sensitivity"] not in tampermod.LEVELS:
+            merged["tamper_sensitivity"] = "normal"
         self.config.data["health"] = merged
         self._lock = threading.RLock()
         self.problems = {}           # key -> {"key", "kind", "camera", "title", "message", "since"}
@@ -169,19 +179,63 @@ class HealthMonitor:
             self._clear(f"recording:{cam_id}", title="Recordings are saving again",
                         message="The last recording was saved properly.")
 
+    # ---- tamper alerts (tamper.py) ---------------------------------------------------
+
+    def attach(self, cam):
+        """Called for each camera as it's made: it tells us when it has been tampered with."""
+        cam.tamper.sensitivity = self.settings["tamper_sensitivity"]
+        cam.tamper.enabled = bool(self.settings["tamper_alerts"])
+        cam.on_tamper = self.on_tamper
+
+    def on_tamper(self, cam, change):
+        key = f"tamper:{cam.id}"
+        name = cam.cfg.get("name") or cam.id
+        kind = change.get("kind")
+        state = change.get("state")
+        if state == "cleared" or not self.settings.get("tamper_alerts", True):
+            self._clear(key, quiet=True)
+            return
+        if state == "ok":
+            title, message = tampermod.BACK.get(kind, ("{cam}: picture is back", ""))
+            self._clear(key, title=title.format(cam=name), message=message)
+            return
+        title, message = tampermod.KINDS[kind]
+        pic = None
+        try:
+            jpeg = tampermod.before_after(change.get("before"), change.get("after"))
+            smart = getattr(self.hub, "smart", None)
+            if jpeg and smart is not None:
+                name_ = smart.store.put_pic(jpeg, "e")
+                pic = f"/api/smart/pics/{name_}" if name_ else None
+        except Exception:
+            log.exception("Couldn't make the tamper alert picture")
+        with self._lock:
+            old = self.problems.pop(key, None)  # a new kind of tamper (moved, then covered): alert again
+        if old is not None and old.get("tamper") == kind:
+            with self._lock:
+                self.problems[key] = old
+            return
+        self._raise(key, "camera_tamper", cam.id, title.format(cam=name), message,
+                    {"tamper": kind, "picture": pic, "clip": getattr(getattr(cam, "clip", None), "clip_id", None)})
+        if hasattr(cam, "add_seen"):
+            try:
+                cam.add_seen("Tamper")
+            except Exception:
+                pass
+
     # ---- problems --------------------------------------------------------------------
 
-    def _raise(self, key, kind, cam_id, title, message):
+    def _raise(self, key, kind, cam_id, title, message, extra=None):
         with self._lock:
             if key in self.problems:
                 # Keep the wording fresh in the viewer (minutes offline), but don't alert again.
                 self.problems[key].update(title=title, message=message)
                 return
             self.problems[key] = {"key": key, "kind": kind, "camera": cam_id, "title": title,
-                                  "message": message, "since": time.time()}
+                                  "message": message, "since": time.time(), **(extra or {})}
         log.warning("Health: %s. %s", title, message)
         self.hub.events.publish({"type": "health", "state": "problem", "key": key, "kind": kind,
-                                 "camera": cam_id, "title": title, "message": message})
+                                 "camera": cam_id, "title": title, "message": message, **(extra or {})})
 
     def _clear(self, key, title=None, message=None, quiet=False):
         with self._lock:
@@ -208,9 +262,23 @@ class HealthMonitor:
                 s["camera_offline_minutes"] = max(0, min(1440, int(body["camera_offline_minutes"])))
             except (TypeError, ValueError):
                 raise ValueError("Minutes must be a whole number")
-        for k in ("disk_alerts", "recording_alerts"):
+        for k in ("disk_alerts", "recording_alerts", "tamper_alerts"):
             if k in body:
                 s[k] = bool(body[k])
+        if "tamper_sensitivity" in body:
+            if body["tamper_sensitivity"] not in tampermod.LEVELS:
+                raise ValueError("Choose low, normal or high")
+            s["tamper_sensitivity"] = body["tamper_sensitivity"]
+        for cam in list(self.hub.cameras.values()):
+            t = getattr(cam, "tamper", None)
+            if t is not None:
+                t.sensitivity = s["tamper_sensitivity"]
+                if t.enabled and not s["tamper_alerts"]:
+                    t.reset()
+                t.enabled = bool(s["tamper_alerts"])
+        if not s["tamper_alerts"]:
+            for key in [k for k in list(self.problems) if k.startswith("tamper:")]:
+                self._clear(key, quiet=True)
         self.config.save()
         self._last_disk = None  # check the disk again on the next pass
         return dict(s)

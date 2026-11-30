@@ -9,11 +9,14 @@
   arrive, how long it takes to answer on the network, and (if the camera reports it over
   ONVIF) its Wi-Fi signal. Every hour, the free disk space.
 - Weekly report: on Monday morning the phone gets a short summary of the week before.
+- Monthly report: on the 1st of each month a PDF of the month before is made (monthly.py), and
+  the phone is told it's ready. Alerts are kept here for it (alerts table).
 
 Everything stays on this PC: stats/stats.db and stats/heat_<camera>.npy next to config.json.
 These are small and written rarely (a few rows every 5 minutes, hot spots every 10 minutes).
 
-Settings in config.json under "stats": {"weekly_report": true, "weekly_time": "08:00"}.
+Settings in config.json under "stats": {"weekly_report": true, "weekly_time": "08:00",
+"monthly_report": true, "monthly_time": "08:00"}.
 """
 import datetime
 import logging
@@ -31,7 +34,7 @@ import numpy as np
 
 log = logging.getLogger("camhub.stats")
 
-DEFAULTS = {"weekly_report": True, "weekly_time": "08:00"}
+DEFAULTS = {"weekly_report": True, "weekly_time": "08:00", "monthly_report": True, "monthly_time": "08:00"}
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 SAMPLE_SECONDS = 300
 DISK_SECONDS = 3600
@@ -58,6 +61,12 @@ CREATE INDEX IF NOT EXISTS samples_t ON samples(t);
 CREATE TABLE IF NOT EXISTS disk (t INTEGER PRIMARY KEY, free INTEGER, total INTEGER, recordings INTEGER);
 CREATE TABLE IF NOT EXISTS reports (week TEXT PRIMARY KEY, made TEXT, title TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS alerts (
+    time TEXT NOT NULL, type TEXT NOT NULL, camera TEXT, camera_name TEXT, title TEXT, message TEXT,
+    picture TEXT, alerted INTEGER DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS alerts_time ON alerts(time);
+CREATE TABLE IF NOT EXISTS monthly (month TEXT PRIMARY KEY, made TEXT, file TEXT, title TEXT, text TEXT);
 """
 
 
@@ -69,6 +78,10 @@ def clean_settings(body, current=None):
         out["weekly_report"] = bool(body["weekly_report"])
     if "weekly_time" in body and TIME_RE.match(str(body["weekly_time"])):
         out["weekly_time"] = str(body["weekly_time"])
+    if "monthly_report" in body:
+        out["monthly_report"] = bool(body["monthly_report"])
+    if "monthly_time" in body and TIME_RE.match(str(body["monthly_time"])):
+        out["monthly_time"] = str(body["monthly_time"])
     return out
 
 
@@ -94,6 +107,23 @@ def kinds_of(event):
     if t == "parcel_arrived":
         return ["parcel"]
     return []
+
+
+def alert_of(event):
+    """An event worth listing in the monthly report's alerts (smart alerts, doorbell presses,
+    AI alerts and problems such as a camera going offline), or None."""
+    t = event.get("type")
+    if not (event.get("smart") or t in ("doorbell", "ai_alert", "tamper")
+            or (t == "health" and event.get("state") == "problem")):
+        return None
+    if event.get("test"):
+        return None
+    if t == "health":
+        t = "problem:" + str(event.get("kind") or "other")
+    return {"time": str(event.get("time") or datetime.datetime.now().isoformat(timespec="seconds"))[:19],
+            "type": t, "camera": str(event.get("camera") or ""), "camera_name": event.get("camera_name") or "",
+            "title": str(event.get("title") or "")[:200], "message": str(event.get("message") or "")[:500],
+            "picture": event.get("picture") or None, "alerted": 0 if event.get("alert") is False else 1}
 
 
 def _hour_of(event):
@@ -248,6 +278,8 @@ class Stats:
         self._events = None
         self._threaded = threaded
         self._summary_cache = {}
+        from .monthly import MonthlyReports
+        self.monthly = MonthlyReports(self)
 
     @property
     def settings(self):
@@ -291,6 +323,7 @@ class Stats:
                         h.save()
                     last_heat = now
                 self.weekly_tick()
+                self.monthly.tick()
             except Exception:
                 log.exception("Stats update failed")
 
@@ -308,6 +341,12 @@ class Stats:
         if e.get("type") == "clip_saved" and e.get("meta"):
             self._add_recorded(e)
             return
+        a = alert_of(e)
+        if a:
+            with self._lock:
+                self.db.execute("INSERT INTO alerts (time, type, camera, camera_name, title, message, picture, alerted) "
+                                "VALUES (:time, :type, :camera, :camera_name, :title, :message, :picture, :alerted)", a)
+                self.db.commit()
         kinds = kinds_of(e)
         if not kinds:
             return
@@ -448,6 +487,7 @@ class Stats:
             self.db.execute("DELETE FROM recorded WHERE day < ?", (old[:10],))
             self.db.execute("DELETE FROM samples WHERE t < ?", (cut,))
             self.db.execute("DELETE FROM disk WHERE t < ?", (cut,))
+            self.db.execute("DELETE FROM alerts WHERE time < ?", (old,))
             self.db.commit()
 
     # ---- reading -----------------------------------------------------------------------
@@ -714,6 +754,9 @@ def add_routes(app, hub):
     @app.get("/api/stats/weekly")
     def preview_weekly():
         return st.weekly()
+
+    from .monthly import add_routes as add_monthly_routes
+    add_monthly_routes(app, hub)
 
     @app.post("/api/stats/weekly/send")
     def send_weekly_now():

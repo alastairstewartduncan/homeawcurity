@@ -327,7 +327,7 @@ PC: nothing is sent anywhere.
   choose 7 to 365), and you can delete one entry, everything about one person or plate, or the
   whole log. People need *Recognise faces* on; plates work on their own and don't send alerts.
 
-## Stats and the weekly report
+## Stats, and the weekly and monthly reports
 
 The **Stats** tab (on a phone: **Who's been > Stats**) shows, for the last 7, 30 or 90 days:
 
@@ -341,6 +341,13 @@ The **Stats** tab (on a phone: **Who's been > Stats**) shows, for the last 7, 30
   Wi-Fi signal if the camera reports it over ONVIF (many don't).
 - **Weekly report**: every Monday morning (08:00 unless you change it) your phone gets a summary
   of the week before, such as "42 visitors, 3 strangers. Busiest: Saturday 2pm."
+- **Monthly report (PDF)**: on the 1st of each month (08:00 unless you change it, or later that
+  week if the PC was off) the PC makes a PDF of the month before: visitors and the busiest
+  times, unknown visitors with their pictures, people and number plates from Who's been,
+  parcels, alerts, camera uptime and breaks, disk space, the garden temperature (with a Sonoff
+  sensor) and hot spots. Your phone is told it's ready; **Download PDF** on the notification saves
+  it to Downloads. Any month, including this one so far, can be downloaded from the Stats tab.
+  Reports are kept for two years in `stats/reports/`. Nothing is sent anywhere to make them.
 
 Counts are kept (in `stats/stats.db` next to config.json) after the recordings themselves are
 deleted. The first start counts the recordings already on disk.

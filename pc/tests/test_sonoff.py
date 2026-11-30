@@ -189,3 +189,50 @@ def test_switch_goes_off_after_set_time(tmp_path):
     time.sleep(0.4)
     drain(links)
     assert calls == [("s1", "on", "", "clock"), ("s1", "off", "", "timer")]
+
+
+# ---------- one-off eWeLink sign-in for the device key ----------
+
+from camhub import ewelink  # noqa: E402
+
+
+def test_ewelink_login_url_is_signed():
+    url = ewelink.login_url("APPID", "SECRET", "http://127.0.0.1:8080/ewelink/callback", "st")
+    q = dict(__import__("urllib.parse").parse.parse_qsl(url.split("?", 1)[1]))
+    assert url.startswith("https://c2ccdn.coolkit.cc/oauth/index.html?")
+    assert q["clientId"] == "APPID" and q["state"] == "st" and q["grantType"] == "authorization_code"
+    assert q["authorization"] == ewelink.sign("SECRET", f"APPID_{q['seq']}")
+
+
+def test_ewelink_fetch_reads_keys_and_forgets_secret():
+    calls = []
+
+    def call(method, url, app_id, body=None, auth=None, app_secret=None):
+        calls.append((method, url, auth, body))
+        if url.endswith("/oauth/token"):
+            assert app_secret == "SECRET" and body["code"] == "CODE"
+            return {"accessToken": "AT", "region": "eu"}
+        return {"thingList": [{"itemType": 1, "index": 0, "itemData": {
+            "deviceid": "100114a46d", "name": "Garden", "devicekey": "KEY1", "productModel": "TH16"}},
+            {"itemType": 3, "itemData": {"id": "group"}}], "total": 2}
+
+    keys = ewelink.fetch_keys("APPID", "SECRET", "http://x/cb", "CODE", "eu", call=call)
+    assert keys == [{"deviceid": "100114a46d", "name": "Garden", "devicekey": "KEY1", "model": "TH16"}]
+    assert calls[0][1] == "https://eu-apia.coolkit.cc/v2/user/oauth/token"
+    assert calls[1][2] == "AT" and "/v2/device/thing" in calls[1][1]
+
+    f = ewelink.KeyFetcher(fetch=lambda *a: keys)
+    state, _ = f.start("APPID", "SECRET", "http://x/cb")
+    assert f.result(state) == {"done": False}
+    assert f.finish("wrong", "CODE", "eu")[0] is False
+    ok, msg = f.finish(state, "CODE", "eu")
+    assert ok and "Found 1 switch" in msg
+    assert "app_secret" not in f._pending[state]
+    assert f.finish(state, "CODE", "eu")[0] is False          # can't be used twice
+    assert f.result(state)["switches"] == keys
+    assert f.result(state)["done"] and not f.result(state)["ok"]   # handed over once only
+    try:
+        f.start("", "", "http://x")
+        assert False
+    except ewelink.EwelinkError:
+        pass

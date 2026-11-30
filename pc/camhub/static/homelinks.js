@@ -93,6 +93,7 @@
       }
       if (d.kind === 'sonoff') {
         html += `<div class="toolbar"><button class="hl-sfind">Find</button><button class="hl-scheck">Check connection</button></div>`;
+        if (mode === 'lan') html += ewelinkBox(d);
       }
       if (d.kind === 'hue') {
         html += `<div class="toolbar"><button class="hl-find">Find</button><button class="hl-pair">Pair</button>
@@ -126,7 +127,64 @@
     } catch (e) { sonoffState[d.id] = {error: e.message}; }
   }
 
+  const EW = {app_id: '', app_secret: ''};   // kept only while this page is open
+  const ewReturn = () => location.origin + '/ewelink/callback';
+
+  function ewelinkBox(d) {
+    const has = d.device_key || d.has_device_key;
+    return `<details class="hl-ew" ${has ? '' : 'open'}><summary>${has ? '✓ Device key saved. Get it again from eWeLink'
+        : 'Get the device key from eWeLink (once)'}</summary>
+      <p class="hint">The key is only kept in your eWeLink account, so this signs in to eWeLink once, copies the
+        key, and forgets the sign-in. After that the switch is controlled only over your home network.</p>
+      <ol class="hint">
+        <li>Sign up free at <b>dev.ewelink.cc</b> with your eWeLink account and create an app
+          (approval can take a day or two).</li>
+        <li>In the app's settings, set the <b>Redirect URL</b> to exactly:<br><code>${esc(ewReturn())}</code></li>
+        <li>Copy its <b>App ID</b> and <b>App Secret</b> in here, press <b>Sign in to eWeLink</b> and sign in on
+          eWeLink's own page. Your password is typed there, never here.</li>
+      </ol>
+      <div class="field"><label>App ID</label><input type="text" class="ew-id" value="${esc(EW.app_id)}" autocomplete="off"></div>
+      <div class="field"><label>App Secret (not saved)</label><input type="password" class="ew-secret"
+        value="${esc(EW.app_secret)}" autocomplete="off"></div>
+      <div class="toolbar"><button class="ew-go">Sign in to eWeLink</button></div></details>`;
+  }
+
+  async function ewelinkSignIn(d, btn) {
+    const win = window.open('', '_blank');
+    btn.disabled = true; btn.textContent = 'Waiting for eWeLink…';
+    try {
+      const r = await api('/api/homelinks/ewelink/start', {method: 'POST',
+        body: JSON.stringify({app_id: EW.app_id, app_secret: EW.app_secret, redirect: ewReturn()})});
+      if (!r.ok) { if (win) win.close(); toast(r.message); return; }
+      if (win) win.location = r.url; else location.assign(r.url);
+      for (let i = 0; i < 450; i++) {
+        await new Promise(res => setTimeout(res, 2000));
+        const x = await api('/api/homelinks/ewelink/result?state=' + encodeURIComponent(r.state));
+        if (!x.done) continue;
+        if (!x.ok) { toast(x.message); return; }
+        const list = x.switches || [];
+        const pick = list.find(k => k.deviceid === d.deviceid) || (list.length === 1 ? list[0] : null);
+        if (!pick) {
+          toast(list.length ? `eWeLink has ${list.length} switches but none with device ID ${d.deviceid || '(blank)'}. Press Find first.`
+            : 'eWeLink didn\'t list any switches with a device key.');
+          return;
+        }
+        d.device_key = pick.devicekey;
+        if (!d.deviceid) d.deviceid = pick.deviceid;
+        EW.app_secret = '';
+        toast(`Got the key for ${pick.name || pick.deviceid}. Saving…`);
+        await save(true); await loadSonoff(d); draw();
+        return;
+      }
+      toast('The eWeLink sign-in took too long. Try again.');
+    } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = 'Sign in to eWeLink'; }
+  }
+
   function bindSonoff(row, d) {
+    const ewId = $('.ew-id', row), ewSecret = $('.ew-secret', row), ewGo = $('.ew-go', row);
+    if (ewId) ewId.addEventListener('input', () => { EW.app_id = ewId.value.trim(); });
+    if (ewSecret) ewSecret.addEventListener('input', () => { EW.app_secret = ewSecret.value.trim(); });
+    if (ewGo) ewGo.addEventListener('click', () => ewelinkSignIn(d, ewGo));
     for (const [cls, what] of [['.hl-son', 'on'], ['.hl-soff', 'off']]) {
       const b = $(cls, row);
       if (b) b.addEventListener('click', async () => {

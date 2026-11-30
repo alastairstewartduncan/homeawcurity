@@ -814,6 +814,38 @@ def add_home_link_routes(app, hub):
         except ActionError as e:
             return {"ok": False, "message": str(e), "switches": []}
 
+    from . import ewelink
+    from fastapi.responses import HTMLResponse
+
+    keys = ewelink.KeyFetcher()
+
+    @app.post("/api/homelinks/ewelink/start")
+    async def ewelink_start(request: Request):
+        """Starts the one-off eWeLink sign-in that reads the switches' device keys."""
+        body = await body_of(request)
+        try:
+            state, url = keys.start(body.get("app_id"), body.get("app_secret"), body.get("redirect"))
+            return {"ok": True, "state": state, "url": url}
+        except ewelink.EwelinkError as e:
+            return {"ok": False, "message": str(e)}
+
+    @app.get("/api/homelinks/ewelink/result")
+    def ewelink_result(state: str = ""):
+        return keys.result(state)
+
+    @app.get("/ewelink/callback")
+    async def ewelink_callback(code: str = "", region: str = "", state: str = ""):
+        """eWeLink sends the browser back here after signing in. Open to all, but it does nothing
+        without the one-off code from a sign-in started in the settings."""
+        import html
+
+        ok, msg = await asyncio.to_thread(keys.finish, state, code, region)
+        title, wait = ("Done", 2500) if ok else ("That didn't work", 60000)
+        return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>eWeLink</title><body style="font-family:system-ui;padding:24px;background:#0f1b2d;color:#e8eef7">
+<h2>{title}</h2><p>{html.escape(msg)}</p>
+<script>setTimeout(() => window.close(), {wait});</script></body>""")
+
     @app.get("/api/homelinks/hue/find")
     async def find_hue():
         try:

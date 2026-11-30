@@ -327,6 +327,23 @@ async function healthCard() {
       <div class="hint">Alerts when a camera's picture suddenly goes black, is covered or smeared, or the
         camera is knocked or turned, with a before and now picture. Slow changes (nightfall, fog, the
         infrared switching on) and this PC turning the camera don't count.</div></div>
+    <div class="field"><label for="stall-alerts">Recording stopped</label>
+      <input type="checkbox" id="stall-alerts" ${s.stall_alerts ? 'checked' : ''}>
+      <div class="hint">When a camera is connected but no video has come through for 2 minutes. The PC
+        reconnects to it by itself too.</div></div>
+    <div class="field"><label for="restart-alerts">The recorder or PC restarted</label>
+      <input type="checkbox" id="restart-alerts" ${s.restart_alerts ? 'checked' : ''}>
+      <div class="hint">After a crash, power cut or Windows Update restart, with how long nothing was
+        recorded. Restarts you ask for (Restart shortcut, updates) don't count.</div></div>
+    <div class="field"><label for="pc-alerts">The PC is overloaded, too hot or out of memory</label>
+      <input type="checkbox" id="pc-alerts" ${s.pc_alerts ? 'checked' : ''}>
+      <div class="hint">Judged over 10 minutes, so short bursts don't count.</div></div>
+    <div class="field"><label for="cpu-busy">Overloaded when the processor is busier than (%)</label>
+      <input type="number" id="cpu-busy" min="50" max="100" value="${esc(s.cpu_busy_percent ?? 90)}"></div>
+    <div class="field"><label for="cpu-hot">Too hot above (°C)</label>
+      <input type="number" id="cpu-hot" min="50" max="110" value="${esc(s.cpu_hot_c ?? 85)}">
+      <div class="hint">Only if the PC reports its temperature. Many desktop PCs don't.</div></div>
+    <div class="pc-now"></div>
     <div class="field"><label for="tamper-sens">How quickly</label>
       <select id="tamper-sens">
         <option value="low">Low: only after 45 seconds, big changes</option>
@@ -338,16 +355,37 @@ async function healthCard() {
       ("Can't reach the PC").</p>
     <button class="primary save-health">Save</button>`;
   $('#tamper-sens', card).value = s.tamper_sensitivity || 'normal';
+  // Move the tamper "How quickly" choice back under its own tick box.
+  $('#tamper-alerts', card).closest('.field').after($('#tamper-sens', card).closest('.field'));
+  $('.pc-now', card).innerHTML = pcLine(h.pc);
   $('.save-health', card).addEventListener('click', async () => {
     try {
       await api('/api/health', {method: 'PUT', body: JSON.stringify({
         camera_offline_minutes: $('#offline-min', card).value,
         disk_alerts: $('#disk-alerts', card).checked, recording_alerts: $('#rec-alerts', card).checked,
-        tamper_alerts: $('#tamper-alerts', card).checked, tamper_sensitivity: $('#tamper-sens', card).value})});
+        tamper_alerts: $('#tamper-alerts', card).checked, tamper_sensitivity: $('#tamper-sens', card).value,
+        stall_alerts: $('#stall-alerts', card).checked, restart_alerts: $('#restart-alerts', card).checked,
+        pc_alerts: $('#pc-alerts', card).checked, cpu_busy_percent: $('#cpu-busy', card).value,
+        cpu_hot_c: $('#cpu-hot', card).value})});
       toast('Health alert settings saved');
     } catch (e) { toast('Could not save: ' + e.message); }
   });
   return card;
+}
+
+// "This PC now: processor 12%, 54°C, memory 41% used, on since 08:15 Mon 30 Nov"
+function pcLine(pc) {
+  if (!pc) return '';
+  const bits = [];
+  if (pc.cpu_average != null) bits.push(`processor ${pc.cpu_average}% busy`);
+  if (pc.temperature_c != null) bits.push(`${Math.round(pc.temperature_c)}°C`);
+  if (pc.memory) bits.push(`memory ${Math.round(pc.memory.used_percent)}% used`);
+  if (pc.up_since) {
+    const d = new Date(pc.up_since * 1000);
+    bits.push('on since ' + d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false}) + ' ' +
+      d.toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short'}));
+  }
+  return bits.length ? `<p class="hint">This PC now: ${esc(bits.join(', '))}.</p>` : '';
 }
 
 window.alertCards = async function () {

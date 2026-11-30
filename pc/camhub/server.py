@@ -608,6 +608,10 @@ def create_app(hub):
     if getattr(hub, "climate", None):
         from .climate import add_routes as add_climate_routes
         add_climate_routes(app, hub)
+    # Sharper night pictures: a faster shutter at night (nightmode.py).
+    if getattr(hub, "night", None) is not None:
+        from .nightmode import add_routes as add_night_routes
+        add_night_routes(app, hub)
     if getattr(hub, "tv", None):
         from .tv import add_routes as add_tv_routes
         add_tv_routes(app, hub)

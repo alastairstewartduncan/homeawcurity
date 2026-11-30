@@ -323,6 +323,10 @@ class Camera:
         self.last_activity = 0.0
         self.stream_online = False
         self.analyzer_online = False
+        # When video last arrived (time.monotonic()), so health.py can spot a stream that's
+        # connected but has quietly stopped sending.
+        self.last_packet_at = None
+        self.last_frame_at = None
         self.stream_problem = None    # why the main stream isn't running, shown in the viewer
         self.analyzer_problem = None
         self._use_ffmpeg_decoder = False
@@ -521,6 +525,21 @@ class Camera:
             if self.clip:
                 self._close_clip()
 
+    def kick_stream(self):
+        """Drops the main stream so it reconnects, when it's stuck (health.py)."""
+        proc = getattr(self, "_proc", None)
+        if proc and proc.poll() is None:
+            log.warning("[%s] No video has arrived for a while: reconnecting to the camera", self.id)
+            proc.kill()
+            return True
+        return False
+
+    def video_age(self, now=None):
+        """Seconds since the last video arrived on either stream (the older of the two), or None."""
+        now = time.monotonic() if now is None else now
+        ages = [now - t for t in (self.last_packet_at, self.last_frame_at) if t is not None]
+        return max(ages) if ages else None
+
     def status(self):
         with self._lock:
             return {
@@ -530,6 +549,7 @@ class Camera:
                 "stream_online": self.stream_online,
                 "analyzer_online": self.analyzer_online,
                 "problem": self.problem(),
+                "video_age": (round(self.video_age(), 1) if self.video_age() is not None else None),
                 "recording": self.clip is not None,
                 "recording_clip": self.clip.clip_id if self.clip else None,
                 "motion_level": round(self.motion_level, 2),
@@ -626,6 +646,7 @@ class Camera:
                 if not data:
                     break
                 now = time.monotonic()
+                self.last_packet_at = now
                 with self._lock:
                     self.preroll.seconds = self.motion["pre_seconds"]
                     for pkt in packets.feed(data):
@@ -834,6 +855,7 @@ class Camera:
                         self._sub_failures = 0
                     self.analyzer_online = True
                     self.analyzer_problem = None
+                self.last_frame_at = time.monotonic()
                 with self._frame_cond:
                     self._frame = frame
                     self._frame_id += 1

@@ -9,6 +9,9 @@ set CAMUSER=admin
 set /p CAMUSER=Camera user name (press Enter for admin): 
 "%~dp0camhub.exe" --config "%ProgramData%\HomeCamera\config.json" find-stream %CAMIP% --user "%CAMUSER%" --save
 if errorlevel 1 goto end
+rem Tell the recorder this restart was asked for, so it doesn't send a "restarted" alert.
+if not exist "%ProgramData%\HomeCamera\health" mkdir "%ProgramData%\HomeCamera\health" >nul 2>&1
+echo planned> "%ProgramData%\HomeCamera\health\planned-restart"
 schtasks /End /TN "Home Camera" >nul 2>&1
 taskkill /F /T /IM camhub.exe >nul 2>&1
 timeout /t 2 /nobreak >nul

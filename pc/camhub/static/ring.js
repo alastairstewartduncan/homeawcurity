@@ -21,7 +21,7 @@
   function recentHtml() {
     if (!R.recent.length) return '<p class="muted">Nothing yet. Presses and movement will show here.</p>';
     return '<div class="ring-recent">' + R.recent.slice(0, 8).map(e => `<div class="ring-ev">
-      ${e.picture ? `<img loading="lazy" src="${esc(e.picture)}" alt="">` : '<span class="ring-nopic"></span>'}
+      ${e.picture ? `<img class="zoomable" loading="lazy" src="${esc(e.picture)}" alt="${esc(e.title)}">` : '<span class="ring-nopic"></span>'}
       <span><b>${esc(e.title)}</b><br><span class="muted small">${esc(when(e.time))}${e.clip ? ' · recording saved' : ''}</span></span>
       ${e.clip ? `<button class="link ring-play" data-clip="${esc(e.clip)}">Watch</button>` : ''}</div>`).join('') + '</div>';
   }

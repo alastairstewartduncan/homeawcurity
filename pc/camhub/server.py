@@ -10,7 +10,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from . import BUILT, COMMIT, __version__, auth, backup
+from . import BUILT, COMMIT, __version__, auth, backup, glance
 
 log = logging.getLogger("camhub.server")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -522,7 +522,14 @@ def create_app(hub):
 
     @app.get("/api/clips")
     def clips(date: str, camera: str = None):
-        return hub.storage.clips(date, camera)
+        out = hub.storage.clips(date, camera)
+        glance.annotate(hub, date, out)   # adds "vehicle" and "parcel" for the filters
+        return out
+
+    @app.get("/api/today")
+    def today():
+        """Today at a glance: recordings today with people, cars and parcels in them."""
+        return glance.today(hub)
 
     def clip_file(clip_id, ext):
         base = hub.storage.clip_base(clip_id)

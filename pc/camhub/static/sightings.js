@@ -221,8 +221,8 @@
       const d = e.time.slice(0, 10);
       if (d !== lastDay) { list.appendChild(h(`<h3 class="entry-day">${esc(fmtDay(d))}</h3>`)); lastDay = d; }
       const row = h(`<div class="entry">
-        ${e.pic ? `<img class="entry-pic" src="${pic(e.pic)}" alt="" loading="lazy">` : '<span class="entry-pic nopic">?</span>'}
-        ${e.plate_pic ? `<img class="entry-plate" src="${pic(e.plate_pic)}" alt="Number plate" loading="lazy">` : ''}
+        ${e.pic ? `<img class="entry-pic zoomable" src="${pic(e.pic)}" alt="" loading="lazy">` : '<span class="entry-pic nopic">?</span>'}
+        ${e.plate_pic ? `<img class="entry-plate zoomable" src="${pic(e.plate_pic)}" alt="Number plate" loading="lazy">` : ''}
         <div class="entry-info">
           ${showName ? `<b class="entry-name">${esc(e.name)}</b>` : ''}
           ${e.plate ? (e.plate !== e.name || !showName ? `<span class="plate">${esc(e.plate)}</span>` : '') : e.kind === 'vehicle' ? '<span class="muted small">Plate not readable</span>' : ''}

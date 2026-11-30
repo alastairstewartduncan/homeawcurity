@@ -471,3 +471,28 @@ def test_real_face_models_load():
     eng = facemod.FaceEngine()
     assert eng.available
     assert eng.faces(FRAME) == []
+
+
+def test_people_are_found_again_in_the_full_quality_picture(tmp_path):
+    hub, w, q, engine, _ = make(tmp_path)
+    cam = hub.cameras["front"]
+    # They've walked on a little since the small picture: their box is moved to where they are.
+    hub.detector.objects = [("person", 0.8, (0.50, 0.2, 0.60, 0.8)), ("vehicle", 0.9, (0, 0, 0.3, 0.3))]
+    looks = [{"box": (0.42, 0.2, 0.52, 0.8), "track": 1, "body": True}]
+    out = smart.SmartHub._realign(w, FRAME, looks)
+    assert out[0]["box"] == (0.50, 0.2, 0.60, 0.8) and not out[0].get("lost")
+    # Gone from the picture altogether: no body or head photo is kept from the old spot.
+    hub.detector.objects = []
+    out = smart.SmartHub._realign(w, FRAME, looks)
+    assert out[0]["lost"] and out[0]["box"] == looks[0]["box"]
+    cam.detector = None
+    assert smart.SmartHub._realign(w, FRAME, looks) == looks
+
+
+def test_alert_picture_gets_a_close_up_in_the_corner():
+    big = facemod.jpeg(np.full((900, 1600, 3), 40, np.uint8))
+    close = facemod.jpeg(np.full((200, 200, 3), 230, np.uint8))
+    out = facemod.decode_image(smart.with_inset(big, close))
+    assert out.shape[:2] == (900, 1600)
+    assert out[100:300, 1300:1500].mean() > 200 and out[600:800, 100:300].mean() < 60
+    assert smart.with_inset(big, None) is big

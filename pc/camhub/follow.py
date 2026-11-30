@@ -7,7 +7,8 @@ Two things a pan, tilt and zoom camera can do by itself, both switched on in the
   pieces of them walking in and out of view. When they leave your property, go out of sight
   or the time limit is reached, the camera goes back to exactly where it was.
 - Zoom on faces: when someone's face is too small or unclear to recognise, the camera points at
-  their head and zooms in for a few seconds to get a clear picture, then zooms back out.
+  their head (not the middle of their body) and zooms in until their head and shoulders fill
+  the view, holds a few seconds for a clear picture, then zooms back out.
   Cameras without an optical zoom just centre on the person (and the picture is enhanced
   before matching, in faces.py).
 
@@ -47,12 +48,17 @@ LOSE_AFTER = 3.0        # seconds without seeing them before stopping
 WAIT_FOR_RETURN = 5.0   # then wait this long in case they reappear, before going back
 RESEND = 1.0            # repeat a move this often (some cameras stop a move after a while)
 MAX_SHIFT = 1.4         # don't turn further than this many picture widths from the usual view
-ZOOM_TARGET = 0.62      # zoom until the person fills this much of the picture's height
-ZOOM_MAX_IN = 3.0       # seconds zooming in, at most
-ZOOM_HOLD = 3.0         # seconds held zoomed in, for the face checks
+HEAD_TARGET = 0.17      # zoom until their head is this much of the picture's height (a face
+                        # about 330 pixels tall on a 5MP camera: head and shoulders fill the view)
+HEAD_AIM_Y = 0.42       # where their head is put while zoomed: a little above the middle
+ZOOM_SPEED = 0.6
+ZOOM_MAX_IN = 5.0       # seconds zooming in, at most
+ZOOM_HOLD = 3.5         # seconds held zoomed in, for the face checks
+ZOOM_OFF_CENTRE = 0.16  # stop zooming while the head is further than this from where it's aimed
 ZOOM_CENTRE_TIME = 3.0  # seconds to get the head in the middle before zooming
 RETURN_SETTLE = 8.0     # seconds for the camera to get back before the usual view counts again
-ZOOMS_PER_PERSON = 1
+ZOOMS_PER_PERSON = 2     # a second try if the first didn't get their face (they looked away)
+ZOOM_AGAIN_AFTER = 8.0  # seconds between tries
 
 
 def clean_tracking(body, current):
@@ -107,7 +113,8 @@ class Follower:
         self.target = None              # {"home": feet in the usual view, "box", "seen", "zooms"}
         self.started = 0.0
         self.phase_since = 0.0
-        self.zoom_in_time = 0.0
+        self.zoom_in_time = 0.0         # seconds zoomed in at speed 0.5 (to zoom back out)
+        self._zoom_from = None
         self.moved = False              # the camera has moved since we began
         self.back_since = 0.0
         self.reason = ""
@@ -190,6 +197,12 @@ class Follower:
         want = (round(pan, 2), round(tilt, 2), round(zoom, 2))
         if not force and want == self._sent and (want == (0.0, 0.0, 0.0) or now - self._sent_at < RESEND):
             return
+        # Keep count of how long it zoomed in, so zooming out can undo all of it.
+        if want[2] > 0 and self._sent[2] <= 0:
+            self._zoom_from = now
+        elif want[2] <= 0 < self._sent[2] and self._zoom_from is not None:
+            self.zoom_in_time += (now - self._zoom_from) * self._sent[2] / 0.5
+            self._zoom_from = None
         self._sent, self._sent_at = want, now
         with self._move_cond:
             if want != (0.0, 0.0, 0.0) and not self.moved:
@@ -338,12 +351,26 @@ class Follower:
 
     # ---- following ----
 
-    def _aim(self, box, head=False):
-        """How far the person (or their head) is from the middle of the picture: (x, y)."""
+    @staticmethod
+    def _head(box):
+        """Where their head is, from the person's box: (centre x, centre y, height), 0 to 1.
+        A head is about an eighth of a standing person's height. Zoomed in close the bottom of
+        the box is cut off by the edge of the picture, so then the width of their shoulders
+        says how big the head is."""
         x1, y1, x2, y2 = box
-        cx = (x1 + x2) / 2
-        cy = y1 + (y2 - y1) * (0.12 if head else 0.4)
-        return cx - 0.5, cy - 0.5
+        w, h = x2 - x1, y2 - y1
+        hh = 0.13 * h
+        if y2 >= 0.97:
+            hh = max(hh, min(0.45 * w, 0.5 * h))
+        return (x1 + x2) / 2, y1 + hh * 0.55, hh
+
+    def _aim(self, box, head=False):
+        """How far the person (or their head) is from where we want it: (x, y)."""
+        if head:
+            cx, cy, _ = self._head(box)
+            return cx - 0.5, cy - HEAD_AIM_Y
+        x1, y1, x2, y2 = box
+        return (x1 + x2) / 2 - 0.5, y1 + (y2 - y1) * 0.4 - 0.5
 
     def _limit(self, pan, tilt):
         """Don't turn ever further from the usual view."""
@@ -368,12 +395,16 @@ class Follower:
             return False
         if self.target["zooms"] >= ZOOMS_PER_PERSON:
             return False
+        if time.monotonic() - self.target.get("zoomed_at", -1e9) < ZOOM_AGAIN_AFTER:
+            return False
         smart = self.cam.smart
         return bool(smart is not None and smart.wants_face_zoom(person["box"]))
 
     def _begin_zoom(self, now):
         self.state, self.phase, self.phase_since = "zoom", "centre", now
         self.target["zooms"] += 1
+        self.target["zoomed_at"] = time.monotonic()
+        self._zoom_from = None
         self.zoom_in_time = 0.0
         log.info("[%s] Zooming in for a clearer look at a face", self.cam.id)
 
@@ -384,7 +415,8 @@ class Follower:
         tilt = -_speed(ey, 0.08 if tight else DEADBAND_Y, GAIN_Y * 0.8)
         pan, tilt = self._limit(pan, tilt)
         since = now - self.phase_since
-        tall = person["box"][3] - person["box"][1]
+        head = self._head(person["box"])[2]
+        smart = self.cam.smart
         can_zoom = bool(getattr(self.cam.ptz, "zoom", False))
         if self.phase == "centre":
             if (pan == 0 and tilt == 0) or since > ZOOM_CENTRE_TIME:
@@ -392,16 +424,18 @@ class Follower:
                 self.cam.smart_look_now()
             self._send(pan, tilt, 0.0, now)
         elif self.phase == "in":
-            if tall >= ZOOM_TARGET or since > ZOOM_MAX_IN:
-                self.zoom_in_time = since
+            got_face = smart is not None and not smart.wants_face_zoom(person["box"], zoomed=True)
+            if head >= HEAD_TARGET or got_face or person["box"][1] < 0.01 or since > ZOOM_MAX_IN:
                 self.phase, self.phase_since = "hold", now
                 self._send(pan, tilt, 0.0, now)
                 self.cam.smart_look_now()
+            elif abs(ex) > ZOOM_OFF_CENTRE or abs(ey) > ZOOM_OFF_CENTRE:
+                # Get their head back in the middle before zooming further, or it leaves the view.
+                self._send(pan, tilt, 0.0, now)
             else:
-                self._send(pan, tilt, 0.5, now)
+                self._send(pan, tilt, ZOOM_SPEED, now)
         elif self.phase == "hold":
             self._send(pan, tilt, 0.0, now)
-            smart = self.cam.smart
             done = smart is not None and not smart.wants_face_zoom(person["box"], zoomed=True)
             if done or since > ZOOM_HOLD:
                 self._zoom_out(now)

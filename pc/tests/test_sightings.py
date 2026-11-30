@@ -288,3 +288,24 @@ def test_real_plate_reader_reads_a_plate():
     found = reader.read(car)
     assert found and found["plate"] == "AB12CDE"
     assert reader.read(np.full((300, 400, 3), 128, np.uint8)) is None
+
+
+def test_the_picture_is_their_face_then_head_and_shoulders_then_body(tmp_path):
+    hub, w, q, engine, body, _ = make(tmp_path)
+    log = hub.smart.log
+    base = {"time": "2026-11-30T10:00:00", "camera": "front", "camera_name": "Front"}
+    jpg = {k: facemod.jpeg(np.full((40, 40, 3), v, np.uint8)) for k, v in (("body", 30), ("head", 120), ("face", 220))}
+    log.add_person(dict(base, body=vec(1), body_crop=jpg["body"]))
+    log.add_person(dict(base, time="2026-11-30T10:05:00", body=vec(1), body_crop=jpg["body"], head_crop=jpg["head"]))
+
+    def shown():
+        g = log.who("person")[0]
+        with open(os.path.join(log.known.pics, g["pic"]), "rb") as f:
+            return int(facemod.decode_image(f.read()).mean())
+
+    assert len(log.who("person")) == 1 and abs(shown() - 120) < 10     # head beats body
+    log.add_person(dict(base, time="2026-11-30T09:00:00", body=vec(1), body_crop=jpg["body"],
+                        face=onehot(2), face_crop=jpg["face"], face_size=60))
+    assert abs(shown() - 220) < 10                                       # a face beats both
+    log.add_person(dict(base, time="2026-11-30T11:00:00", body=vec(1), body_crop=jpg["body"]))
+    assert abs(shown() - 220) < 10                                       # newer body-only doesn't

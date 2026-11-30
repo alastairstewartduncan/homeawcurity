@@ -288,3 +288,18 @@ def test_real_body_model():
     assert same > bodymod.BODY_MATCH["normal"]
     assert bodymod.likeness(c, [a]) < same
     assert eng.describe(img, (0.5, 0.5, 0.52, 0.55)) is None   # too small to tell
+
+
+def test_head_and_shoulders_photo_comes_from_the_top_of_the_person():
+    img = np.zeros((1000, 1600, 3), np.uint8)
+    img[200:300, 760:840] = (0, 0, 255)          # a red head
+    img[300:800, 700:900] = (255, 0, 0)          # a blue body
+    box = (700 / 1600, 200 / 1000, 900 / 1600, 800 / 1000)
+    hb = bodymod.head_box(box)
+    assert hb[1] < box[1] and hb[3] < box[1] + (box[3] - box[1]) * 0.45
+    pic = facemod.decode_image(bodymod.head_crop(img, box))
+    h, w = pic.shape[:2]
+    assert abs(h - w) <= 2                       # square, for the Who's been tiles
+    red = pic[:, :, 2].astype(int) - pic[:, :, 0].astype(int) > 100
+    assert red.mean() > 0.05                     # the head is in it
+    assert bodymod.head_crop(img, (0.5, 0.5, 0.51, 0.52)) is None     # too small to be of use

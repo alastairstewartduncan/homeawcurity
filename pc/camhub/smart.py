@@ -682,10 +682,11 @@ class CameraWatcher:
                 self.visit["next_look"] = 0.0
 
     def wants_face_zoom(self, box, zoomed=False):
-        """Would zooming in on this person help? Yes while faces are being recognised, nobody
-        in this visit has been recognised, no clear face has been seen yet, and the face has
-        been looked for at least twice (zoomed: whether to stay zoomed in)."""
-        if not self.hub.faces_on() or not self.hub.store.has_people:
+        """Would zooming in on this person help? Yes while faces are being looked for (to
+        recognise family, or for a clear photo in the Who's been log), nobody in this visit has
+        been recognised, no clear face has been seen yet, and the face has been looked for at
+        least once (zoomed: whether to stay zoomed in)."""
+        if not self.hub.faces_on() or not (self.hub.store.has_people or self.hub.log_people_on()):
             return False
         with self._lock:
             v = self.visit
@@ -695,7 +696,7 @@ class CameraWatcher:
                 return False
             if any(tr.get("unknown_faces", 0) >= 2 for tr in v["tracks"].values()):
                 return False     # clearly a stranger already
-            return zoomed or v["looks"] >= 2
+            return zoomed or v["looks"] >= 1
 
     def _may_learn(self, box, rules):
         """Bodies and visitors are only learnt from people standing on your property (when
@@ -768,6 +769,8 @@ class CameraWatcher:
             if v is None or v["id"] != visit_id:
                 return
             v["looks"] += 1
+            if picture is not None:
+                v["picture"] = picture
             store = self.hub.store
             threshold = facemod.FACE_MATCH[self.hub.settings["faces"]["strictness"]]
             learn = self.hub.settings.get("learn") or learnmod.DEFAULT_LEARN
@@ -795,7 +798,7 @@ class CameraWatcher:
                     first = person["name"] not in v["known"]
                     v["known"][person["name"]] = likeness
                     if first:
-                        self._known_event(person["name"], picture)
+                        self._known_event(person["name"], with_inset(picture, f.get("crop")))
                     if learn.get("auto") and not tr["auto_learnt"]:
                         tr["auto_learnt"] = learnmod.auto_learn(store, person, f["feature"], likeness, threshold, f)
                     continue
@@ -861,7 +864,7 @@ class CameraWatcher:
         tr["known"], tr["by"], tr["person_id"] = person["name"], "body", person["id"]
         if person["name"] not in v["known"]:
             v["known"][person["name"]] = score
-            self._known_event(person["name"], picture, by="body")
+            self._known_event(person["name"], with_inset(picture, obs.get("head")), by="body")
 
     def _check_visit(self, now):
         v = self.visit
@@ -917,9 +920,10 @@ class CameraWatcher:
             if not tr["faces"] and not bodies:
                 continue
             big = max(bodies, key=lambda b: len(b.get("crop") or b""), default=None)
+            head = max((b["head"] for b in tr["bodies"] if b.get("head")), key=len, default=None)
             out.append({"track": tid, "faces": list(tr["faces"]), "bodies": bodies,
                         "face_crop": tr["face"]["crop"] if tr["face"] else None,
-                        "body_crop": big.get("crop") if big else None,
+                        "body_crop": big.get("crop") if big else None, "head_crop": head,
                         "camera": self.id, "camera_name": self.name, "clip": v["clip"]})
         return out
 
@@ -971,6 +975,7 @@ class CameraWatcher:
             face = tr["face"]
             shots = [b for b in tr["bodies"] if b.get("crop")]
             big = max(shots, key=lambda b: len(b["crop"]), default=None)
+            head = max((b["head"] for b in tr["bodies"] if b.get("head")), key=len, default=None)
             feats = [b for b in shots if b.get("feature") is not None]
             body = max(feats, key=lambda b: len(b["crop"]), default=None)
             if face is None and big is None:
@@ -984,7 +989,7 @@ class CameraWatcher:
                  "face": face["feature"] if face else None, "face_crop": face["crop"] if face else None,
                  "face_size": face["size"] if face else 0,
                  "body": body["feature"] if body else None, "body_crop": big["crop"] if big else None,
-                 "clothes": body.get("clothes") if body else None, "night": bool(body.get("night")) if body else False}
+                 "head_crop": head, "clothes": body.get("clothes") if body else None, "night": bool(body.get("night")) if body else False}
             self.hub.log.submit(self.hub.log.add_person, s)
 
     def _save_face(self, v):
@@ -997,8 +1002,15 @@ class CameraWatcher:
         v["decided"] = True
         b = v["best"]
         picture = b["picture"] if b else None
+        if picture is None:
+            picture = v.get("picture")      # the last full quality look
         if picture is None and v["frame"] is not None:
             picture = draw(v["frame"], boxes=v["boxes"])
+        close = b.get("crop") if b else None
+        if close is None:
+            heads = [o["head"] for tr in v["tracks"].values() for o in tr["bodies"] if o.get("head")]
+            close = max(heads, key=len, default=None)
+        picture = with_inset(picture, close)
         if confirmed and b is not None and not v.get("saved"):
             self._save_face(v)
         extra = {"stranger": True, "person": True, "unconfirmed": not confirmed,
@@ -1194,6 +1206,31 @@ def draw(frame, boxes=(), line=None, area=None, max_w=1600):
     for x1, y1, x2, y2 in boxes or []:
         cv2.rectangle(img, (int(x1 * w), int(y1 * h)), (int(x2 * w), int(y2 * h)), (0, 200, 255), t)
     return facemod.jpeg(img, 88)
+
+
+def with_inset(picture_jpeg, inset_jpeg, share=0.42):
+    """The alert picture with a close-up (their face, or head and shoulders) in the top right
+    corner, so a phone notification shows who it is and not just a small figure in a big view."""
+    if not picture_jpeg or not inset_jpeg:
+        return picture_jpeg
+    img = facemod.decode_image(picture_jpeg)
+    face = facemod.decode_image(inset_jpeg)
+    if img is None or face is None:
+        return picture_jpeg
+    h, w = img.shape[:2]
+    side = int(h * share)
+    if side < 32:
+        return picture_jpeg
+    fh, fw = face.shape[:2]
+    s = side / max(fh, fw)
+    face = cv2.resize(face, (max(1, int(fw * s)), max(1, int(fh * s))),
+                      interpolation=cv2.INTER_CUBIC if s > 1 else cv2.INTER_AREA)
+    fh, fw = face.shape[:2]
+    m, t = max(6, w // 160), max(2, w // 400)
+    x, y = w - fw - m, m
+    cv2.rectangle(img, (x - t, y - t), (x + fw + t - 1, y + fh + t - 1), (255, 255, 255), -1)
+    img[y:y + fh, x:x + fw] = face
+    return facemod.jpeg(img, 90) or picture_jpeg
 
 
 # ---- the whole PC ----------------------------------------------------------------------
@@ -1470,20 +1507,26 @@ class SmartHub:
         if img is None:
             img = frame
         H, W = img.shape[:2]
+        if img is not frame:
+            # The full quality picture is a moment newer (or older) than the one the people were
+            # found in, and people walk: find them again in it, so the crops are of them and not
+            # of the hedge they were in front of a second ago.
+            looks = self._realign(watcher, img, looks)
+            boxes = [lk["box"] for lk in looks]
         found = []
         bodies = []
         logging_on = self.log_people_on()
         want_bodies = (self.bodies_on() or self.visitors_on() or logging_on) and self.body_engine.available
         for lk in looks:
             x1, y1, x2, y2 = lk["box"]
-            if lk.get("body") and (want_bodies or logging_on):
+            if lk.get("body") and (want_bodies or logging_on) and not lk.get("lost"):
                 obs = self.body_engine.describe(img, lk["box"]) if want_bodies else None
                 if obs is None and logging_on:
                     # No body model (or too small to describe): still keep a picture for the log.
                     crop = bodymod.person_crop(img, lk["box"])
                     if crop is not None:
                         obs = {"feature": None, "clothes": None, "night": facemod.is_night(crop),
-                               "crop": bodymod.small_jpeg(crop)}
+                               "crop": bodymod.small_jpeg(crop), "head": bodymod.head_crop(img, lk["box"])}
                 if obs is not None:
                     obs["height"], obs["pace"] = lk.get("height"), lk.get("pace")
                     bodies.append((lk.get("track"), obs))
@@ -1510,6 +1553,36 @@ class SmartHub:
         picture = draw(img, boxes=[(f["box"][0] / W, f["box"][1] / H, (f["box"][0] + f["box"][2]) / W,
                                     (f["box"][1] + f["box"][3]) / H) for f in found] or boxes)
         watcher.on_faces(visit_id, found, picture, bodies)
+
+    @staticmethod
+    def _realign(watcher, img, looks):
+        """Each person's box moved to where they are in img (the full quality picture). A box
+        nobody can be matched to is marked "lost": no body or head picture is kept from it."""
+        det = getattr(watcher.cam, "detector", None)
+        if det is None or not getattr(det, "available", False):
+            return looks
+        try:
+            seen = [b for k, c, b in det.detect_objects(img, 0.4, 0.99) if k == "person"]
+        except Exception:
+            log.exception("Couldn't look for people in the full quality picture")
+            return looks
+        out, used = [], set()
+        for lk in looks:
+            x1, y1, x2, y2 = lk["box"]
+            cx, cy, h = (x1 + x2) / 2, (y1 + y2) / 2, max(0.05, y2 - y1)
+            best, best_d = None, None
+            for i, b in enumerate(seen):
+                if i in used:
+                    continue
+                d = (((b[0] + b[2]) / 2 - cx) ** 2 + ((b[1] + b[3]) / 2 - cy) ** 2) ** 0.5
+                if d <= max(0.12, h * 0.8) and (best_d is None or d < best_d):
+                    best, best_d = i, d
+            if best is None:
+                out.append(dict(lk, lost=True))
+            else:
+                used.add(best)
+                out.append(dict(lk, box=tuple(seen[best])))
+        return out
 
     # ---- enrolling from photos and the live picture ----
 

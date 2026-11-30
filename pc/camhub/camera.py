@@ -1004,7 +1004,7 @@ class Camera:
                 gops = gops[-1:]
             data = self.ts.headers() + b"".join(bytes(g[1]) for g in gops)
         cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0", "-an",
-               "-vf", "select='not(mod(n\\,5))'", "-fps_mode", "vfr",
+               "-vf", "select='not(mod(n\\,3))'", "-fps_mode", "vfr",
                "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "pipe:1"]
         try:
             out = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout,
@@ -1014,7 +1014,9 @@ class Camera:
         starts = [m.start() for m in re.finditer(b"\xff\xd8\xff", out)]
         if not starts:
             return None
-        pick = starts[-3:] if sharpest else starts[-1:]
+        # Every third picture of the last second or so: the sharpest of up to five (someone
+        # walking, or the camera still settling after a turn or zoom, blurs some of them).
+        pick = starts[-5:] if sharpest else starts[-1:]
         img, best = None, -1.0
         for i, a in enumerate(pick):
             b = pick[i + 1] if i + 1 < len(pick) else len(out)

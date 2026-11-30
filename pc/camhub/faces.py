@@ -167,9 +167,26 @@ def enhance(img, want=320):
     return out, scale
 
 
+def tidy_photo(img, max_side=480):
+    """Makes a crop nicer to look at (not used for recognition): shrunk to max_side, enlarged
+    a little if it's tiny, grain smoothed away at night or in the dark, then lightly sharpened."""
+    h, w = img.shape[:2]
+    s = min(max_side / max(h, w), max(1.0, min(2.0, 240 / max(1, max(h, w)))))
+    if s != 1.0:
+        img = cv2.resize(img, (max(1, int(round(w * s))), max(1, int(round(h * s)))),
+                         interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC)
+    else:
+        img = img.copy()
+    dark = float(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).mean()) < 70
+    if is_night(img) or dark:
+        img = cv2.fastNlMeansDenoisingColored(img, None, 5, 5, 5, 15)
+    blur = cv2.GaussianBlur(img, (0, 0), 1.0)
+    return cv2.addWeighted(img, 1.35, blur, -0.35, 0)
+
+
 def face_crop(img, box, out=None):
     """The face photo kept for the log and for "Is this ...?": as big as the camera saw it
-    (between 160 and 320 pixels square), so a close face from the main stream stays sharp."""
+    (between 160 and 400 pixels square, tidied by tidy_photo), so a close face from the main stream stays sharp."""
     x, y, w, h = box
     cx, cy, side = x + w / 2, y + h / 2, max(w, h) * 1.5
     H, W = img.shape[:2]
@@ -178,10 +195,10 @@ def face_crop(img, box, out=None):
     if x2 <= x1 or y2 <= y1:
         return None
     if out is None:
-        out = int(min(320, max(160, max(x2 - x1, y2 - y1))))
+        out = int(min(400, max(160, max(x2 - x1, y2 - y1))))
     crop = img[y1:y2, x1:x2]
     interp = cv2.INTER_AREA if max(crop.shape[:2]) > out else cv2.INTER_CUBIC
-    return jpeg(cv2.resize(crop, (out, out), interpolation=interp), 92)
+    return jpeg(tidy_photo(cv2.resize(crop, (out, out), interpolation=interp), out), 92)
 
 
 def box_crop(img, box, pad=0.08, max_side=480):

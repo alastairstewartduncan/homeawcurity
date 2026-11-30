@@ -196,7 +196,7 @@ def test_api(tmp_path):
     hub.stats.on_event(ev("clip_started", datetime.datetime.now(), person=True))
     r = client.get("/api/stats?days=30").json()
     assert r["days"] == 30 and r["totals"]["activity"] == 1 and r["cameras"][0]["name"] == "Front"
-    assert r["settings"] == {"weekly_report": True, "weekly_time": "08:00"}
+    assert r["settings"] == {"weekly_report": True, "weekly_time": "08:00", "monthly_report": True, "monthly_time": "08:00"}
     h = client.get("/api/stats/health").json()
     assert h["cameras"][0]["id"] == "front" and "disk" in h
     png = client.get("/api/stats/hotspots/front.png")
@@ -204,7 +204,7 @@ def test_api(tmp_path):
     assert client.get("/api/stats/hotspots/nope.png").status_code == 404
     assert client.delete("/api/stats/hotspots/front").json() == {"ok": True}
     r = client.put("/api/stats/settings", json={"weekly_report": False, "weekly_time": "25:00"}).json()
-    assert r == {"weekly_report": False, "weekly_time": "08:00"}
+    assert r == {"weekly_report": False, "weekly_time": "08:00", "monthly_report": True, "monthly_time": "08:00"}
     assert json.loads(path.read_text())["stats"]["weekly_report"] is False
     q = hub.events.subscribe()
     r = client.post("/api/stats/weekly/send").json()

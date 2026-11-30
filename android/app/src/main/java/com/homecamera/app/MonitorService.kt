@@ -209,6 +209,10 @@ class MonitorService : Service() {
             handleWeeklyReport(e)
             return
         }
+        if (type == "monthly_report") {
+            handleMonthlyReport(e)
+            return
+        }
         if (e.optBoolean("smart")) {
             handleSmart(prefs, e)
             return
@@ -449,6 +453,25 @@ class MonitorService : Service() {
     }
 
     /** Monday morning: last week in one line, for example "42 visitors, 3 strangers". Tap for the Stats tab. */
+    /** The monthly PDF is ready: tap opens Stats, Download PDF saves it to Downloads. */
+    private fun handleMonthlyReport(e: JSONObject) {
+        val month = e.optString("month")
+        if (!Regex("\\d{4}-\\d{2}").matches(month)) return
+        val title = e.optString("title").ifEmpty { "Your monthly security report" }
+        val text = e.optString("text")
+        val n = NotificationCompat.Builder(this, CHANNEL_MONTHLY)
+            .setSmallIcon(R.drawable.ic_stat_camera)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSubText("Monthly report")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setWhen(System.currentTimeMillis())
+            .setContentIntent(openApp(this, "stats"))
+            .addAction(0, "Download PDF", openApp(this, "report=$month"))
+        notify(ID_MONTHLY, n.build())
+    }
+
     private fun handleWeeklyReport(e: JSONObject) {
         val title = e.optString("title").ifEmpty { "Your week" }
         val text = e.optString("text")
@@ -530,6 +553,8 @@ class MonitorService : Service() {
         const val ID_SUMMARY = 5
         const val CHANNEL_SUMMARY = "summary"
         const val ID_WEEKLY = 6
+        const val ID_MONTHLY = 7
+        const val CHANNEL_MONTHLY = "monthly"
         const val CHANNEL_WEEKLY = "weekly"
         const val ACTION_STOP = "stop"
         const val EXTRA_CLIP = "clip"
@@ -571,6 +596,10 @@ class MonitorService : Service() {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_WEEKLY, "Weekly report", NotificationManager.IMPORTANCE_DEFAULT)
                     .apply { description = "Each Monday, a short summary of the week before" }
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_MONTHLY, "Monthly report", NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { description = "On the 1st of each month, the PDF security report for the month before" }
             )
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_SMART, "Strangers, cars, parcels and loitering", NotificationManager.IMPORTANCE_HIGH)

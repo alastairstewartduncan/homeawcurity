@@ -81,6 +81,10 @@ class Hub:
         self.updater = Updater(config, os.path.dirname(config.path), hub=self)
         from .homelinks import HomeLinks
         self.home_links = HomeLinks(self)
+        # Evidence export: a recording with its photos and a summary, as a zip (evidence.py).
+        from .evidence import Evidence
+        self.evidence = Evidence(self)
+        self.evidence.tidy()
         # Garden temperature and humidity from Sonoff sensors, and frost alerts (climate.py).
         from .climate import Climate
         self.climate = Climate(self)

@@ -622,3 +622,33 @@ h2.has-help { display: flex; align-items: center; gap: 6px; }
 .ring-tile .ring-pic { touch-action: auto; }
 .ring-tile .cam-tools { gap: 8px 12px; }
 .ring-card .ring-wide { grid-template-columns: 1fr; }
+
+/* ---- quick home/away menu (tap the pill) ---- */
+.presence { cursor: pointer; }
+.presence-quick { position: fixed; z-index: 40; width: min(340px, calc(100vw - 16px)); background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow), 0 18px 40px -16px rgba(0,0,0,.6);
+  padding: 8px; display: flex; flex-direction: column; gap: 4px; animation: pq-in .14s ease-out; }
+@keyframes pq-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.presence-quick .pq-now { padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.presence-quick .pq-now small { display: block; color: var(--muted); margin-top: 2px; }
+.presence-quick .pq-opt { display: flex; align-items: flex-start; gap: 12px; text-align: left; width: 100%;
+  background: none; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 10px; min-height: 48px; }
+.presence-quick .pq-opt:hover { background: var(--panel-2); }
+.presence-quick .pq-opt.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.presence-quick .pq-txt { display: flex; flex-direction: column; gap: 2px; }
+.presence-quick .pq-txt small { color: var(--muted); font-weight: 400; }
+.presence-quick .pq-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; }
+.presence-quick .pq-dot.auto { background: var(--accent-2); }
+.presence-quick .pq-dot.home { background: var(--ok); }
+.presence-quick .pq-dot.away { background: var(--warn); }
+.presence-quick .link { text-align: left; padding: 8px 10px; }
+.presence-quick .pq-note { margin: 4px 10px 0; font-size: 13px; }
+
+/* ---- lost connection to the PC ---- */
+.offline-bar { position: sticky; top: 0; z-index: 14; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--rec) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--rec) 55%, transparent); }
+.offline-bar .ob-txt { flex: 1; min-width: 180px; }
+.offline-bar .ob-txt small { display: block; color: var(--muted); }
+.offline-bar .ob-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: ob-pulse 1.6s infinite; }
+@keyframes ob-pulse { 50% { opacity: .35; } }

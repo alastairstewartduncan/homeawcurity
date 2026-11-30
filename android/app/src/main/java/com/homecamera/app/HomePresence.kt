@@ -120,6 +120,50 @@ object HomePresence {
         }
     }
 
+    /** Last time this phone reached the PC over the home network (so it's on the home Wi-Fi). */
+    @Volatile private var homeNetworkAt = 0L
+
+    /** True if the phone reached the PC over the home Wi-Fi in the last few minutes. */
+    fun recentlyOnHomeNetwork(context: Context): Boolean =
+        System.currentTimeMillis() - homeNetworkAt < 5 * 60_000 && Remote.onLocalNetwork(context)
+
+    /**
+     * The phone reached the PC over the home Wi-Fi, so it's home, even if the location circle
+     * hasn't noticed yet (it can be slow, or miss an arrival). Says "home" straight away, and
+     * redraws the circle so that leaving is noticed again. Leaving still comes from the circle,
+     * because Wi-Fi also drops at home (at night, or out in the garden).
+     */
+    fun onHomeNetwork(context: Context) {
+        homeNetworkAt = System.currentTimeMillis()
+        val p = Prefs(context)
+        if (!p.locationOn || !p.homeSet || p.atHome == 1) return
+        Log.i(TAG, "On the home Wi-Fi: counting this phone as home")
+        report(context, true)
+        register(context)
+    }
+
+    /**
+     * The phone is off the home Wi-Fi (mobile data, or reached the PC from outside). If the circle
+     * said "left" while it was still on the Wi-Fi (so it was ignored above), the circle won't say
+     * it again, so count this phone as out now. Otherwise leave it to the circle.
+     */
+    fun offHomeNetwork(context: Context) {
+        homeNetworkAt = 0L
+        val p = Prefs(context)
+        if (!p.exitIgnored) return
+        p.exitIgnored = false
+        if (!p.locationOn || p.atHome != 1) return
+        Log.i(TAG, "Left the home Wi-Fi after the circle said out: counting this phone as out")
+        report(context, false)
+    }
+
+    /** A home address like 192.168.1.20:8080 only answers on the home network. */
+    fun isHomeAddress(url: String): Boolean {
+        val host = try { java.net.URI(url).host ?: "" } catch (_: Exception) { "" }
+        return Regex("^(10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.|169\\.254\\.)").containsMatchIn(host) ||
+            host.endsWith(".local") || host.endsWith(".lan") || (host.isNotEmpty() && !host.contains('.'))
+    }
+
     fun turnOff(context: Context) {
         val p = Prefs(context)
         p.locationOn = false
@@ -194,7 +238,15 @@ class GeofenceReceiver : BroadcastReceiver() {
             Geofence.GEOFENCE_TRANSITION_EXIT -> false
             else -> return
         }
-        if (!Prefs(context).locationOn) return
+        val p = Prefs(context)
+        if (!p.locationOn) return
+        // Still on the home Wi-Fi: a poor location fix (or redrawing the circle) isn't leaving yet.
+        // Remember it, so that going off the Wi-Fi later counts as leaving (see offHomeNetwork).
+        if (!home && HomePresence.recentlyOnHomeNetwork(context)) {
+            p.exitIgnored = true
+            return
+        }
+        p.exitIgnored = false
         val pending = goAsync()
         HomePresence.report(context, home) { pending.finish() }
     }

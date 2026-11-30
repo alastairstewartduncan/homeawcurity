@@ -66,6 +66,7 @@ from . import bodies as bodymod
 from . import faces as facemod
 from . import follow as followmod
 from . import learning as learnmod
+from . import nightvision
 from . import plates as platemod
 from . import privacy
 from . import sightings as logmod
@@ -1590,6 +1591,17 @@ class SmartHub:
         self._photo_thread = None
         if start_worker:
             threading.Thread(target=self._work, name="smart-faces", daemon=True).start()
+            # After an update to a better face model: the family's saved faces are worked out
+            # again with it (a few seconds), so they're still known.
+            threading.Thread(target=self._upgrade_faces, name="smart-face-upgrade", daemon=True).start()
+        else:
+            self._upgrade_faces()
+
+    def _upgrade_faces(self):
+        try:
+            self.store.upgrade_faces(self.engine)
+        except Exception:
+            log.exception("Couldn't work out the saved faces again with the new face model")
 
     # ---- settings ----
 
@@ -1668,10 +1680,16 @@ class SmartHub:
         return bool(self.settings["log"]["plates"])
 
     def read_plate(self, watcher, lg, frame, box):
-        """Reads a stopped vehicle's number plate from a full quality picture (background job)."""
+        """Reads a stopped vehicle's number plate from a full quality picture (background job).
+        In the dark, the last few pictures are lined up and averaged first: the vehicle is
+        standing still, so its plate stays put while the grain changes (nightvision.stack)."""
         img = watcher.cam.hires_frame() if hasattr(watcher.cam, "hires_frame") else None
         if img is None:
             img = frame
+        elif hasattr(watcher.cam, "hires_burst") and (nightvision.is_night(img) or nightvision.is_dark(img)):
+            stacked = nightvision.stack(watcher.cam.hires_burst())
+            if stacked is not None and stacked.shape == img.shape:
+                img = stacked
         H, W = img.shape[:2]
         x1, y1, x2, y2 = box
         pw, ph = (x2 - x1) * 0.1, (y2 - y1) * 0.1
@@ -1883,7 +1901,8 @@ class SmartHub:
             head = img[py1:py2, px1:px2]
             got = self.engine.faces(head)
             sharpen = getattr(self.engine, "faces_sharpened", None)
-            if sharpen is not None and not any(f["size"] >= facemod.GOOD_FACE_PX for f in got):
+            if sharpen is not None and (not any(f["size"] >= facemod.GOOD_FACE_PX for f in got)
+                                        or nightvision.is_dark(head)):
                 # Small, dark or grainy: try again on an enhanced copy, and keep what's better.
                 better = sharpen(head)
                 if better and (not got or max(f["score"] for f in better) > max(f["score"] for f in got)):
@@ -1980,6 +1999,9 @@ class SmartHub:
             "bodies_available": self.body_engine.available,
             "visitors": self.visitors.public(self.settings["visitors"]["days"]),
             "plates_available": self.plates.available,
+            # Which models are doing the recognising (shown in Settings, checked by the build).
+            "models": {"faces": getattr(self.engine, "name", None) if self.engine.available else None,
+                       "plates": getattr(self.plates, "name", None) if self.plates.available else None},
             "questions": self.questions.public(),
             "log_stats": self.log.stats(),
             "detector_available": bool(getattr(self.hub.detector, "available", False)),

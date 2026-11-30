@@ -14,7 +14,11 @@ Everything here runs on this PC with a bundled open model, and nothing leaves th
 
 Family are learnt automatically: when a face is recognised, pictures of that person's body
 from the same visit are kept, so the next time they're known from behind too. Clothes change,
-so the newest pictures are kept and the oldest dropped.
+so the newest pictures are kept and the oldest dropped, and pictures from the last 12 hours
+(what they're wearing today) count for more, their clothes colours most of all.
+
+Each picture is read as it is and mirrored, and the two averaged (someone walking left looks
+like someone walking right), and a dark picture is brightened first (nightvision.brighten).
 """
 import base64
 import collections
@@ -23,10 +27,13 @@ import math
 import os
 import threading
 
+import time
+
 import cv2
 import numpy as np
 
 from . import faces as facemod
+from . import nightvision
 from .detector import MODEL_DIR
 
 log = logging.getLogger("camhub.bodies")
@@ -41,6 +48,9 @@ BODY_MATCH = {"relaxed": 0.58, "normal": 0.65, "strict": 0.72}
 BODY_SURE = 0.12
 # A returning visitor needs a closer match, because their clothes are all there is to go on.
 VISITOR_BODY = {"relaxed": 0.68, "normal": 0.72, "strict": 0.78}
+# Pictures from the last few hours are probably of today's clothes: they count this much more.
+RECENT_HOURS = 12
+RECENT_BONUS = 0.04
 MIN_BODY_PX = 72        # a person shorter than this (in the full picture) is too small to tell
 HEIGHT_VETO = 0.18      # people more than 18% taller or shorter than usual for them aren't them
 INPUT = (128, 256)      # the model's picture size, width x height
@@ -82,13 +92,16 @@ class BodyEngine:
     def feature(self, crop):
         if not self.available or crop is None or crop.size == 0:
             return None
+        if nightvision.is_dark(crop):
+            crop = nightvision.brighten(crop)
         img = cv2.resize(crop, INPUT, interpolation=cv2.INTER_AREA)
         img = (img[:, :, ::-1].astype(np.float32) / 255.0 - MEAN) / STD
-        blob = cv2.dnn.blobFromImage(img)
+        out = []
         with self._lock:
-            self._net.setInput(blob)
-            out = self._net.forward()
-        return facemod.unit(out.reshape(-1))
+            for pic in (img, img[:, ::-1]):     # and mirrored
+                self._net.setInput(cv2.dnn.blobFromImage(np.ascontiguousarray(pic)))
+                out.append(facemod.unit(self._net.forward().reshape(-1)))
+        return facemod.unit(out[0] + out[1])
 
     def describe(self, img, box):
         """What one person looks like, from a 0-1 box in a picture. None if they're too small."""
@@ -226,13 +239,17 @@ def likeness(obs, samples, height=None, pace=None):
     same = [s for s in samples if bool(s.get("night")) == night] or samples
     feats = np.float32([s["feature"] for s in same])
     sims = feats @ facemod.unit(feat)
+    recent = np.float32([_recent(s.get("time"), obs.get("when")) for s in same])
+    sims = sims + RECENT_BONUS * recent
     i = int(np.argmax(sims))
     score = float(sims[i])
     # Clothes colours from the pictures that look most alike, when taken in the same light.
+    # Today's clothes are the best guide there is; older pictures' clothes may well differ.
     if bool(same[i].get("night")) == night:
         col = clothes_likeness(obs.get("clothes"), same[i].get("clothes"), night)
         if col is not None:
-            score = 0.78 * score + 0.22 * col
+            w = 0.32 if recent[i] else 0.22
+            score = (1 - w) * score + w * col
     h = obs.get("height")
     if h and height:
         d = abs(h - height) / height
@@ -243,6 +260,19 @@ def likeness(obs, samples, height=None, pace=None):
     if p and pace and p > 0.2 and pace > 0.2:
         score -= 0.05 * min(1.0, abs(math.log(p / pace)) / 0.5)
     return max(0.0, min(1.0, score))
+
+
+def _recent(when, now=None):
+    """1 if a body picture taken at `when` ("2026-11-30T09:15:00", local time) is from the last
+    RECENT_HOURS before `now` (seconds; default now), else 0."""
+    if not when:
+        return 0.0
+    try:
+        t = time.mktime(time.strptime(str(when)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, OverflowError):
+        return 0.0
+    age = (time.time() if now is None else now) - t
+    return 1.0 if -600 <= age <= RECENT_HOURS * 3600 else 0.0
 
 
 # ---- how tall people look at each spot -------------------------------------------------

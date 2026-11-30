@@ -86,7 +86,8 @@ class QuestionStore:
         with self._lock:
             self._tidy()
             for q in self.items:
-                if q["person_id"] == person["id"] and float(np.dot(np.float32(q["feature"]), feature)) > 0.85:
+                if q["person_id"] == person["id"] and len(q["feature"]) == len(feature) \
+                        and float(np.dot(np.float32(q["feature"]), feature)) > 0.85:
                     return None    # already asked about this face
             pic = self.store.put_pic(crop_jpeg, "q")
             if not pic:
@@ -177,6 +178,6 @@ def auto_learn(store, person, feature, likeness, threshold, face):
     if face.get("enhanced"):
         return False    # only learn from faces seen clearly as they are
     feats = [f["feature"] for f in person.get("faces", [])]
-    if feats and float(np.max(np.float32(feats) @ facemod.unit(feature))) >= AUTO_NEW:
+    if facemod.best_like(feats, feature) >= AUTO_NEW:
         return False
     return store.add_face(person["id"], feature, face.get("crop"), auto=True) is not None

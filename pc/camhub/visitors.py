@@ -74,9 +74,11 @@ class VisitorStore:
         """(same?, how sure) for a sighting and a remembered visitor."""
         face_sim = None
         if sighting.get("faces") and visitor.get("faces"):
-            mine = np.float32([self._vec(f["f"]) for f in visitor["faces"] if self._vec(f["f"]) is not None])
-            if len(mine):
-                face_sim = max(float(np.max(mine @ facemod.unit(f))) for f in sighting["faces"])
+            mine = [self._vec(f["f"]) for f in visitor["faces"]]
+            sims = [facemod.best_like(mine, f, None) for f in sighting["faces"]]
+            sims = [x for x in sims if x is not None]
+            if sims:    # (faces saved by an older face model can't be compared)
+                face_sim = max(sims)
         if face_sim is not None:
             if face_sim >= facemod.FACE_MATCH[strictness]:
                 return True, 1.0 + face_sim

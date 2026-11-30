@@ -51,6 +51,7 @@ EVENTS = [
     ("person", "Any person"),
     ("motion", "Any movement"),
     ("vehicle", "An unknown car"),
+    ("plate_watch", "A number plate you watch for arrives"),
     ("parcel", "A parcel arrives or is taken"),
     ("loitering", "Someone hanging around"),
     ("line_crossed", "Something crosses a line you drew"),
@@ -115,10 +116,12 @@ def event_keys(e):
         keys.add("person")
     if t in ("stranger", "unknown_face", "unknown_person") or e.get("stranger") is True:
         keys.update(("stranger", "person"))
-    if t in ("unknown_vehicle", "unknown_car") or (t in ("vehicle", "car") and e.get("known") is False):
+    if t in ("unknown_vehicle", "unknown_car", "vehicle_parked") or (t in ("vehicle", "car") and e.get("known") is False):
         keys.add("vehicle")
     if t.startswith("parcel"):
         keys.add("parcel")
+    if t == "plate_watch":
+        keys.add("plate_watch")
     if t == "loitering":
         keys.add("loitering")
     if t == "line_crossed":

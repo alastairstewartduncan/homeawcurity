@@ -113,6 +113,11 @@
     return 'Nobody yet. People and vehicles appear here once they have been on your property.';
   }
 
+  const plateKey = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  function watching(plate) {
+    return ((smart.settings.vehicles || {}).watch || []).find(w => w.plate === plateKey(plate));
+  }
+
   function whoTile(g, extra = '') {
     const t = h(`<button class="who-tile ${g.kind}">
       ${g.pic ? `<img src="${pic(g.pic)}" alt="">` : `<span class="nopic">${g.kind === 'vehicle' ? '🚗' : '?'}</span>`}
@@ -184,6 +189,7 @@
             <button class="back">◀ Back</button>
             <button class="play-all primary">▶ Play their recordings</button>
             ${g.family ? '' : `<button class="ren">${g.named ? 'Rename' : 'Give a name'}</button>`}
+            ${g.kind === 'vehicle' && g.plate ? `<button class="watch">${watching(g.plate) ? '🔔 Watching for it' : '🔔 Tell me when it\'s back'}</button>` : ''}
             <button class="danger forget">Delete all of ${g.kind === 'vehicle' ? 'this vehicle' : 'this person'}</button>
           </div>
         </div>
@@ -197,6 +203,24 @@
     if (!clips.length) { play.disabled = true; play.title = 'Their recordings have been deleted'; }
     play.addEventListener('click', () => playClips(clips, clips[0].clip, g.name));
     q('.back', card).addEventListener('click', () => { st.group = null; results(); });
+    const wb = q('.watch', card);
+    if (wb) wb.addEventListener('click', async () => {
+      const list = (smart.settings.vehicles.watch || []).slice();
+      const w = watching(g.plate);
+      if (w) {
+        if (!confirm(`Stop watching for ${w.name} (${g.plate})?`)) return;
+        list.splice(list.indexOf(w), 1);
+      } else {
+        const name = prompt('Name for the alert, e.g. Builder\'s van', g.named ? g.name : g.plate);
+        if (name == null) return;
+        list.push({plate: g.plate, name: name || g.plate, alert: true});
+      }
+      try {
+        smart = await api('/api/smart/settings', {method: 'PUT', body: JSON.stringify({vehicles: {watch: list}})});
+        toast(w ? 'Stopped watching' : 'You\'ll get an alert when it stops here again');
+        results();
+      } catch (e) { toast(e.message); }
+    });
     const ren = q('.ren', card);
     if (ren) ren.addEventListener('click', async () => {
       const name = prompt(g.kind === 'vehicle' ? 'Name this vehicle, e.g. Postman\'s van' : 'Name this person, e.g. Postman', g.named ? g.name : '');

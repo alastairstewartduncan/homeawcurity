@@ -329,8 +329,99 @@ def test_unknown_vehicle_stopping_alerts_but_ours_and_passing_cars_dont(tmp_path
     for t in (70, 71, 72, 73):
         w.on_frame(f, t, t == 70, [vehicle(parked_box), vehicle(spot)], False)
     got = drain(q, "vehicle")
-    assert len(got) == 1 and got[0]["known"] is False and "alert" not in got[0]
+    # Noted quietly: the alert waits until it has stayed parked for 5 minutes.
+    assert len(got) == 1 and got[0]["known"] is False and got[0]["alert"] is False
+    assert "5 min" in got[0]["message"]
     assert hub.smart.store.public()["seen"][0]["kind"] == "vehicle"
+    # While it waits, the camera keeps looking every few seconds even if nothing moves.
+    assert w.wants_detection(100)
+    for t in range(80, 370, 10):
+        w.on_frame(f, t, False, [vehicle(parked_box), vehicle(spot)], False)
+    assert not drain(q, "vehicle_parked")
+    w.on_frame(f, 380, False, [vehicle(parked_box), vehicle(spot)], False)
+    got = drain(q, "vehicle_parked")
+    assert len(got) == 1 and "alert" not in got[0] and got[0]["minutes"] == 5 and "parked for 5 min" in got[0]["message"]
+    w.on_frame(f, 700, False, [vehicle(parked_box), vehicle(spot)], False)
+    assert not drain(q, "vehicle_parked") and w.wants_detection(800) is False   # once only
+
+
+def test_unknown_vehicle_that_leaves_soon_never_alerts_and_0_minutes_alerts_at_once(tmp_path):
+    hub, w, q, _, _ = make(tmp_path)
+    blue, spot = (200, 60, 20), (0.5, 0.5, 0.8, 0.85)
+    hub.smart.update_settings({"vehicles": {"enabled": True}})
+    w.on_frame(FRAME, 1, False, None, False)
+    for t in (2, 3, 4):
+        w.on_frame(FRAME, t, False, [], False)
+    f = colour_frame(blue, spot)
+    for t in (10, 11, 12, 13):
+        w.on_frame(f, t, t == 10, [vehicle(spot)], False)
+    assert drain(q, "vehicle")[0]["alert"] is False
+    # A delivery van: gone after 2 minutes.
+    for t in range(20, 130, 10):
+        w.on_frame(f, t, False, [vehicle(spot)], False)
+    for t in range(130, 200, 5):
+        w.on_frame(FRAME, t, True, [], False)
+    assert not w.parked
+    for t in range(200, 600, 10):
+        w.on_frame(FRAME, t, False, [], False)
+    assert not drain(q, "vehicle_parked")
+
+    hub.smart.update_settings({"vehicles": {"parked_minutes": 0}})
+    for t in (1700, 1701, 1702, 1703):
+        w.on_frame(f, t, t == 1700, [vehicle(spot)], False)
+    got = drain(q, "vehicle")
+    assert len(got) == 1 and "alert" not in got[0]
+
+
+class FakePlates:
+    available = True
+
+    def __init__(self, plate="AB12CDE", sure=0.9):
+        self.plate, self.sure = plate, sure
+
+    def read(self, img):
+        return {"plate": self.plate, "sure": self.sure, "box": (2, 2, 20, 10)}
+
+
+def test_watched_plate_alerts_and_our_plate_stops_the_parked_alert(tmp_path):
+    hub, w, q, _, _ = make(tmp_path)
+    hub.smart.plates = FakePlates("AB12CDF")   # one character misread
+    hub.smart.update_settings({"vehicles": {"enabled": False, "watch": [
+        {"plate": "ab12 cde", "name": "Mum"}, {"plate": "AB12CDE", "name": "Duplicate"}, {"plate": "x"}]}})
+    watch = hub.smart.settings["vehicles"]["watch"]
+    assert [(x["plate"], x["name"], x["alert"]) for x in watch] == [("AB12CDE", "Mum", True)]
+    spot = (0.3, 0.3, 0.9, 0.9)
+    w.on_frame(FRAME, 1, False, None, False)
+    for t in (2, 3, 4):
+        w.on_frame(FRAME, t, False, [], False)
+    f = colour_frame((30, 30, 200), spot)
+    for t in (10, 11, 12, 13):
+        w.on_frame(f, t, t == 10, [vehicle(spot)], False)
+    got = drain(q, "plate_watch")
+    assert len(got) == 1 and got[0]["watch_name"] == "Mum" and got[0]["alert"] is True
+    assert got[0]["plate"] == "AB12 CDE" and "Mum (AB12 CDE) has arrived" in got[0]["message"]
+    assert not drain(q, "vehicle")       # vehicle alerts are off: only the watched plate
+    for t in range(14, 40, 2):
+        w.on_frame(f, t, False, [vehicle(spot)], False)
+    assert not drain(q, "plate_watch")   # once per visit
+
+    # Our own car, known by its plate, never gets a "parked" alert.
+    tmp2 = tmp_path / "two"
+    tmp2.mkdir()
+    hub, w, q, _, _ = make(tmp2)
+    hub.smart.plates = FakePlates("MZ66AAA")
+    car = hub.smart.store.add_car("Mazda6")
+    hub.smart.store.set_plate(car["id"], "MZ66 AAA")
+    hub.smart.update_settings({"vehicles": {"enabled": True, "parked_minutes": 1}})
+    w.on_frame(FRAME, 1, False, None, False)
+    for t in (2, 3, 4):
+        w.on_frame(FRAME, t, False, [], False)
+    for t in (10, 11, 12, 13):
+        w.on_frame(f, t, t == 10, [vehicle(spot)], False)
+    assert drain(q, "vehicle")[0]["known"] is False     # the colour didn't match
+    for t in range(20, 200, 10):
+        w.on_frame(f, t, False, [vehicle(spot)], False)
+    assert not drain(q, "vehicle_parked")
 
 
 def test_vehicle_likeness():
@@ -391,13 +482,15 @@ def test_parcel_left_and_taken(tmp_path):
     run_parcel(w, empty, 125, 12)
     got = drain(q, "parcel_taken")
     assert len(got) == 1 and got[0]["alert"] is True and got[0]["away"] is True
+    assert got[0]["taker_pic"] and got[0]["taken_by"] is None and "see who" in got[0]["message"]
     assert w.parcel_status()["state"] == "empty"
     assert "Parcel" in hub.cameras["front"].seen and "Parcel taken" in hub.cameras["front"].seen
 
 
-def test_parcel_taken_while_home_is_quiet(tmp_path):
+def test_parcel_taken_while_home_alerts_unless_set_to_away_only(tmp_path):
     hub, w, q, _, _ = make(tmp_path, presence=True)
     hub.presence.report("phone", "Phone", True)
+    hub.smart.update_settings({"parcels": {"taken": "away"}})
     hub.smart.update_camera("front", {"parcel": {"enabled": True, "area": AREA}})
     empty, box = doorstep(), doorstep(parcel=True)
     run_parcel(w, empty, 0, 8)
@@ -407,7 +500,60 @@ def test_parcel_taken_while_home_is_quiet(tmp_path):
     run_parcel(w, empty, 30, 3, people=person(0.52, 0.9))
     run_parcel(w, empty, 33, 12)
     got = drain(q, "parcel_taken")
-    assert len(got) == 1 and got[0]["alert"] is False and "picked up" in got[0]["title"]
+    assert len(got) == 1 and got[0]["alert"] is False and got[0]["away"] is False
+    # "always" (the default): someone who wasn't recognised taking it alerts even while home.
+    hub.smart.update_settings({"parcels": {"taken": "always"}})
+    run_parcel(w, box, 50, 3, people=person(0.52, 0.9))
+    run_parcel(w, box, 53, 12)
+    assert len(drain(q, "parcel_arrived")) == 1
+    run_parcel(w, empty, 70, 3, people=person(0.52, 0.9))
+    run_parcel(w, empty, 73, 12)
+    got = drain(q, "parcel_taken")
+    assert len(got) == 1 and got[0]["alert"] is True
+
+
+def test_family_taking_the_parcel_in_is_quiet(tmp_path):
+    hub, w, q, engine, _ = make(tmp_path)
+    alice = np.zeros(128, np.float32)
+    alice[0] = 1
+    p = hub.smart.store.add_person("Alice")
+    hub.smart.store.add_face(p["id"], alice, facemod.jpeg(np.zeros((8, 8, 3), np.uint8)))
+    hub.smart.update_settings({"faces": {"enabled": True}})
+    hub.smart.update_camera("front", {"parcel": {"enabled": True, "area": AREA}})
+    empty, box = doorstep(), doorstep(parcel=True)
+    run_parcel(w, empty, 0, 8)
+    run_parcel(w, box, 10, 3, people=person(0.52, 0.9))
+    look(hub, w)    # the courier's face can't be seen
+    run_parcel(w, box, 13, 50)
+    assert len(drain(q, "parcel_arrived")) == 1
+    engine.next = [[face(alice)]]
+    w.on_frame(box, 100, True, [person(0.52, 0.9)], False)
+    look(hub, w)
+    run_parcel(w, box, 101, 2, people=person(0.52, 0.9))
+    run_parcel(w, empty, 103, 2, people=person(0.52, 0.9))
+    run_parcel(w, empty, 105, 12)
+    got = drain(q, "parcel_taken")
+    assert len(got) == 1 and got[0]["alert"] is False and got[0]["taken_by"] == "Alice"
+    assert "Alice took the parcel in" in got[0]["title"]
+
+
+def test_a_waiting_parcel_is_remembered_after_a_restart(tmp_path):
+    hub, w, q, _, _ = make(tmp_path)
+    hub.smart.update_camera("front", {"parcel": {"enabled": True, "area": AREA}})
+    empty, box = doorstep(), doorstep(parcel=True)
+    run_parcel(w, empty, 0, 8)
+    run_parcel(w, box, 10, 3, people=person(0.52, 0.9))
+    run_parcel(w, box, 13, 12)
+    assert len(drain(q, "parcel_arrived")) == 1
+    # The PC restarts.
+    w2 = hub.smart.watcher(hub.cameras["front"])
+    assert w2.parcel_status()["state"] == "parcel" and w2.parcel_status()["since"]
+    run_parcel(w2, box, 100, 5)
+    run_parcel(w2, empty, 120, 3, people=person(0.52, 0.9))
+    run_parcel(w2, empty, 123, 12)
+    assert len(drain(q, "parcel_taken")) == 1
+    # Once taken (or cleared) it's forgotten.
+    assert hub.smart.watcher(hub.cameras["front"]).parcel_status()["state"] == "learning"
 
 
 # ---- the web routes --------------------------------------------------------------------
@@ -425,10 +571,14 @@ def test_smart_api(tmp_path):
     st = client.get("/api/smart").json()
     assert st["faces_available"] and st["people"] == [] and "front" in st["cameras"]
     st = client.put("/api/smart/settings", json={"faces": {"enabled": True, "strictness": "strict"},
-                                                  "parcels": {"taken_alert": "always"}}).json()
+                                                  "parcels": {"taken": "away", "family_quiet": False}}).json()
     assert st["settings"]["faces"]["enabled"] and st["settings"]["faces"]["strictness"] == "strict"
     saved = json.loads(path.read_text())["smart"]
-    assert saved["parcels"]["taken_alert"] == "always"
+    assert saved["parcels"]["taken"] == "away" and saved["parcels"]["family_quiet"] is False
+    st = client.put("/api/smart/settings", json={"vehicles": {"parked_minutes": 10, "watch": [
+        {"plate": "AB12 CDE", "name": "Builder", "alert": False}]}}).json()
+    assert st["settings"]["vehicles"]["parked_minutes"] == 10
+    assert st["settings"]["vehicles"]["watch"][0]["plate"] == "AB12CDE" and st["settings"]["vehicles"]["watch"][0]["alert"] is False
 
     # A person with a photo: the face in it is learned.
     photo = "data:image/jpeg;base64," + __import__("base64").b64encode(facemod.jpeg(FRAME)).decode()

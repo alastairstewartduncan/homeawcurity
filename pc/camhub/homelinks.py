@@ -4,8 +4,9 @@ sees something.
 Devices (config.json, "home_links" > "devices"), each {"id", "name", "kind", ...}:
   home_assistant  url, token               turn Home Assistant lights, switches, sirens, scenes on/off
   hue             host, username           Philips Hue lights and rooms, paired with the bridge button
-  alexa           url                      a "trigger link" that starts an Alexa routine
-                                           (made with Voice Monkey, IFTTT or similar)
+  alexa           url                      a "trigger link" that starts an Alexa routine or makes
+                                           an Echo speak (Voice Monkey trigger or announce link,
+                                           IFTTT or similar; a pasted curl command is fine too)
   webhook         url, method, body        any web address, for other systems
   mqtt            host, port, username, password, topic
 
@@ -26,6 +27,7 @@ import datetime
 import json
 import logging
 import queue
+import re
 import secrets
 import socket
 import ssl
@@ -82,6 +84,9 @@ DEFAULT_RULE = {
 }
 
 TIMEOUT = 8
+# Some web services (Voice Monkey among them) turn away requests that say they come from
+# "Python-urllib", so say who we are instead.
+USER_AGENT = "Mozilla/5.0 (compatible; ASD-Home-Security)"
 
 
 def event_keys(e):
@@ -134,6 +139,8 @@ class ActionError(Exception):
 def _http(method, url, body=None, headers=None, insecure=False):
     data = None
     headers = dict(headers or {})
+    headers.setdefault("User-Agent", USER_AGENT)
+    headers.setdefault("Accept", "application/json, text/plain, */*")
     if body is not None:
         if isinstance(body, (dict, list)):
             data = json.dumps(body).encode()
@@ -152,6 +159,9 @@ def _http(method, url, body=None, headers=None, insecure=False):
         with urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx) as r:
             raw = r.read()
     except urllib.error.HTTPError as err:
+        said = _said(err)
+        if said:
+            raise ActionError(f"It answered with an error ({err.code}): {said}")
         if err.code in (401, 403):
             raise ActionError("It refused the login. Check the token or link.")
         if err.code == 404:
@@ -164,6 +174,62 @@ def _http(method, url, body=None, headers=None, insecure=False):
         return json.loads(raw.decode() or "null")
     except ValueError:
         return raw.decode(errors="replace")
+
+
+def _said(err):
+    """The reason a web service gave with an error, if it gave a short one."""
+    try:
+        raw = err.read(2000).decode(errors="replace").strip()
+    except Exception:
+        return ""
+    try:
+        j = json.loads(raw)
+    except ValueError:
+        j = None
+    if isinstance(j, dict):
+        for k in ("error", "message", "detail", "msg"):
+            v = j.get(k)
+            if isinstance(v, dict):
+                v = v.get("message") or v.get("error")
+            if isinstance(v, str) and v.strip():
+                return v.strip()[:200]
+        return ""
+    if raw and "<" not in raw[:50]:
+        return raw[:200]
+    return ""
+
+
+URL_IN_TEXT = re.compile(r"https?://[^\s'\"<>]+")
+
+
+def clean_link(text):
+    """The web address in what was pasted, which may be a whole curl command copied from Voice
+    Monkey's API Playground (curl 'https://...'), or have quotes or spaces round it."""
+    s = str(text or "").strip()
+    if s.lower().startswith(("http://", "https://")) and not any(c in s for c in " '\"\n"):
+        return s
+    m = URL_IN_TEXT.search(s)
+    return m.group(0) if m else s
+
+
+def alexa_call(dev):
+    """Starts an Alexa routine or announcement through a trigger link, usually Voice Monkey's:
+      https://api-v2.voicemonkey.io/trigger?token=...&device=...        (older routine trigger)
+      https://api-v3.voicemonkey.io/trigger?token=...&device=...        (routine trigger)
+      https://api-v3.voicemonkey.io/announce?token=...&speaker=...&text=...  (speak on an Echo)
+    Any other web link (IFTTT and the like) is opened the same way."""
+    url = clean_link(dev.get("url"))
+    if not url.lower().startswith(("http://", "https://")):
+        raise ActionError("Paste the routine's trigger link first (it starts with https://).")
+    res = _http("GET", url)
+    # Voice Monkey answers {"success": true, "data": "OK"}, or success false with the reason.
+    if isinstance(res, dict) and res.get("success") is False:
+        why = res.get("error") or res.get("message") or res.get("data") or "no reason given"
+        raise ActionError(f"Voice Monkey said no: {why}")
+    path = urllib.parse.urlsplit(url).path.lower()
+    if "announce" in path:
+        return "Announcement sent to Alexa"
+    return "Alexa routine started"
 
 
 def _fill(text, e):
@@ -332,11 +398,7 @@ def run_action(dev, do, target, event):
     if kind == "hue":
         return hue_call(dev, do, target)
     if kind == "alexa":
-        url = str(dev.get("url") or "").strip()
-        if not url.startswith(("http://", "https://")):
-            raise ActionError("Paste the routine's trigger link first.")
-        _http("GET", url)
-        return "Alexa routine started"
+        return alexa_call(dev)
     if kind == "webhook":
         url = _fill(str(dev.get("url") or "").strip(), event)
         if not url.startswith(("http://", "https://")):
@@ -391,6 +453,8 @@ def _clean_device(d, old=None):
     secret = KINDS[kind]["secret"]
     if secret and not out.get(secret) and old and old.get("kind") == kind and not d.get("clear_" + secret):
         out[secret] = old.get(secret, "")
+    if kind == "alexa" and out["url"]:
+        out["url"] = clean_link(out["url"])
     if kind == "home_assistant" and out["url"] and "://" not in out["url"]:
         out["url"] = "http://" + out["url"]
     return out
@@ -460,6 +524,10 @@ class HomeLinks:
             secret = KINDS.get(d.get("kind"), {}).get("secret")
             if secret:
                 d["has_" + secret] = bool(d.get(secret))
+                if d.get("kind") == "alexa" and d.get("url"):
+                    # Which kind of link is saved (not its token), so it can be checked.
+                    u = urllib.parse.urlsplit(clean_link(d["url"]))
+                    d["url_hint"] = (u.netloc + u.path)[:120]
                 d[secret] = ""
             devs.append(d)
         return {"devices": devs, "rules": self.data["rules"],
@@ -623,6 +691,25 @@ class HomeLinks:
         if not self._stop.is_set():
             t.start()
 
+    def try_device(self, dev, do, target):
+        """The "Try it now" button: carries out one action straight away and notes how it went
+        under Recently, so a failure can be seen there as well as on the button."""
+        rec = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "rule": "Try it now",
+               "device": dev.get("name") or KINDS.get(dev.get("kind"), {}).get("name", ""), "do": do,
+               "event": "Test", "ok": False}
+        try:
+            rec["message"] = run_action(dev, do, target, {"type": "test", "camera_name": "Test"})
+            rec["ok"] = True
+            log.info("Smart home: tried %s %s (%s)", rec["device"], do, rec["message"])
+        except ActionError as err:
+            rec["message"] = str(err)
+            log.warning("Smart home: trying %s failed: %s", rec["device"], err)
+        except Exception as err:
+            rec["message"] = f"Something went wrong ({err})"
+            log.exception("Smart home: trying %s failed", rec["device"])
+        self.activity.append(rec)
+        return {"ok": rec["ok"], "message": rec["message"], "activity": list(self.activity)[::-1]}
+
     def test_rule(self, rule_id):
         rule = next((r for r in self.data["rules"] if r["id"] == rule_id), None)
         if rule is None:
@@ -667,12 +754,7 @@ def add_home_link_routes(app, hub):
             dev = links.with_saved_secret(body.get("device") or {})
         except ValueError as e:
             raise HTTPException(400, str(e))
-        try:
-            msg = await asyncio.to_thread(run_action, dev, body.get("do") or "on", body.get("target"),
-                                          {"type": "test", "camera_name": "Test"})
-            return {"ok": True, "message": msg}
-        except ActionError as e:
-            return {"ok": False, "message": str(e)}
+        return await asyncio.to_thread(links.try_device, dev, body.get("do") or "on", body.get("target"))
 
     @app.post("/api/homelinks/targets")
     async def targets(request: Request):

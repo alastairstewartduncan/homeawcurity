@@ -125,15 +125,27 @@ class Follower:
         self._move = None               # the newest move wanted: (pan, tilt, zoom)
         self._move_cond = threading.Condition()
         self._thread = None
+        self.boost_until = 0.0          # follow until then even if switched off (automatic response)
 
     # ---- settings ----
 
     @property
     def settings(self):
         smart = self.cam.smart
-        if smart is None:
-            return DEFAULT_TRACKING
-        return smart.hub.settings.get("tracking") or DEFAULT_TRACKING
+        base = DEFAULT_TRACKING if smart is None else (smart.hub.settings.get("tracking") or DEFAULT_TRACKING)
+        if self.boost_until and time.monotonic() < self.boost_until:
+            return dict(base, follow=True)
+        return base
+
+    def boost(self, seconds):
+        """Follow people for a while even if following is switched off (automatic response).
+        False if this camera can't: no pan and tilt, or "Our property" isn't drawn."""
+        ptz = self.cam.ptz
+        if ptz is None or not ptz.available or not self._property():
+            return False
+        self.boost_until = time.monotonic() + float(seconds)
+        log.info("[%s] Following for %d s (automatic response)", self.cam.id, seconds)
+        return True
 
     def enabled(self):
         s = self.settings

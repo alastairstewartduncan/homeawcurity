@@ -1,0 +1,68 @@
+/* Doors tab and the doors strip on the Live tab (doors.js). */
+.doors-strip { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-bottom: 12px;
+  padding: 10px 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.doors-strip svg.i { width: 20px; height: 20px; padding: 6px; border-radius: 50%; box-sizing: content-box; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.doors-strip > span { flex: 1; min-width: 0; }
+.doors-strip.some-open { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.doors-strip.some-open svg.i { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.doors-strip-go { flex: 0 0 auto !important; color: var(--muted); font-size: 22px; line-height: 1; }
+
+.dr-head-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.dr-head-row h2 { margin-bottom: 4px; }
+.dr-pair-help { margin: 12px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); font-size: 14px; }
+
+.dr-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.dr-tile { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: var(--radius-sm);
+  background: var(--panel-2); border: 1px solid var(--line); }
+.dr-tile.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.dr-tile.editing { grid-column: 1 / -1; }
+.dr-ic svg.i { width: 22px; height: 22px; padding: 8px; border-radius: 12px; box-sizing: content-box; display: block;
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  color: var(--muted); background: var(--panel); }
+.dr-tile.ok .dr-ic svg.i { color: var(--ok); }
+.dr-tile.warn .dr-ic svg.i { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
+.dr-body { flex: 1; min-width: 0; }
+.dr-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dr-state { font-size: 14px; }
+.dr-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.dr-batt { display: inline-block; width: 34px; height: 12px; border: 1.5px solid var(--muted); border-radius: 3px; padding: 1px; position: relative; }
+.dr-batt::after { content: ""; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; background: var(--muted); border-radius: 1px; }
+.dr-batt i { display: block; height: 100%; background: var(--ok); border-radius: 1px; }
+.dr-batt.low { border-color: var(--warn); }
+.dr-batt.low i { background: var(--warn); }
+.dr-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.small-btn { padding: 4px 10px; font-size: 13px; }
+.dr-form .field input[type=text] { padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; width: 220px; max-width: 100%; }
+.dr-form .field select { max-width: 260px; }
+.dr-form .check { margin: 0 0 10px; display: flex; }
+.dr-form .toolbar { margin: 6px 0 0; }
+
+.dr-log { display: grid; gap: 2px; }
+.dr-ev { display: grid; grid-template-columns: 92px 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0;
+  border-bottom: 1px solid var(--line); font-size: 14px; }
+.dr-ev:last-child { border-bottom: none; }
+.dr-ev-t { color: var(--muted); font-variant-numeric: tabular-nums; }
+.dr-ev img { width: 64px; height: 36px; object-fit: cover; border-radius: 6px; cursor: zoom-in; }
+.dr-settings .field input[type=number] { width: 80px; }
+
+@media (max-width: 760px) {
+  .dr-ev { grid-template-columns: 64px 1fr auto; }
+  .dr-ev > span:nth-child(3):empty, .dr-ev > .dr-watch { grid-column: 2 / -1; justify-self: start; }
+  .dr-form .field { grid-template-columns: 1fr; }
+  .dr-form .field input[type=text], .dr-form .field select { width: 100%; max-width: none; }
+}
+
+/* The Doors button makes the top bar one tab longer: tighten it a little sooner than style.css does. */
+@media (min-width: 761px) and (max-width: 1360px) {
+  header { gap: 12px; padding-left: 14px; padding-right: 14px; }
+  .brand-text small { display: none; }
+  nav button { padding: 8px 10px; gap: 6px; }
+  #logout span, .tv-btn span { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+  nav button:not(.active) span { display: none; }
+  .brand-text { display: none; }
+}
+.dr-form { max-width: 620px; }

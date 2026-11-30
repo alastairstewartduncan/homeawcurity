@@ -93,6 +93,9 @@ class Hub:
         # Garden temperature and humidity from Sonoff sensors, and frost alerts (climate.py).
         from .climate import Climate
         self.climate = Climate(self)
+        # Door and window sensors, through a Zigbee USB stick on this PC (doors.py, zigbee.py).
+        from .doors import Doors
+        self.doors = Doors(self)
         # Ring doorbell, through Ring's servers: off until you sign in (ring.py).
         from .ring import RingDoorbell
         self.ring = RingDoorbell(self)
@@ -139,6 +142,7 @@ class Hub:
         self.home_links.start()
         self.climate.start()
         self.night.start()
+        self.doors.start()
         self.ring.start()
         for cam in self.cameras.values():
             cam.start()
@@ -155,6 +159,7 @@ class Hub:
         self.updater.stop()
         self.home_links.stop()
         self.climate.stop()
+        self.doors.stop()
         self.ring.stop()
         self.remote.stop()
         for cam in self.cameras.values():

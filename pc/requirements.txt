@@ -8,3 +8,7 @@ numpy>=1.26
 cryptography>=42
 # Search recordings by description: runs the CLIP model on this PC (nothing is sent anywhere).
 onnxruntime>=1.17
+# Door and window sensors: drives the Zigbee USB stick (Sonoff ZBDongle-E) on this PC. Nothing goes
+# online. Pinned, as these change how they work between versions.
+bellows==1.3.0
+zigpy==2.5.1

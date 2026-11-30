@@ -57,6 +57,10 @@ EVENTS = [
     ("line_crossed", "Something crosses a line you drew"),
     ("ai_alert", "An AI agent raises an alert"),
     ("camera_offline", "A camera goes offline"),
+    ("door_opened", "A door, window or gate opens"),
+    ("door_left_open", "A door or window is left open"),
+    ("post_arrived", "Post comes through the letterbox"),
+    ("path_person", "Someone coming up the path (sensor and camera)"),
     ("frost", "Frost in the garden (from a Sonoff's temperature)"),
     ("clock", "A set time of day"),
 ]
@@ -131,6 +135,10 @@ def event_keys(e):
         keys.add("ai_alert")
     if t == "frost":
         keys.add("frost")
+    if t in ("door_opened", "door_left_open", "post_arrived", "path_person"):
+        keys.add(t)
+    if t == "door_open_away":
+        keys.add("door_left_open")
     if t == "health" and e.get("state") == "problem" and e.get("kind") == "camera_offline":
         keys.add("camera_offline")
     return keys

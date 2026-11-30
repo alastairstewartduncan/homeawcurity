@@ -305,6 +305,25 @@ Everything here runs on the PC. No pictures are sent anywhere.
 Smart alerts follow home and away like other alerts. Recordings show who and what was seen.
 Lines, areas and the doorstep stay in place on the picture, so keep the camera still (patrol off).
 
+## Doors and windows (Doors tab)
+
+Zigbee door, window and motion sensors, through a Zigbee USB stick plugged into this PC. No hub, app,
+account or internet: the stick runs its own little network and the recorder talks to it directly.
+
+- **Kit:** a Sonoff ZBDongle-E stick (on a short USB extension lead, away from the PC's own USB 3 ports
+  and Wi-Fi), Sonoff SNZB-04P contact sensors, and a Philips Hue outdoor motion sensor for the path.
+  A mains Zigbee plug (such as the Sonoff S60ZBTPG) halfway along helps sensors far from the PC.
+- **Set up:** Doors tab > Turn on, then Add a sensor and hold the sensor's pairing button until its
+  light flashes. Press Change on each to name it, say what it's on (door, window, gate, letterbox flap,
+  path motion) and which camera can see it. Try it first with "Try it with pretend sensors".
+- **Alerts:** a door or window opening while alerts are on (everyone out, or alert hours), with a
+  photo and a recording from its camera; "Post's arrived" from the letterbox flap (even when you're
+  home); "someone coming" when the path sensor goes off **and** the camera sees a person within 30
+  seconds (cats and blowing bushes don't count; family stays quiet); left open for 10 minutes; still
+  open when everyone goes out; low battery and sensors gone quiet (as health alerts).
+- **On phones:** the strip at the top of the Live tab says what's open and opens the Doors tab.
+- **Smart home rules** can use "a door opens", "left open", "post comes" and "someone coming up the path".
+
 ## Who's been (people and number plate log)
 
 The **Who's been** tab keeps a log of everyone and every vehicle seen on your property, with the

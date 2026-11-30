@@ -6,3 +6,7 @@ opencv-python-headless>=4.11,<5
 numpy>=1.26
 # Away-from-home access: makes this PC's own certificate (nothing is sent anywhere).
 cryptography>=42
+# Door and window sensors: drives the Zigbee USB stick (Sonoff ZBDongle-E) on this PC. Nothing goes
+# online. Pinned, as these change how they work between versions.
+bellows==1.3.0
+zigpy==2.5.1

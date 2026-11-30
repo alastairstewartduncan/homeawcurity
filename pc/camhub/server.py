@@ -605,6 +605,9 @@ def create_app(hub):
     if getattr(hub, "evidence", None) is not None:
         from .evidence import add_routes as add_evidence_routes
         add_evidence_routes(app, hub)
+    if getattr(hub, "doors", None):
+        from .doors import add_routes as add_door_routes
+        add_door_routes(app, hub)
     if getattr(hub, "climate", None):
         from .climate import add_routes as add_climate_routes
         add_climate_routes(app, hub)

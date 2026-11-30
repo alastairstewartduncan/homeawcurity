@@ -55,7 +55,9 @@ function toast(text, onTap) {
 // ---------- tabs ----------
 function showTab(name) {
   // On phones Stats has no button of its own: it opens from Who's been, so that one stays lit.
-  const lit = name === 'stats' && matchMedia('(max-width: 760px)').matches ? 'seen' : name;
+  // Doors opens from the strip on the Live tab.
+  const phone = matchMedia('(max-width: 760px)').matches;
+  const lit = phone && name === 'stats' ? 'seen' : phone && name === 'doors' ? 'live' : name;
   $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === lit));
   $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
   // Only stream live video while the Live tab is open, to save bandwidth on phones.
@@ -72,6 +74,7 @@ function showTab(name) {
   if (name === 'smart' && window.loadSmart) window.loadSmart();
   if (name === 'seen' && window.loadSightings) window.loadSightings();
   if (name === 'stats' && window.loadStats) window.loadStats();
+  if (name === 'doors' && window.loadDoors) window.loadDoors();
 }
 $$('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 // On phones the tab bar is moved out of the top bar to sit directly in the page, below the
@@ -1485,6 +1488,7 @@ function listen() {
     if (e.type === 'clip_saved' || e.type === 'clip_failed' || e.type === 'vehicle' || e.type === 'parcel_arrived') refreshGlance(true);
     if (window.onAlertEvent) window.onAlertEvent(e);
     if (window.onSummaryEvent) window.onSummaryEvent(e);
+    if (e.doors && window.onDoorEvent) window.onDoorEvent(e);
     if (e.ring && window.onRingEvent) window.onRingEvent(e);
     else if (e.smart && window.onSmartEvent) window.onSmartEvent(e);
     if (e.type === 'clip_saved' && !$('#tab-recordings').classList.contains('hidden') && !playing) loadDays();

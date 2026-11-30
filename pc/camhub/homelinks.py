@@ -8,10 +8,13 @@ Devices (config.json, "home_links" > "devices"), each {"id", "name", "kind", ...
                                            (made with Voice Monkey, IFTTT or similar)
   webhook         url, method, body        any web address, for other systems
   mqtt            host, port, username, password, topic
+  sonoff          host, port, deviceid, mode, device_key, username
+                                           a Sonoff switch on the home network (sonoff.py), no cloud
 
 Rules ("home_links" > "rules"), each:
   {"id", "name", "enabled",
    "events": ["person", "stranger", ...],    what sets it off (see EVENTS)
+   "at": [{"days": [0..6], "time": "18:00"}], with the "clock" event: set times of day
    "cameras": [],                            which cameras (empty means all)
    "when": "always" | "hours",
    "schedule": [{"days", "start", "end"}],   when "hours": the times it is active
@@ -51,6 +54,7 @@ EVENTS = [
     ("line_crossed", "Something crosses a line you drew"),
     ("ai_alert", "An AI agent raises an alert"),
     ("camera_offline", "A camera goes offline"),
+    ("clock", "A set time of day"),
 ]
 EVENT_KEYS = [k for k, _ in EVENTS]
 
@@ -60,6 +64,7 @@ KINDS = {
     "alexa": {"name": "Alexa routine", "secret": "url", "actions": ["run"]},
     "webhook": {"name": "Web address (webhook)", "secret": None, "actions": ["run"]},
     "mqtt": {"name": "MQTT", "secret": "password", "actions": ["send", "on", "off"]},
+    "sonoff": {"name": "Sonoff switch", "secret": "device_key", "actions": ["on", "off", "flash"]},
 }
 FIELDS = {
     "home_assistant": ["url", "token"],
@@ -67,7 +72,9 @@ FIELDS = {
     "alexa": ["url"],
     "webhook": ["url", "method", "body"],
     "mqtt": ["host", "port", "username", "password", "topic"],
+    "sonoff": ["host", "port", "deviceid", "mode", "device_key", "username"],
 }
+SONOFF_MODES = ("lan", "diy", "tasmota")
 
 DEFAULT_RULE = {
     "name": "Lights on for strangers at night",
@@ -78,6 +85,7 @@ DEFAULT_RULE = {
     "schedule": [{"days": [0, 1, 2, 3, 4, 5, 6], "start": "17:00", "end": "07:00"}],
     "only_away": False,
     "cooldown_minutes": 2,
+    "at": [],
     "actions": [],
 }
 
@@ -324,9 +332,44 @@ def mqtt_publish(dev, topic, payload):
     return f"MQTT {topic}"
 
 
+def sonoff_call(dev, do, target, pause=1.0):
+    from . import sonoff
+
+    try:
+        if do == "flash":
+            for i, on in enumerate((True, False, True)):
+                if i:
+                    time.sleep(pause)
+                sonoff.switch(dev, on, target)
+            return f"{dev.get('name') or 'Sonoff'}: flashed"
+        return sonoff.switch(dev, do != "off", target)
+    except sonoff.SonoffError as err:
+        raise ActionError(str(err))
+
+
+def sonoff_state(dev):
+    from . import sonoff
+
+    try:
+        return sonoff.state(dev)
+    except sonoff.SonoffError as err:
+        raise ActionError(str(err))
+
+
+def sonoff_find():
+    from . import sonoff
+
+    try:
+        return sonoff.find()
+    except OSError as err:
+        raise ActionError(f"Couldn't search the network ({err}).")
+
+
 def run_action(dev, do, target, event):
     """Carries out one action. Returns a short description, or raises ActionError."""
     kind = dev.get("kind")
+    if kind == "sonoff":
+        return sonoff_call(dev, do, target)
     if kind == "home_assistant":
         return ha_call(dev, do, target)
     if kind == "hue":
@@ -382,9 +425,11 @@ def _clean_device(d, old=None):
         v = d.get(f)
         if f == "port":
             try:
-                v = int(v or 1883)
+                v = int(v or (8081 if kind == "sonoff" else 1883))
             except (TypeError, ValueError):
-                raise ValueError("The MQTT port must be a number")
+                raise ValueError("The port must be a number")
+        elif f == "mode":
+            v = v if v in SONOFF_MODES else "lan"
         else:
             v = str(v or "").strip()[:2000]
         out[f] = v
@@ -409,6 +454,19 @@ def _clean_rule(r, device_ids):
             mins = 0.0
         actions.append({"device": a["device"], "do": do, "target": str(a.get("target") or "")[:200],
                         "for_minutes": mins})
+    at = []
+    for t in (r.get("at") or [])[:20]:
+        if not isinstance(t, dict):
+            continue
+        hm = str(t.get("time") or "").strip()
+        try:
+            h, m = (int(x) for x in hm.split(":"))
+            assert 0 <= h < 24 and 0 <= m < 60
+        except (ValueError, AssertionError):
+            continue
+        days = sorted({int(d) for d in t.get("days", []) if str(d).isdigit() and 0 <= int(d) <= 6})
+        if days:
+            at.append({"days": days, "time": f"{h:02d}:{m:02d}"})
     try:
         cooldown = max(0.0, min(240.0, float(r.get("cooldown_minutes", 2))))
     except (TypeError, ValueError):
@@ -422,6 +480,7 @@ def _clean_rule(r, device_ids):
             "schedule": clean_schedule(r.get("schedule") or []),
             "only_away": bool(r.get("only_away")),
             "cooldown_minutes": cooldown,
+            "at": at,
             "actions": actions}
 
 
@@ -442,6 +501,7 @@ class HomeLinks:
         self._events = None
         self._stop = threading.Event()
         self._jobs = queue.Queue()
+        self._last_tick = None         # the last minute the clock rules were checked
 
     @property
     def data(self):
@@ -492,6 +552,11 @@ class HomeLinks:
         self._events = self.hub.events.subscribe()
         threading.Thread(target=self._listen, name="homelinks", daemon=True).start()
         threading.Thread(target=self._work, name="smarthome-actions", daemon=True).start()
+        threading.Thread(target=self._clock_loop, name="smarthome-clock", daemon=True).start()
+        if any(d.get("kind") == "sonoff" for d in self.data["devices"]):
+            from . import sonoff
+
+            sonoff.listen()
 
     def stop(self):
         self._stop.set()
@@ -512,6 +577,35 @@ class HomeLinks:
                 self.on_event(e)
             except Exception:
                 log.exception("Smart home rule check failed")
+
+    def _clock_loop(self):
+        while not self._stop.wait(15):
+            try:
+                self.tick()
+            except Exception:
+                log.exception("Smart home clock check failed")
+
+    def tick(self, now=None):
+        """Runs rules set to go off at this time of day. Returns the ids of those started."""
+        now = now or self.local_now()
+        minute = now.replace(second=0, microsecond=0)
+        if self._last_tick == minute:
+            return []
+        self._last_tick = minute
+        hm = minute.strftime("%H:%M")
+        with self._lock:
+            rules = [dict(r) for r in self.data["rules"]]
+        fired = []
+        for rule in rules:
+            if not rule.get("enabled") or not rule.get("actions") or "clock" not in (rule.get("events") or []):
+                continue
+            if not any(t.get("time") == hm and now.weekday() in t.get("days", []) for t in rule.get("at") or []):
+                continue
+            if rule.get("only_away") and not self.is_away():
+                continue
+            fired.append(rule["id"])
+            self._jobs.put(lambda r=rule: self.run_rule(r, {"type": "clock", "camera_name": "Clock"}))
+        return fired
 
     def _work(self):
         while True:
@@ -700,6 +794,57 @@ def add_home_link_routes(app, hub):
             return {"ok": True, "username": await asyncio.to_thread(hue_pair, body.get("host"))}
         except ActionError as e:
             return {"ok": False, "message": str(e)}
+
+    @app.post("/api/homelinks/sonoff/state")
+    async def sonoff_status(request: Request):
+        """Whether a Sonoff switch is on, and its temperature and humidity if it has them."""
+        body = await body_of(request)
+        try:
+            dev = links.with_saved_secret(body.get("device") or {})
+            return {"ok": True, "state": await asyncio.to_thread(sonoff_state, dev)}
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except ActionError as e:
+            return {"ok": False, "message": str(e)}
+
+    @app.get("/api/homelinks/sonoff/find")
+    async def find_sonoff():
+        try:
+            return {"ok": True, "switches": await asyncio.to_thread(sonoff_find)}
+        except ActionError as e:
+            return {"ok": False, "message": str(e), "switches": []}
+
+    from . import ewelink
+    from fastapi.responses import HTMLResponse
+
+    keys = ewelink.KeyFetcher()
+
+    @app.post("/api/homelinks/ewelink/start")
+    async def ewelink_start(request: Request):
+        """Starts the one-off eWeLink sign-in that reads the switches' device keys."""
+        body = await body_of(request)
+        try:
+            state, url = keys.start(body.get("app_id"), body.get("app_secret"), body.get("redirect"))
+            return {"ok": True, "state": state, "url": url}
+        except ewelink.EwelinkError as e:
+            return {"ok": False, "message": str(e)}
+
+    @app.get("/api/homelinks/ewelink/result")
+    def ewelink_result(state: str = ""):
+        return keys.result(state)
+
+    @app.get("/ewelink/callback")
+    async def ewelink_callback(code: str = "", region: str = "", state: str = ""):
+        """eWeLink sends the browser back here after signing in. Open to all, but it does nothing
+        without the one-off code from a sign-in started in the settings."""
+        import html
+
+        ok, msg = await asyncio.to_thread(keys.finish, state, code, region)
+        title, wait = ("Done", 2500) if ok else ("That didn't work", 60000)
+        return HTMLResponse(f"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>eWeLink</title><body style="font-family:system-ui;padding:24px;background:#0f1b2d;color:#e8eef7">
+<h2>{title}</h2><p>{html.escape(msg)}</p>
+<script>setTimeout(() => window.close(), {wait});</script></body>""")
 
     @app.get("/api/homelinks/hue/find")
     async def find_hue():

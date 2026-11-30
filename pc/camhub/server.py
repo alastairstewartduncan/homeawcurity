@@ -71,7 +71,8 @@ def create_app(hub):
     async def require_login(request: Request, call_next):
         path = request.url.path
         # /tv/<key>/... is for a Chromecast, which can't sign in: it checks its own key instead.
-        public = (path in ("/login", "/api/login", "/favicon.svg", "/manifest.json") or path.startswith("/static/")
+        public = (path in ("/login", "/api/login", "/favicon.svg", "/manifest.json", "/ewelink/callback")
+                  or path.startswith("/static/")
                   or path.startswith("/tv/"))
         if not public and not authed(request):
             if path.startswith("/api/"):

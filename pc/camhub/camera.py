@@ -327,6 +327,8 @@ class Camera:
         # connected but has quietly stopped sending.
         self.last_packet_at = None
         self.last_frame_at = None
+        # Set by nightmode.py: clears up grey night vision pictures for the live view and photos.
+        self.enhance = None
         self.stream_problem = None    # why the main stream isn't running, shown in the viewer
         self.analyzer_problem = None
         self._use_ffmpeg_decoder = False
@@ -1111,7 +1113,7 @@ class Camera:
         img = self.hires_frame(timeout=timeout, sharpest=True)
         if img is None:
             return None
-        img = img.copy()
+        img = self._enhanced(img).copy()
         h, w = img.shape[:2]
         t = max(2, w // 640)
         for _, (x1, y1, x2, y2) in boxes or []:
@@ -1181,6 +1183,15 @@ class Camera:
 
     # ---- live view ----------------------------------------------------------
 
+    def _enhanced(self, frame):
+        fix = self.enhance
+        if fix is None:
+            return frame
+        try:
+            return fix(frame)
+        except Exception:
+            return frame
+
     def latest_jpeg(self, quality=75):
         with self._frame_cond:
             frame, fid = self._frame, self._frame_id
@@ -1189,6 +1200,7 @@ class Camera:
         cached_id, cached = self._jpeg_cache
         if cached_id == fid:
             return cached, fid
+        frame = self._enhanced(frame)
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
         if not ok:
             return None, fid

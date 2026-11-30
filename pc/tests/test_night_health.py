@@ -326,3 +326,97 @@ def test_night_mode_set_times_and_api(tmp_path):
     assert client.get("/api/cameras/nope/night").status_code == 404
     h = client.get("/api/health").json()
     assert "pc" in h and h["settings"]["restart_alerts"] is True
+
+
+def test_night_contrast_and_clearer_picture(tmp_path):
+    day = dict(DAY, Contrast=50.0)
+    n = nightmode.night_exposure(day, 10000, LIMITS, contrast=75)
+    assert n["Contrast"] == 75.0
+    assert "Contrast" not in nightmode.night_exposure(day, 10000, LIMITS, contrast=0)
+    assert nightmode.day_exposure(day)["Contrast"] == 50.0
+
+    # A flat grey night picture gets its detail stretched; a colour one is left alone.
+    grey = np.full((120, 160, 3), 120, np.uint8)
+    grey[40:80, 40:80] = 128
+    out = nightmode.clearer(grey)
+    assert out.shape == grey.shape and int(out.max()) - int(out.min()) > 8
+    colour = np.zeros((90, 160, 3), np.uint8)
+    colour[:, :, 2] = 200
+    assert nightmode.clearer(colour) is colour
+
+    config, path = make_config(tmp_path)
+    hub = FakeHub(config)
+    cam = hub.cameras["front"] = NightCam(config.cameras[0])
+    cam.ptz.exp["Contrast"] = 50.0
+    cam.enhance = None
+    night = nightmode.NightPictures(hub, clock=Clock(0))
+    assert cam.enhance is not None
+    assert cam.enhance(grey) is not grey
+    night.update("front", {"clearer": False})
+    assert cam.enhance(grey) is grey
+
+    night.update("front", {"enabled": True, "contrast": 85})
+    night.try_now("front")
+    assert cam.ptz.exp["Contrast"] == 85.0
+    night.revert("front")
+    assert cam.ptz.exp["Contrast"] == 50.0
+    try:
+        night.update("front", {"contrast": 70})
+        assert False, "only offered levels"
+    except ValueError:
+        pass
+
+
+WHC905_REPLY = (
+    '<env:Envelope xmlns:env="x"><env:Body><timg:GetImagingSettingsResponse><timg:ImagingSettings>'
+    '<tt:Brightness>10.0</tt:Brightness><tt:ColorSaturation>0.0</tt:ColorSaturation><tt:Contrast>0.0</tt:Contrast>'
+    '<tt:Exposure><tt:Mode>AUTO</tt:Mode><tt:Priority>LowNoise</tt:Priority><tt:Window bottom="1.0" top="0.0">'
+    '</tt:Window><tt:MinExposureTime>10.0</tt:MinExposureTime><tt:MaxExposureTime>40000.0</tt:MaxExposureTime>'
+    '<tt:MinGain>0.0</tt:MinGain><tt:MaxGain>100.0</tt:MaxGain></tt:Exposure><tt:IrCutFilter>AUTO</tt:IrCutFilter>'
+    '<tt:Sharpness>0.0</tt:Sharpness><tt:WideDynamicRange><tt:Mode>OFF</tt:Mode><tt:Level>50.0</tt:Level>'
+    '</tt:WideDynamicRange></timg:ImagingSettings></timg:GetImagingSettingsResponse></env:Body></env:Envelope>')
+
+
+def test_set_exposure_sends_every_setting_back():
+    """The WHC905 sets anything left out of a change to 0, so the whole settings go back each time."""
+    from camhub.ptz import OnvifPtz
+    p = OnvifPtz("cam", 8888, "admin", "x")
+    p.imaging_url, p.video_source = "http://cam/onvif/image_service", "V_SRC_000"
+    sent = []
+
+    def call(url, body, auth=True, timeout=5):
+        if "GetImagingSettings" in body:
+            return WHC905_REPLY
+        sent.append(body)
+        return "<ok/>"
+
+    p._call = call
+    cur = p.get_exposure()
+    assert cur["Contrast"] == 0.0 and cur["Brightness"] == 10.0 and cur["MaxExposureTime"] == 40000.0
+    assert nightmode.picture_flattened(cur)
+    p.set_exposure({"MaxExposureTime": 10000, "Priority": "FrameRate", "Contrast": 50})
+    body = sent[0]
+    for part in ("<tt:Brightness>10.0</tt:Brightness>", "<tt:Contrast>50</tt:Contrast>",
+                 "<tt:Priority>FrameRate</tt:Priority>", "<tt:MaxExposureTime>10000</tt:MaxExposureTime>",
+                 "<tt:IrCutFilter>AUTO</tt:IrCutFilter>", "<tt:Sharpness>0.0</tt:Sharpness>",
+                 '<tt:Window bottom="1.0" top="0.0">', "<tt:Level>50.0</tt:Level>"):
+        assert part in body, part
+    assert body.index("<tt:Brightness>") < body.index("<tt:Exposure>") < body.index("<tt:Sharpness>")
+
+
+def test_flat_grey_picture_is_put_back(tmp_path):
+    config, _ = make_config(tmp_path)
+    hub = FakeHub(config)
+    cam = hub.cameras["front"] = NightCam(config.cameras[0])
+    cam.ptz.exp.update(Brightness=10.0, ColorSaturation=0.0, Contrast=0.0, Sharpness=0.0)
+    night = nightmode.NightPictures(hub, clock=Clock(0))
+    assert night.status("front")["picture_flat"] is True
+    night.check("front")
+    assert cam.ptz.exp["Contrast"] == 50.0 and cam.ptz.exp["Sharpness"] == 50.0
+    assert cam.ptz.exp["Brightness"] == 50.0 and cam.ptz.exp["ColorSaturation"] == 50.0
+    # Only once, and never over settings someone chose on purpose.
+    cam.ptz.exp["Contrast"] = 40.0
+    night.check("front")
+    assert cam.ptz.exp["Contrast"] == 40.0
+    # The button resets whatever is there.
+    assert night.reset("front")["picture_flat"] is False and cam.ptz.exp["Contrast"] == 50.0

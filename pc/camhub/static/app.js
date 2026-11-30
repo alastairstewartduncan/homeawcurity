@@ -63,6 +63,7 @@ function showTab(name) {
   // Only stream live video while the Live tab is open, to save bandwidth on phones.
   const grid = window.gridActive && window.gridActive();
   $$('#live img').forEach(img => {
+    if (!img.dataset.src) return;   // a still picture (Ring doorbell), not a live stream
     if (name === 'live' && !grid) img.src = img.dataset.src + '?t=' + Date.now();
     else img.removeAttribute('src');
   });

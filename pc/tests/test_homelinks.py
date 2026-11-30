@@ -187,6 +187,74 @@ def test_home_assistant_and_webhook_calls():
         assert "Couldn't reach" in str(e)
 
 
+class FakeVoiceMonkey(http.server.BaseHTTPRequestHandler):
+    seen = []
+
+    def do_GET(self):
+        FakeVoiceMonkey.seen.append((self.path, self.headers.get("User-Agent")))
+        if "Python-urllib" in (self.headers.get("User-Agent") or ""):
+            code, out = 403, b"error code: 1010"
+        elif "token=bad" in self.path:
+            code, out = 400, json.dumps({"success": False, "error": "Invalid token"}).encode()
+        elif "speaker=none" in self.path:
+            code, out = 200, json.dumps({"success": False, "error": "Speaker not found"}).encode()
+        else:
+            code, out = 200, json.dumps({"success": True, "data": "OK"}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+def test_alexa_voice_monkey_links():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeVoiceMonkey)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    FakeVoiceMonkey.seen = []
+    try:
+        ann = base + "/announce?token=abc&speaker=garden&text=Motion%20Detected%20in%20the%20Driveway."
+        assert run_action({"kind": "alexa", "url": ann}, "run", "", {}) == "Announcement sent to Alexa"
+        path, agent = FakeVoiceMonkey.seen[-1]
+        assert path == ann[len(base):] and "Python-urllib" not in agent
+        # A whole curl command copied from the API Playground, quotes and all.
+        trig = base + "/trigger?token=abc&device=porch"
+        assert run_action({"kind": "alexa", "url": f"curl '{trig}'"}, "run", "", {}) == "Alexa routine started"
+        assert FakeVoiceMonkey.seen[-1][0] == "/trigger?token=abc&device=porch"
+        for url, why in [(base + "/announce?token=bad&speaker=x&text=hi", "Invalid token"),
+                         (base + "/announce?token=abc&speaker=none&text=hi", "Speaker not found")]:
+            try:
+                run_action({"kind": "alexa", "url": url}, "run", "", {})
+                assert False
+            except ActionError as e:
+                assert why in str(e)
+    finally:
+        srv.shutdown()
+
+
+def test_alexa_link_is_cleaned_and_hinted(tmp_path):
+    assert homelinks.clean_link('  curl "https://api-v3.voicemonkey.io/trigger?token=t&device=d"\n') == \
+        "https://api-v3.voicemonkey.io/trigger?token=t&device=d"
+    assert homelinks.clean_link("https://a.b/x?y=1") == "https://a.b/x?y=1"
+    links, _, _, _ = setup(tmp_path)
+    pub = links.update({"devices": [{"id": "d9", "kind": "alexa", "name": "Garden",
+                                     "url": "curl 'https://api-v3.voicemonkey.io/announce?token=secret&text=hi'"}],
+                        "rules": []})
+    assert links.device("d9")["url"] == "https://api-v3.voicemonkey.io/announce?token=secret&text=hi"
+    d = pub["devices"][0]
+    assert d["url"] == "" and d["has_url"] and d["url_hint"] == "api-v3.voicemonkey.io/announce"
+    assert "secret" not in json.dumps(pub)
+    # Trying it with the link left blank uses the saved one, and notes the result under Recently.
+    links.data["devices"][0]["url"] = "http://127.0.0.1:9/trigger?token=t"
+    res = links.try_device(links.with_saved_secret({"id": "d9", "kind": "alexa", "name": "Garden", "url": ""}),
+                           "run", None)
+    assert res["ok"] is False and "Couldn't reach" in res["message"]
+    assert res["activity"][0]["rule"] == "Try it now" and res["activity"][0]["device"] == "Garden"
+
+
 def test_mqtt_publish():
     lsock = socket.socket()
     lsock.bind(("127.0.0.1", 0))

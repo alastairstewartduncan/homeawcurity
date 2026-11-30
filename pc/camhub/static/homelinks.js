@@ -12,9 +12,10 @@
     hue: `Enter the Hue Bridge's address (press <b>Find</b> to look for it), then press the round button on top
       of the bridge and press <b>Pair</b> within 30 seconds.`,
     alexa: `Alexa can't be switched on directly, so use a free helper such as <b>Voice Monkey</b>
-      (voicemonkey.io): add a "monkey", make an Alexa routine that starts when it's pressed (for example,
-      "turn on the porch light" or "announce: someone is at the door"), then copy its <b>trigger link</b>
-      (API URL) in here. Add one of these for each routine.`,
+      (voicemonkey.io). In its <b>API Playground</b>, pick <b>Announce</b> (an Echo speaks your words) or
+      <b>Routine Trigger</b> (starts an Alexa routine, for example "turn on the porch light"), set
+      <b>Integration</b> to <b>GET URL</b>, press <b>Copy</b> and paste it in here. A copied curl command
+      works too. Add one of these for each announcement or routine.`,
     webhook: `Calls a web address, for other systems such as IFTTT, Node-RED or a smart plug with a web link.
       You can put {camera}, {event} and {time} in the address or message.`,
     mqtt: `Sends a message to an MQTT broker (for example Mosquitto, used by Home Assistant, Node-RED or
@@ -26,7 +27,7 @@
   const FIELD_INFO = {
     home_assistant: [['url', 'Address', 'http://homeassistant.local:8123'], ['token', 'Access token', '', 'secret']],
     hue: [['host', 'Bridge address', '192.168.0.10']],
-    alexa: [['url', 'Trigger link', 'https://api-v2.voicemonkey.io/trigger?…', 'secret']],
+    alexa: [['url', 'Trigger link', 'https://api-v3.voicemonkey.io/announce?token=…', 'secret']],
     webhook: [['url', 'Web address', 'https://…'], ['method', 'Send as', '', 'method'],
       ['body', 'Message (optional)', 'Leave empty to send the details as JSON']],
     mqtt: [['host', 'Broker address', '192.168.0.20'], ['port', 'Port', '1883'], ['username', 'User name', ''],
@@ -86,6 +87,7 @@
           const has = d['has_' + f];
           html += `<div class="field"><label>${label}</label><input type="password" data-f="${f}" autocomplete="off"
             placeholder="${has ? 'Saved (type to replace)' : esc(ph)}" value="${esc(d[f] || '')}"></div>`;
+          if (has && d[f + '_hint'] && !d[f]) html += `<p class="muted small hl-saved">Saved link: ${esc(d[f + '_hint'])}…</p>`;
         } else {
           html += `<div class="field"><label>${label}</label><input type="text" data-f="${f}"
             placeholder="${esc(ph)}" value="${esc(d[f] == null ? '' : d[f])}"></div>`;
@@ -100,7 +102,7 @@
           <span class="muted">${d.has_username || d.username ? '✓ Paired' : 'Not paired yet'}</span></div>`;
       }
       if (d.kind !== 'sonoff') html += `<div class="toolbar">${needsTarget(d) ? '<button class="hl-check">Check connection</button>'
-        : `<button class="hl-try">Try it now</button>`}</div>`;
+        : `<button class="hl-try">Try it now</button>`}<span class="hl-try-result" role="status"></span></div>`;
     }
     return html + '</div>';
   }
@@ -269,12 +271,27 @@
     });
     const tryIt = $('.hl-try', row);
     if (tryIt) tryIt.addEventListener('click', async () => {
+      // Show how it went next to the button, not only in a pop-up that's easy to miss.
+      const out = $('.hl-try-result', row);
+      const show = (ok, text) => {
+        out.className = 'hl-try-result ' + (ok ? 'ok-text' : 'warn-text');
+        out.textContent = (ok ? '✓ ' : '⚠ ') + text;
+      };
       tryIt.disabled = true;
+      out.className = 'hl-try-result muted'; out.textContent = 'Trying…';
       try {
         const r = await api('/api/homelinks/try', {method: 'POST',
           body: JSON.stringify({device: d, do: kindActions(d)[0]})});
+        show(r.ok, r.ok ? `Done: ${r.message}` : r.message);
         toast(r.ok ? `Done: ${r.message}` : r.message);
-      } catch (e) { toast(e.message); }
+        if (r.activity) {
+          M.activity = r.activity;
+          const box = $('.hl-activity', card); if (box) box.innerHTML = activityHtml();
+        }
+      } catch (e) {
+        show(false, `Couldn't ask the recorder (${e.message})`);
+        toast(e.message);
+      }
       tryIt.disabled = false;
     });
   }

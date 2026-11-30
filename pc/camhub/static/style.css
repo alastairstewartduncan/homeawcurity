@@ -576,12 +576,40 @@ h2.has-help { display: flex; align-items: center; gap: 6px; }
 .player-bar button { white-space: nowrap; }
 @media (max-width: 760px) { .player-bar button { padding: 8px 12px; } }
 
-/* Phones: the tab bar is pinned to the bottom of the screen at all times (app.js moves it out of
-   the top bar). Its own layer keeps Android's web view from dragging it along while scrolling. */
+/* Phones: an app-style frame. The page itself never scrolls; the top bar and the tab bar are
+   ordinary parts of a column exactly as tall as the visible screen (--app-h, measured in app.js),
+   and only the middle (main) scrolls. Nothing depends on position: fixed, which Android's web
+   view could measure against a taller-than-the-screen area, leaving the tabs (and the player's
+   buttons) below the bottom edge until the page was scrolled. */
 @media (max-width: 760px) {
-  body { background-attachment: scroll; }   /* a fixed background makes Android repaint while scrolling */
-  body > nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 16;
-    transform: translateZ(0); will-change: transform; backface-visibility: hidden; }
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; height: var(--app-h, 100dvh);
+    min-height: 0; background-attachment: scroll; overscroll-behavior: none; }
+  body > header { position: relative; flex: none; order: 0; }
+  body > main { order: 1; flex: 1 1 auto; min-height: 0; width: 100%; overflow-x: hidden; overflow-y: auto;
+    -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; padding-bottom: 20px; }
+  html.in-app body > main { padding-bottom: 20px; }
+  body > nav { order: 2; position: relative; inset: auto; flex: none; z-index: 16; align-self: stretch; }
+  /* Sticky bars now stick to the top of the scrolling middle, just under the top bar (sticky
+     offsets count from inside main's 12px padding, hence the negative values). */
+  .selbar { top: -4px; }
+  .settings-nav, html.in-app .settings-nav { top: -12px; }
+
+  /* Recording player: exactly the visible screen. Title and close button on top, the buttons
+     at the bottom, and the video shrinks to fit whatever is left, whichever way the phone is held. */
+  .player { inset: 0 0 auto 0; height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); overflow-y: auto; }
+  #player { overflow: hidden; }
+  .player > .player-top, .player > .player-bar { flex: none; }
+  .player > video { flex: 1 1 0; min-height: 0; height: auto; width: 100%; object-fit: contain; }
+  #player .player-bar { flex-wrap: nowrap; }
+  #player .player-bar button { min-width: 0; }
+  .player-bar button span, .player-bar #describe { overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Phone on its side: keep as much of the height as possible for the picture. */
+  .player-top { padding-top: 4px; padding-bottom: 4px; }
+  .player-top .title span { display: none; }
+  .player-bar { padding-top: 6px; padding-bottom: 6px; }
 }
 
 /* Ring doorbell (ring.js) */

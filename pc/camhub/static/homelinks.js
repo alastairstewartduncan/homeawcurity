@@ -20,6 +20,9 @@
       You can put {camera}, {event} and {time} in the address or message.`,
     mqtt: `Sends a message to an MQTT broker (for example Mosquitto, used by Home Assistant, Node-RED or
       Zigbee2MQTT). "Send a message" sends the details as JSON; "Turn on" and "Turn off" send ON or OFF.`,
+    sonoff: `Controls a Sonoff switch directly over your home network, without the eWeLink cloud. Press
+      <b>Find</b> to look for it. Normal eWeLink switches need <b>LAN control</b> turned on in the eWeLink app and
+      the switch's <b>device key</b>. Switches in DIY mode or flashed with Tasmota need no key.`,
   };
   const FIELD_INFO = {
     home_assistant: [['url', 'Address', 'http://homeassistant.local:8123'], ['token', 'Access token', '', 'secret']],
@@ -29,8 +32,12 @@
       ['body', 'Message (optional)', 'Leave empty to send the details as JSON']],
     mqtt: [['host', 'Broker address', '192.168.0.20'], ['port', 'Port', '1883'], ['username', 'User name', ''],
       ['password', 'Password', '', 'secret'], ['topic', 'Topic', 'homecamera/alert']],
+    sonoff: [['mode', 'Firmware', '', 'mode'], ['host', 'Address', '192.168.0.50'],
+      ['deviceid', 'Device ID', '1000abcdef', 'not-tasmota'], ['device_key', 'Device key', '', 'secret-lan'],
+      ['username', 'Tasmota user name (if set)', '', 'tasmota'], ['device_key', 'Tasmota password (if set)', '', 'secret-tasmota']],
   };
-  const SECRET = {home_assistant: 'token', hue: 'username', alexa: 'url', mqtt: 'password'};
+  const SONOFF_MODES = {lan: 'eWeLink with LAN control', diy: 'DIY mode', tasmota: 'Tasmota'};
+  const sonoffState = {};  // device id -> {on, temperature, humidity} or {error}
 
   let M = null;           // {devices, rules, kinds, events, activity}
   const targets = {};     // device id -> [{id, name}] or {error}
@@ -55,7 +62,7 @@
   function deviceRow(d) {
     const open = editing === d.id;
     const t = targets[d.id];
-    const state = !needsTarget(d) ? '' : (t && t.error ? `<span class="warn-text" title="${esc(t.error)}">⚠ Can't connect (press Edit)</span>`
+    const state = d.kind === 'sonoff' ? sonoffBadge(d) : !needsTarget(d) ? '' : (t && t.error ? `<span class="warn-text" title="${esc(t.error)}">⚠ Can't connect (press Edit)</span>`
       : Array.isArray(t) ? `<span class="ok-text">✓ Connected, ${t.length} found</span>` : '');
     let html = `<div class="hl-dev" data-id="${esc(d.id)}"><div class="hl-dev-head">
       <b>${esc(d.name)}</b> <span class="muted">${esc(M.kinds[d.kind].name)}</span> ${state}
@@ -65,12 +72,18 @@
       if (t && t.error) html += `<p class="warn-text">${esc(t.error)}</p>`;
       html += `<p class="hint">${HELP[d.kind]}</p>
         <div class="field"><label>Name</label><input type="text" data-f="name" value="${esc(d.name)}"></div>`;
+      const mode = d.mode || 'lan';
       for (const [f, label, ph, type] of FIELD_INFO[d.kind]) {
-        if (type === 'method') {
+        if ((type === 'not-tasmota' && mode === 'tasmota') || (type === 'tasmota' && mode !== 'tasmota')
+          || (type === 'secret-lan' && mode !== 'lan') || (type === 'secret-tasmota' && mode !== 'tasmota')) continue;
+        if (type === 'mode') {
+          html += `<div class="field"><label>${label}</label><select data-f="mode">${Object.entries(SONOFF_MODES).map(([k, v]) =>
+            `<option value="${k}" ${k === mode ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`;
+        } else if (type === 'method') {
           html += `<div class="field"><label>${label}</label><select data-f="method">
             <option value="POST" ${d.method !== 'GET' ? 'selected' : ''}>POST (with message)</option>
             <option value="GET" ${d.method === 'GET' ? 'selected' : ''}>GET (just open the link)</option></select></div>`;
-        } else if (type === 'secret') {
+        } else if (type && type.startsWith('secret')) {
           const has = d['has_' + f];
           html += `<div class="field"><label>${label}</label><input type="password" data-f="${f}" autocomplete="off"
             placeholder="${has ? 'Saved (type to replace)' : esc(ph)}" value="${esc(d[f] || '')}"></div>`;
@@ -80,18 +93,139 @@
             placeholder="${esc(ph)}" value="${esc(d[f] == null ? '' : d[f])}"></div>`;
         }
       }
+      if (d.kind === 'sonoff') {
+        html += `<div class="toolbar"><button class="hl-sfind">Find</button><button class="hl-scheck">Check connection</button></div>`;
+        if (mode === 'lan') html += ewelinkBox(d);
+      }
       if (d.kind === 'hue') {
         html += `<div class="toolbar"><button class="hl-find">Find</button><button class="hl-pair">Pair</button>
           <span class="muted">${d.has_username || d.username ? '✓ Paired' : 'Not paired yet'}</span></div>`;
       }
-      html += `<div class="toolbar">${needsTarget(d) ? '<button class="hl-check">Check connection</button>'
+      if (d.kind !== 'sonoff') html += `<div class="toolbar">${needsTarget(d) ? '<button class="hl-check">Check connection</button>'
         : `<button class="hl-try">Try it now</button>`}<span class="hl-try-result" role="status"></span></div>`;
     }
     return html + '</div>';
   }
 
+  function sonoffBadge(d) {
+    const s = sonoffState[d.id];
+    let txt = '';
+    if (s && s.error) txt = `<span class="warn-text" title="${esc(s.error)}">⚠ Can't reach it</span>`;
+    else if (s && !s.loading) {
+      const bits = [s.on === true ? '<b class="ok-text">On</b>' : s.on === false ? 'Off' : ''];
+      if (s.temperature != null) bits.push(`${Number(s.temperature).toFixed(1)}°C`);
+      if (s.humidity != null) bits.push(`${Math.round(s.humidity)}% humidity`);
+      txt = `<span>${bits.filter(Boolean).join(' · ')}</span>`;
+    }
+    return `${txt} <button class="hl-son" title="Turn on">On</button><button class="hl-soff" title="Turn off">Off</button>`;
+  }
+
+  async function loadSonoff(d) {
+    if (d.kind !== 'sonoff' || !d.host) return;
+    sonoffState[d.id] = {loading: true};
+    try {
+      const r = await api('/api/homelinks/sonoff/state', {method: 'POST', body: JSON.stringify({device: d})});
+      sonoffState[d.id] = r.ok ? r.state : {error: r.message};
+    } catch (e) { sonoffState[d.id] = {error: e.message}; }
+  }
+
+  const EW = {app_id: '', app_secret: ''};   // kept only while this page is open
+  const ewReturn = () => location.origin + '/ewelink/callback';
+
+  function ewelinkBox(d) {
+    const has = d.device_key || d.has_device_key;
+    return `<details class="hl-ew" ${has ? '' : 'open'}><summary>${has ? '✓ Device key saved. Get it again from eWeLink'
+        : 'Get the device key from eWeLink (once)'}</summary>
+      <p class="hint">The key is only kept in your eWeLink account, so this signs in to eWeLink once, copies the
+        key, and forgets the sign-in. After that the switch is controlled only over your home network.</p>
+      <ol class="hint">
+        <li>Sign up free at <b>dev.ewelink.cc</b> with your eWeLink account and create an app
+          (approval can take a day or two).</li>
+        <li>In the app's settings, set the <b>Redirect URL</b> to exactly:<br><code>${esc(ewReturn())}</code></li>
+        <li>Copy its <b>App ID</b> and <b>App Secret</b> in here, press <b>Sign in to eWeLink</b> and sign in on
+          eWeLink's own page. Your password is typed there, never here.</li>
+      </ol>
+      <div class="field"><label>App ID</label><input type="text" class="ew-id" value="${esc(EW.app_id)}" autocomplete="off"></div>
+      <div class="field"><label>App Secret (not saved)</label><input type="password" class="ew-secret"
+        value="${esc(EW.app_secret)}" autocomplete="off"></div>
+      <div class="toolbar"><button class="ew-go">Sign in to eWeLink</button></div></details>`;
+  }
+
+  async function ewelinkSignIn(d, btn) {
+    const win = window.open('', '_blank');
+    btn.disabled = true; btn.textContent = 'Waiting for eWeLink…';
+    try {
+      const r = await api('/api/homelinks/ewelink/start', {method: 'POST',
+        body: JSON.stringify({app_id: EW.app_id, app_secret: EW.app_secret, redirect: ewReturn()})});
+      if (!r.ok) { if (win) win.close(); toast(r.message); return; }
+      if (win) win.location = r.url; else location.assign(r.url);
+      for (let i = 0; i < 450; i++) {
+        await new Promise(res => setTimeout(res, 2000));
+        const x = await api('/api/homelinks/ewelink/result?state=' + encodeURIComponent(r.state));
+        if (!x.done) continue;
+        if (!x.ok) { toast(x.message); return; }
+        const list = x.switches || [];
+        const pick = list.find(k => k.deviceid === d.deviceid) || (list.length === 1 ? list[0] : null);
+        if (!pick) {
+          toast(list.length ? `eWeLink has ${list.length} switches but none with device ID ${d.deviceid || '(blank)'}. Press Find first.`
+            : 'eWeLink didn\'t list any switches with a device key.');
+          return;
+        }
+        d.device_key = pick.devicekey;
+        if (!d.deviceid) d.deviceid = pick.deviceid;
+        EW.app_secret = '';
+        toast(`Got the key for ${pick.name || pick.deviceid}. Saving…`);
+        await save(true); await loadSonoff(d); draw();
+        return;
+      }
+      toast('The eWeLink sign-in took too long. Try again.');
+    } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = 'Sign in to eWeLink'; }
+  }
+
+  function bindSonoff(row, d) {
+    const ewId = $('.ew-id', row), ewSecret = $('.ew-secret', row), ewGo = $('.ew-go', row);
+    if (ewId) ewId.addEventListener('input', () => { EW.app_id = ewId.value.trim(); });
+    if (ewSecret) ewSecret.addEventListener('input', () => { EW.app_secret = ewSecret.value.trim(); });
+    if (ewGo) ewGo.addEventListener('click', () => ewelinkSignIn(d, ewGo));
+    for (const [cls, what] of [['.hl-son', 'on'], ['.hl-soff', 'off']]) {
+      const b = $(cls, row);
+      if (b) b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const r = await api('/api/homelinks/try', {method: 'POST', body: JSON.stringify({device: d, do: what})});
+          if (!r.ok) toast(r.message);
+          await new Promise(res => setTimeout(res, 600));
+          await loadSonoff(d); draw();
+        } catch (e) { toast(e.message); }
+        b.disabled = false;
+      });
+    }
+    const find = $('.hl-sfind', row);
+    if (find) find.addEventListener('click', async () => {
+      find.disabled = true; find.textContent = 'Looking…';
+      try {
+        const r = await api('/api/homelinks/sonoff/find');
+        const list = r.switches || [];
+        const pick = list.find(x => x.deviceid === d.deviceid) || list.find(x => x.host === d.host) || list[0];
+        if (pick) {
+          Object.assign(d, {host: pick.host, port: pick.port, deviceid: pick.deviceid, mode: pick.mode});
+          toast(`Found ${list.length > 1 ? list.length + ' switches; using ' : 'a switch: '}${pick.deviceid} at ${pick.host}`);
+          await loadSonoff(d); draw();
+        } else toast(r.message || 'No Sonoff found. Check LAN control is on in the eWeLink app, or type its address.');
+      } catch (e) { toast(e.message); }
+      find.disabled = false; find.textContent = 'Find';
+    });
+    const check = $('.hl-scheck', row);
+    if (check) check.addEventListener('click', async () => {
+      check.disabled = true; await loadSonoff(d); draw();
+      const s = sonoffState[d.id];
+      toast(!s ? 'Add its address first' : s.error ? s.error : `Connected. It's ${s.on ? 'on' : 'off'}.`);
+    });
+  }
+
   function bindDevice(row) {
     const d = devById(row.dataset.id);
+    if (d.kind === 'sonoff') bindSonoff(row, d);
     $('.hl-edit', row).addEventListener('click', () => {
       editing = editing === d.id ? null : d.id;
       if (editing === null) loadTargets(d, true).then(draw); else draw();
@@ -106,6 +240,8 @@
       d[inp.dataset.f] = inp.value;
       if (inp.dataset.f === 'name') $('.hl-dev-head b', row).textContent = inp.value;
     }));
+    const modeSel = $('[data-f="mode"]', row);
+    if (modeSel) modeSel.addEventListener('change', () => { d.mode = modeSel.value; draw(); });
     const find = $('.hl-find', row);
     if (find) find.addEventListener('click', async () => {
       find.disabled = true;
@@ -201,6 +337,9 @@
       <div class="hl-sub">When the camera sees</div>
       <div class="checks">${M.events.map(e => `<label><input type="checkbox" class="r-ev" value="${e.id}"
         ${r.events.includes(e.id) ? 'checked' : ''}>${esc(e.name)}</label>`).join('')}</div>
+      ${r.events.includes('clock') ? `<div class="hl-sub">At these times</div>
+        <div class="r-at">${(r.at || []).map(atRow).join('')}</div>
+        <button class="link r-add-at">＋ Add a time</button>` : ''}
       ${cams.length > 1 ? `<div class="hl-sub">On</div><div class="checks">${cams.map(c =>
         `<label><input type="checkbox" class="r-cam" value="${esc(c.id)}" ${!r.cameras.length || r.cameras.includes(c.id) ? 'checked' : ''}>${esc(c.name)}</label>`).join('')}</div>` : ''}
       <div class="hl-sub">Active</div>
@@ -218,8 +357,24 @@
     </div>`;
   }
 
+  const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  function atRow(t) {
+    return `<div class="sched-row r-at-row"><div class="sched-days">${DAYS.map((n, i) =>
+      `<label><input type="checkbox" value="${i}" ${t.days.includes(i) ? 'checked' : ''}>${n}</label>`).join('')}</div>
+      <label>At <input type="time" class="at-time" value="${esc(t.time)}"></label>
+      <button class="danger at-del" title="Remove">✕</button></div>`;
+  }
+
+  function readAt(box, r) {
+    if (!$('.r-at', box)) return;
+    r.at = $$('.r-at-row', box).map(row => ({
+      days: $$('.sched-days input', row).filter(i => i.checked).map(i => Number(i.value)),
+      time: $('.at-time', row).value})).filter(t => t.days.length && t.time);
+  }
+
   function readRuleSchedule(box, r) {
     if (r.when === 'hours') r.schedule = readSchedule($('.sched', box));
+    readAt(box, r);
   }
 
   function bindRule(box) {
@@ -233,7 +388,20 @@
     $('.r-away', box).addEventListener('change', e => { r.only_away = e.target.checked; });
     $('.r-cool', box).addEventListener('input', e => { r.cooldown_minutes = Number(e.target.value) || 0; });
     $$('.r-ev', box).forEach(c => c.addEventListener('change', () => {
-      r.events = $$('.r-ev', box).filter(x => x.checked).map(x => x.value); }));
+      sync();
+      r.events = $$('.r-ev', box).filter(x => x.checked).map(x => x.value);
+      if (c.value === 'clock') {
+        if (c.checked && !(r.at || []).length) r.at = [{days: [0, 1, 2, 3, 4, 5, 6], time: '18:00'}];
+        draw();
+      }
+    }));
+    const atBox = $('.r-at', box);
+    if (atBox) {
+      atBox.addEventListener('change', sync);
+      $$('.at-del', box).forEach((b, i) => b.addEventListener('click', () => { sync(); r.at.splice(i, 1); draw(); }));
+      $('.r-add-at', box).addEventListener('click', () => {
+        sync(); r.at = (r.at || []).concat([{days: [0, 1, 2, 3, 4, 5, 6], time: '18:00'}]); draw(); });
+    }
     $$('.r-cam', box).forEach(c => c.addEventListener('change', () => {
       const on = $$('.r-cam', box).filter(x => x.checked).map(x => x.value);
       r.cameras = on.length === $$('.r-cam', box).length ? [] : on; }));
@@ -321,6 +489,7 @@
       const d = {id: newId('d'), kind, name: M.kinds[kind].name};
       if (kind === 'webhook') d.method = 'POST';
       if (kind === 'mqtt') { d.port = 1883; d.topic = 'homecamera/alert'; }
+      if (kind === 'sonoff') { d.port = 8081; d.mode = 'lan'; }
       M.devices.push(d); editing = d.id; draw();
     });
     $('.hl-add-rule', card).addEventListener('click', () => {
@@ -337,6 +506,8 @@
     });
     const bad = M.rules.find(r => r.enabled && r.actions.length && !r.events.length);
     if (bad && !quiet) { toast(`Choose what sets off "${bad.name}"`); return; }
+    const noTime = M.rules.find(r => r.enabled && r.events.includes('clock') && !(r.at || []).length);
+    if (noTime && !quiet) { toast(`Add a time to "${noTime.name}"`); return; }
     const res = await api('/api/homelinks', {method: 'PUT',
       body: JSON.stringify({devices: M.devices, rules: M.rules})});
     const kept = {kinds: M.kinds, events: M.events, default_rule: M.default_rule};
@@ -355,7 +526,7 @@
     let touched = false;
     card.addEventListener('input', () => { touched = true; });
     // Fetch the lights and switches in the background, so rules can show their names.
-    Promise.all(M.devices.map(d => loadTargets(d))).then(() => { if (!editing && !touched) draw(); });
+    Promise.all(M.devices.map(d => d.kind === 'sonoff' ? loadSonoff(d) : loadTargets(d))).then(() => { if (!editing && !touched) draw(); });
     return card;
   };
 })();

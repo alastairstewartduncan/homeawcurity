@@ -301,6 +301,10 @@ def test_api(tmp_path):
     hub.detector = Det()
     client = TestClient(create_app(hub))
     assert client.get("/api/homelinks").status_code == 401
+    # eWeLink's return page is open (the browser comes back from eWeLink), but needs a real sign-in.
+    r = client.get("/ewelink/callback?code=x&region=eu&state=made-up")
+    assert r.status_code == 200 and "expired" in r.text
+    assert client.post("/api/homelinks/ewelink/start", json={}).status_code == 401
     assert client.post("/api/login", json={"password": "pw123456"}).status_code == 200
     r = client.get("/api/homelinks").json()
     assert r["rules"][0]["id"] == "r1" and any(e["id"] == "stranger" for e in r["events"])

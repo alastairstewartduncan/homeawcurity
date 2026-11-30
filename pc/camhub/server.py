@@ -598,6 +598,13 @@ def create_app(hub):
     if getattr(hub, "stats", None):
         from .stats import add_routes as add_stats_routes
         add_stats_routes(app, hub)
+    # Evidence export: a recording, its photos and a summary as a zip.
+    if getattr(hub, "evidence", None) is None and getattr(hub, "config", None) is not None:
+        from .evidence import Evidence
+        hub.evidence = Evidence(hub)
+    if getattr(hub, "evidence", None) is not None:
+        from .evidence import add_routes as add_evidence_routes
+        add_evidence_routes(app, hub)
     if getattr(hub, "climate", None):
         from .climate import add_routes as add_climate_routes
         add_climate_routes(app, hub)

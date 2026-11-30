@@ -787,6 +787,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        /** Export as evidence: fetch the zip the PC makes and open the share sheet with it. */
+        @JavascriptInterface
+        fun shareFile(url: String) {
+            Downloads.share(this@MainActivity, prefs, url)
+        }
+
         @JavascriptInterface
         fun changeServer() {
             runOnUiThread { showSetup(null) }

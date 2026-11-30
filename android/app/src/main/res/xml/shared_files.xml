@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files the app hands to other apps from the share sheet (evidence zips): a cache folder only. -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+</paths>

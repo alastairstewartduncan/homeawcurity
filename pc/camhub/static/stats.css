@@ -120,3 +120,6 @@ button.small { padding: 4px 10px; font-size: 13px; }
   .st-hr { font-size: 9px; }
   .st-tile b { font-size: 22px; }
 }
+/* Garden temperature (climate.py) */
+.st-chart .line.hum { stroke: var(--s3); }
+.st-chart .frost { stroke: #5aa9ff; stroke-width: 1.5; stroke-dasharray: 5 4; }

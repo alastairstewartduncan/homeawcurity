@@ -238,7 +238,11 @@
     toast('Night summary ready: ' + e.text);
     load();
   };
-  const m = location.hash.match(/summary=(\d{4}-\d{2}-\d{2})/);
-  if (m) setTimeout(() => { showTab('recordings'); open(m[1]); }, 300);
+  const fromHash = () => {
+    const m = location.hash.match(/summary=(\d{4}-\d{2}-\d{2})/);
+    if (m) setTimeout(() => { showTab('recordings'); open(m[1]); }, 300);
+  };
+  fromHash();
+  window.addEventListener('hashchange', fromHash);
   load();
 })();

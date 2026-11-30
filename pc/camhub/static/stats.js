@@ -7,8 +7,8 @@
   const q = (s, el) => el.querySelector(s);
   const qa = (s, el) => [...el.querySelectorAll(s)];
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const st = {days: 7, camera: '', heat: 'people'};
-  let data = null, health = null, wrap = null;
+  const st = {days: 7, camera: '', heat: 'people', climateHours: 24};
+  let data = null, health = null, wrap = null, climate = null;
 
   const hourName = (hr) => `${String(hr).padStart(2, '0')}:00`;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
@@ -40,9 +40,10 @@
     wrap = $('#stats'); if (!wrap) return;
     if (!wrap.children.length) wrap.innerHTML = '<div class="card wide muted">Working out the stats…</div>';
     try {
-      [data, health] = await Promise.all([
+      [data, health, climate] = await Promise.all([
         api(`/api/stats?${new URLSearchParams({days: st.days, camera: st.camera})}`),
-        api('/api/stats/health')]);
+        api('/api/stats/health'),
+        api(`/api/climate?hours=${st.climateHours}`).catch(() => null)]);
     } catch (e) { wrap.innerHTML = `<div class="card wide">${esc(e.message)}</div>`; return; }
     render();
   }
@@ -50,7 +51,7 @@
 
   function render() {
     wrap.innerHTML = '';
-    wrap.append(toolbar(), tiles(), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard());
+    wrap.append(toolbar(), tiles(), ...gardenCards(), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard());
   }
 
   let resizeTimer = null;
@@ -310,6 +311,111 @@
         prev = p;
       }
       svg += `<path class="line" d="${d}"/><line class="cross" y1="${padT}" y2="${H - padB}" x1="-10" x2="-10"/><circle class="dotm" r="4" cx="-10" cy="-10"/>`;
+      svg += `<rect class="hit" x="${padL}" y="0" width="${W - padL}" height="${H}"/></svg>`;
+      box.innerHTML = svg;
+      const hit = q('.hit', box), cross = q('.cross', box), dot = q('.dotm', box);
+      const move = (e) => {
+        const pt = e.touches ? e.touches[0] : e;
+        const r = box.querySelector('svg').getBoundingClientRect();
+        const t = start + (pt.clientX - r.left - padL) / (W - padL - 4) * (end - start);
+        const p = pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
+        cross.setAttribute('x1', x(p.t)); cross.setAttribute('x2', x(p.t));
+        dot.setAttribute('cx', x(p.t)); dot.setAttribute('cy', y(p[key]));
+        showTip(e, `<b>${new Date(p.t * 1000).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}</b><br>${esc(fmt(p[key]))}`);
+      };
+      hit.addEventListener('mousemove', move);
+      hit.addEventListener('touchmove', move, {passive: true});
+      hit.addEventListener('touchstart', move, {passive: true});
+      hit.addEventListener('mouseleave', () => { hideTip(); cross.setAttribute('x1', -10); cross.setAttribute('x2', -10); dot.setAttribute('cx', -10); });
+    });
+    return box;
+  }
+
+  // ---------- garden temperature and humidity (Sonoff sensors) ----------
+  function gardenCards() {
+    if (!climate || !climate.sensors.length) return [];
+    return climate.sensors.map(gardenCard);
+  }
+
+  function gardenCard(sen) {
+    const cs = climate.settings, L = sen.latest || {};
+    const fmtT = (v) => `${Number(v).toFixed(1)}°C`;
+    const card = h(`<div class="card wide st-garden"><div class="st-bar">
+        <div><h2>${esc(sen.name)}: temperature</h2>
+          <p class="muted">${L.temperature != null ? `Now <b class="${sen.frosty ? 'warn-text' : ''}">${fmtT(L.temperature)}</b>` : 'Waiting for a reading'}
+          ${L.humidity != null ? ` · ${Math.round(L.humidity)}% humidity` : ''}
+          ${sen.min != null ? ` · low ${fmtT(sen.min)}, high ${fmtT(sen.max)} in this ${climate.hours <= 24 ? 'day' : 'week'}` : ''}
+          ${sen.frosty ? ' · <span class="warn-text">Frost</span>' : ''}</p></div>
+        <div class="seg cl-range" role="group" aria-label="Period"><button data-h="24">Day</button><button data-h="168">Week</button></div>
+      </div>
+      <div class="cl-temp"></div><h3>Humidity</h3><div class="cl-hum"></div>
+      <h3>Frost alert</h3>
+      <div class="st-row">
+        <label class="check"><input type="checkbox" class="cl-on"> Tell my phone when it drops below</label>
+        <label class="check"><input type="number" class="cl-below num" step="0.5" min="-30" max="20"> °C</label>
+        <label class="check">and switch on <select class="cl-sw"><option value="">nothing</option>${climate.switches.map(x =>
+          `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>
+      </div>
+      <p class="hint">It switches back off when it's 1°C warmer again. Smart home rules can also use "Frost in the garden".</p>
+    </div>`);
+    qa('.cl-range button', card).forEach(b => {
+      b.classList.toggle('active', +b.dataset.h === climate.hours);
+      b.addEventListener('click', async () => {
+        st.climateHours = +b.dataset.h;
+        try { climate = await api(`/api/climate?hours=${st.climateHours}`); render(); } catch (e) { toast(e.message); }
+      });
+    });
+    q('.cl-temp', card).appendChild(timeChart(sen.points, 'temperature', fmtT, cs.frost_alert ? cs.frost_below : null));
+    q('.cl-hum', card).appendChild(timeChart(sen.points, 'humidity', (v) => `${Math.round(v)}%`, null, [0, 100]));
+    const on = q('.cl-on', card), below = q('.cl-below', card), sw = q('.cl-sw', card);
+    on.checked = cs.frost_alert; below.value = cs.frost_below; sw.value = cs.frost_switch || '';
+    const save = async () => {
+      try {
+        climate.settings = await api('/api/climate/settings', {method: 'PUT', body: JSON.stringify({
+          frost_alert: on.checked, frost_below: Number(below.value), frost_switch: sw.value})});
+        toast('Saved'); render();
+      } catch (e) { toast(e.message); }
+    };
+    on.addEventListener('change', save); below.addEventListener('change', save); sw.addEventListener('change', save);
+    return card;
+  }
+
+  // A line over the last day or week, with an optional dashed line (the frost temperature).
+  function timeChart(points, key, fmt, refLine, fixed) {
+    const box = h('<div class="st-chart"></div>');
+    const pts = points.filter(p => p[key] != null);
+    if (pts.length < 2) { box.innerHTML = '<p class="muted">Not enough readings yet. It reads the sensor every 5 minutes.</p>'; return box; }
+    const hours = climate.hours;
+    requestAnimationFrame(() => {
+      const W = Math.max(260, box.clientWidth || 600), H = 140, padL = 44, padB = 20, padT = 8;
+      const end = Date.now() / 1000, start = end - hours * 3600;
+      const vals = pts.map(p => p[key]).concat(refLine != null ? [refLine] : []);
+      let lo = fixed ? fixed[0] : Math.floor(Math.min(...vals) - 1), hi = fixed ? fixed[1] : Math.ceil(Math.max(...vals) + 1);
+      if (hi - lo < 4) { lo -= 2; hi += 2; }
+      const x = (t) => padL + (W - padL - 4) * (t - start) / (end - start);
+      const y = (v) => padT + (H - padT - padB) * (1 - (v - lo) / (hi - lo));
+      let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(key)}">`;
+      [lo, (lo + hi) / 2, hi].forEach(v => { svg += `<line class="grid" x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${padL - 6}" y="${y(v) + 4}" text-anchor="end">${esc(fmt(v).replace('.0°', '°'))}</text>`; });
+      if (refLine != null && refLine > lo && refLine < hi) {
+        svg += `<line class="frost" x1="${padL}" x2="${W}" y1="${y(refLine)}" y2="${y(refLine)}"/>`;
+      }
+      if (hours <= 24) {
+        const first = Math.ceil(start / 21600) * 21600;
+        for (let t = first; t <= end; t += 21600) {
+          svg += `<text class="axis" x="${x(t)}" y="${H - 5}" text-anchor="middle">${new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}</text>`;
+        }
+      } else {
+        for (let t = start + 3600 * 24 - (start % 86400 + new Date().getTimezoneOffset() * 60 + 86400) % 86400; t <= end; t += 86400) {
+          svg += `<text class="axis" x="${x(t)}" y="${H - 5}" text-anchor="middle">${DAYS[(new Date(t * 1000).getDay() + 6) % 7]}</text>`;
+        }
+      }
+      const gap = hours <= 24 ? 1200 : 7200;
+      let d = '', prev = null;
+      for (const p of pts) {
+        d += `${prev && p.t - prev.t <= gap ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`;
+        prev = p;
+      }
+      svg += `<path class="line ${key === 'humidity' ? 'hum' : ''}" d="${d}"/><line class="cross" y1="${padT}" y2="${H - padB}" x1="-10" x2="-10"/><circle class="dotm" r="4" cx="-10" cy="-10"/>`;
       svg += `<rect class="hit" x="${padL}" y="0" width="${W - padL}" height="${H}"/></svg>`;
       box.innerHTML = svg;
       const hit = q('.hit', box), cross = q('.cross', box), dot = q('.dotm', box);

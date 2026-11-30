@@ -75,7 +75,7 @@
     const list = q('.question-list', card);
     for (const it of data.questions) {
       const row = h(`<div class="question-row">
-        <img src="${pic(it.pic)}" alt="" loading="lazy">
+        <img class="zoomable" src="${pic(it.pic)}" alt="" loading="lazy">
         <div class="question-body">
           <b>Is this ${esc(it.person_name)}?</b>
           <div class="muted small">${esc(when(it.time))} · ${esc(it.camera_name || it.camera)}</div>
@@ -102,7 +102,7 @@
         } else answer({answer: 'other', id: v});
       });
       const w = q('.watch', row);
-      if (w) w.addEventListener('click', () => { location.hash = 'clip=' + it.clip; location.reload(); });
+      if (w) w.addEventListener('click', () => goToClipFromLive(it.clip));
       q('.forget', row).addEventListener('click', async () => {
         try { await send(`/api/smart/questions/${it.id}`, 'DELETE'); render(); } catch (e) { toast(e.message); }
       });
@@ -382,7 +382,7 @@
       qa('img[data-fallback]', row).forEach(img => img.addEventListener('error', () => {
         if (img.src !== new URL(img.dataset.fallback, location.href).href) img.src = img.dataset.fallback;
       }, {once: true}));
-      qa('.watch', row).forEach(b => b.addEventListener('click', () => { location.hash = 'clip=' + b.dataset.clip; location.reload(); }));
+      qa('.watch', row).forEach(b => b.addEventListener('click', () => goToClipFromLive(b.dataset.clip)));
       const upd = async (body) => { try { await send(`/api/smart/visitors/${v.id}`, 'PUT', body); toast('Saved'); render(); } catch (e) { toast(e.message); } };
       q('.vi-label', row).addEventListener('change', (e) => upd({label: e.target.value}));
       q('.vi-regular', row).addEventListener('change', (e) => upd({regular: e.target.checked}));
@@ -786,12 +786,12 @@
     if (!data.activity.length) list.innerHTML = '<p class="muted">Nothing yet.</p>';
     for (const a of data.activity) {
       const row = h(`<div class="act-row">
-        ${a.picture ? `<img src="${esc(a.picture)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}
+        ${a.picture ? `<img class="zoomable" src="${esc(a.picture)}" alt="${esc(a.title)}" loading="lazy">` : '<span class="noimg"></span>'}
         <div><b>${esc(a.title)}</b><div class="muted">${esc(a.message || '')}</div>
         <div class="muted small">${esc(when(a.time))}${a.alert === false ? ' · no alert sent' : ''}</div></div>
         ${a.clip ? '<button class="watch">Watch</button>' : ''}</div>`);
       const w = q('.watch', row);
-      if (w) w.addEventListener('click', () => { location.hash = 'clip=' + a.clip; location.reload(); });
+      if (w) w.addEventListener('click', () => goToClipFromLive(a.clip));
       list.appendChild(row);
     }
     return card;

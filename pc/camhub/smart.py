@@ -1217,6 +1217,7 @@ class CameraWatcher:
         if logging or vs["watch"] or (vs["enabled"] and car is None and vs["parked_minutes"] > 0):
             self._log_vehicle(parked, frame, now, box, car, logging)
         if not vs["enabled"]:
+            self.cam.add_seen("Vehicle")   # so the recording shows up under Cars
             return      # only logging number plates, not alerting
         if car is not None:
             self.cam.add_seen(car["name"])

@@ -416,8 +416,8 @@
         can be mistaken for it, and at night (black and white picture) it compares brightness only.
         Add a daytime and a night-time picture of each car.</p>
       <div class="smart-opts">
-        <label class="check"><input type="checkbox" class="v-on" ${v.enabled ? 'checked' : ''}> Alert when an unknown vehicle stops</label>
-        <label class="check">Alert for an unknown vehicle
+        <label class="check"><input type="checkbox" class="v-on" ${v.enabled ? 'checked' : ''}> Alert me about unknown vehicles</label>
+        <label class="check">Alert
           <select class="v-park"><option value="0">as soon as it stops</option><option value="2">once parked 2 min</option>
             <option value="5">once parked 5 min</option><option value="10">once parked 10 min</option>
             <option value="15">once parked 15 min</option><option value="30">once parked 30 min</option>

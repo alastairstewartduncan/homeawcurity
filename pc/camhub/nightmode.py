@@ -29,7 +29,11 @@ log = logging.getLogger("camhub.nightmode")
 
 SHUTTERS = {20000: "1/50 s", 10000: "1/100 s", 5000: "1/200 s", 2500: "1/400 s"}
 DEFAULT_NIGHT = {"enabled": False, "shutter": 10000, "when": "auto", "from": "20:00", "to": "07:00",
-                 "day": None, "applied": False}
+                 "contrast": 75, "clearer": True, "day": None, "applied": False}
+# The WHC905's own picture settings, as it came. Version 1.0.125 to 1.0.133 sent the camera only
+# its exposure, and the camera set everything left out to 0: a flat grey picture. We put these back.
+FACTORY_PICTURE = {"Brightness": 50.0, "ColorSaturation": 50.0, "Contrast": 50.0, "Sharpness": 50.0}
+CONTRASTS = {0: "Camera's own", 65: "A little more", 75: "More", 85: "Much more"}
 SWITCH_AFTER = 180    # the picture must look like night (or day) for 3 minutes before we switch
 TRY_SECONDS = 300     # "Try it now" keeps night settings on for 5 minutes
 
@@ -60,7 +64,26 @@ def in_window(now, start, end):
     return a <= t < b if a < b else (t >= a or t < b)
 
 
-def night_exposure(day, shutter, limits=None):
+def picture_flattened(cur):
+    """True if the camera's contrast, colour and sharpness have all been set to 0."""
+    try:
+        return all(k in cur and float(cur[k]) <= 0 for k in ("Contrast", "ColorSaturation", "Sharpness"))
+    except (TypeError, ValueError):
+        return False
+
+
+def clearer(frame):
+    """Brings out detail in a grey, washed-out night vision picture (mist, rain, or the camera's
+    infrared bouncing back): stretches the contrast locally. Colour pictures are left alone."""
+    if not is_black_and_white(frame):
+        return frame
+    import cv2
+    grey = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    out = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(grey)
+    return cv2.cvtColor(out, cv2.COLOR_GRAY2BGR)
+
+
+def night_exposure(day, shutter, limits=None, contrast=0):
     """The exposure to use at night, built from the camera's own day settings."""
     limits = limits or {}
     lo, hi = limits.get("MaxExposureTime") or (0, 1e9)
@@ -77,12 +100,15 @@ def night_exposure(day, shutter, limits=None):
         exp["MaxGain"] = day["MaxGain"]
     if day.get("MinGain") is not None:
         exp["MinGain"] = day["MinGain"]
+    # More contrast cuts through the grey haze infrared pictures often have.
+    if contrast and day.get("Contrast") is not None:
+        exp["Contrast"] = max(float(day["Contrast"]), float(contrast))
     return exp
 
 
 def day_exposure(day):
     """What to send to put the camera's own settings back."""
-    keep = ("Mode", "Priority", "MinExposureTime", "MaxExposureTime", "MinGain", "MaxGain")
+    keep = ("Mode", "Priority", "MinExposureTime", "MaxExposureTime", "MinGain", "MaxGain", "Contrast")
     return {k: day[k] for k in keep if day.get(k) not in (None, "")}
 
 
@@ -108,9 +134,30 @@ class NightPictures:
         self._seen = {}       # camera id -> (looks like night?, since clock)
         self._try_until = {}  # camera id -> clock time "Try it now" ends
         self._limits = {}
+        self._picture_checked = set()
         self.errors = {}
         for cam in (self.config.cameras or []):
             self.cfg_of(cam)
+        self.hook_cameras()
+
+    def hook_cameras(self):
+        """Lets each camera brighten up grey night vision pictures in the live view and photos."""
+        for cam_id, cam in list(self.hub.cameras.items()):
+            if getattr(cam, "enhance", None) is None:
+                try:
+                    cam.enhance = lambda frame, cid=cam_id: self.enhance(cid, frame)
+                except AttributeError:
+                    pass
+
+    def enhance(self, cam_id, frame):
+        c = self._cam_cfg(cam_id)
+        if c is None or not self.cfg_of(c).get("clearer", True):
+            return frame
+        try:
+            return clearer(frame)
+        except Exception:
+            log.exception("[%s] Couldn't clear up the night picture", cam_id)
+            return frame
 
     # ---- settings ------------------------------------------------------------------
 
@@ -123,6 +170,8 @@ class NightPictures:
             merged["shutter"] = 10000
         if merged["when"] not in ("auto", "times"):
             merged["when"] = "auto"
+        if merged.get("contrast") not in CONTRASTS:
+            merged["contrast"] = 75
         cam_cfg["night"] = merged
         return merged
 
@@ -147,6 +196,7 @@ class NightPictures:
 
     def _loop(self):
         while not self._stop.is_set():
+            self.hook_cameras()
             for cam_id in list(self.hub.cameras):
                 try:
                     self.check(cam_id)
@@ -185,6 +235,8 @@ class NightPictures:
         if c is None:
             return
         cfg = self.cfg_of(c)
+        if cam_id not in self._picture_checked and self._ptz(cam_id) is not None:
+            self.reset_picture(cam_id, only_if_flat=True)
         if not cfg["enabled"] and self._try_until.get(cam_id, 0) <= self.clock():
             if cfg["applied"]:
                 self.put_back(cam_id)
@@ -206,13 +258,19 @@ class NightPictures:
         with self._lock:
             try:
                 current = ptz.get_exposure()
+                if picture_flattened(current) and self.reset_picture(cam_id):
+                    current = ptz.get_exposure()
                 if cam_id not in self._limits:
                     self._limits[cam_id] = ptz.exposure_limits()
                 # Remember the camera's own settings, unless what it has now is ours from before.
                 ours = (cfg["applied"] and cfg.get("day")) or looks_like_ours(current, cfg)
                 if not ours:
                     cfg["day"] = day_exposure(current)
-                exp = night_exposure(cfg["day"] or current, cfg["shutter"], self._limits[cam_id])
+                elif cfg.get("day") is not None and "Contrast" not in cfg["day"] and "Contrast" in current:
+                    # Saved by an older version, which never changed the contrast.
+                    cfg["day"]["Contrast"] = current["Contrast"]
+                exp = night_exposure(cfg["day"] or current, cfg["shutter"], self._limits[cam_id],
+                                     contrast=cfg.get("contrast") or 0)
                 ptz.set_exposure(exp)
             except Exception as e:
                 self.errors[cam_id] = f"The camera didn't accept the night settings: {e}"
@@ -253,6 +311,42 @@ class NightPictures:
         self._publish(cam_id, False)
         return True
 
+    def reset_picture(self, cam_id, only_if_flat=False):
+        """Puts the camera's brightness, contrast, colour and sharpness back to normal (50)."""
+        ptz = self._ptz(cam_id)
+        c = self._cam_cfg(cam_id)
+        if ptz is None or c is None:
+            return False
+        cfg = self.cfg_of(c)
+        with self._lock:
+            try:
+                cur = ptz.get_exposure()
+                self._picture_checked.add(cam_id)
+                if only_if_flat and not picture_flattened(cur):
+                    return False
+                ptz.set_exposure(dict(FACTORY_PICTURE))
+            except Exception as e:
+                self.errors[cam_id] = f"Couldn't reset the camera's picture: {e}"
+                log.warning("[%s] %s", cam_id, self.errors[cam_id])
+                return False
+            day = cfg.get("day")
+            if isinstance(day, dict) and float(day.get("Contrast") or 0) <= 0:
+                day["Contrast"] = FACTORY_PICTURE["Contrast"]
+            if cfg["applied"] and cfg.get("contrast"):
+                # Night settings are on: keep the extra night contrast.
+                try:
+                    ptz.set_exposure({"Contrast": max(FACTORY_PICTURE["Contrast"], float(cfg["contrast"]))})
+                except Exception:
+                    pass
+            self.errors.pop(cam_id, None)
+            self.config.save()
+        if only_if_flat:
+            log.warning("[%s] The camera's picture settings were flat (contrast, colour and sharpness at 0): "
+                        "put back to normal", cam_id)
+        else:
+            log.info("[%s] Picture reset to normal", cam_id)
+        return True
+
     def _publish(self, cam_id, on):
         try:
             self.hub.events.publish({"type": "night_pictures", "camera": cam_id, "on": on})
@@ -269,7 +363,7 @@ class NightPictures:
         ptz = self._ptz(cam_id)
         cam = self.hub.cameras.get(cam_id)
         bw = is_black_and_white(getattr(cam, "_raw", None)) if cam else None
-        out = {k: cfg[k] for k in ("enabled", "shutter", "when", "from", "to", "applied")}
+        out = {k: cfg[k] for k in ("enabled", "shutter", "when", "from", "to", "applied", "contrast", "clearer")}
         out.update({
             "supported": ptz is not None,
             "why_not": None if ptz is not None else (
@@ -279,9 +373,11 @@ class NightPictures:
             "error": self.errors.get(cam_id),
             "day": cfg.get("day"),
             "shutters": [{"value": k, "label": v} for k, v in SHUTTERS.items()],
+            "contrasts": [{"value": k, "label": v} for k, v in CONTRASTS.items()],
         })
         try:
             out["camera_now"] = ptz.get_exposure() if ptz is not None else None
+            out["picture_flat"] = bool(out["camera_now"]) and picture_flattened(out["camera_now"])
         except Exception as e:
             out["camera_now"] = None
             out["error"] = out["error"] or f"Couldn't read the camera's settings: {e}"
@@ -305,6 +401,17 @@ class NightPictures:
             cfg["shutter"] = v
         else:
             changed = False
+        if "contrast" in body:
+            try:
+                v = int(body["contrast"])
+            except (TypeError, ValueError):
+                v = -1
+            if v not in CONTRASTS:
+                raise ValueError("Choose one of the contrast levels offered")
+            changed = changed or v != cfg["contrast"]
+            cfg["contrast"] = v
+        if "clearer" in body:
+            cfg["clearer"] = bool(body["clearer"])
         if "when" in body:
             if body["when"] not in ("auto", "times"):
                 raise ValueError("Choose automatic or set times")
@@ -331,6 +438,11 @@ class NightPictures:
         if not self.apply_night(cam_id):
             self._try_until.pop(cam_id, None)
             raise RuntimeError(self.errors.get(cam_id) or "The camera's exposure can't be changed")
+        return self.status(cam_id)
+
+    def reset(self, cam_id):
+        if not self.reset_picture(cam_id):
+            raise RuntimeError(self.errors.get(cam_id) or "The camera isn't answering. Try again in a minute.")
         return self.status(cam_id)
 
     def revert(self, cam_id):
@@ -374,6 +486,13 @@ def add_routes(app, hub):
     def try_night(cam_id: str):
         try:
             return night().try_now(cam_id)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/cameras/{cam_id}/night/reset-picture")
+    def reset_picture(cam_id: str):
+        try:
+            return night().reset(cam_id)
         except RuntimeError as e:
             raise HTTPException(409, str(e))
 

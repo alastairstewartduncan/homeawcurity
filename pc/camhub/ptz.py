@@ -301,13 +301,31 @@ class OnvifPtz:
         """True if we can read and change the camera's exposure."""
         return bool(self.imaging_url and self.video_source)
 
-    def get_exposure(self):
-        """The camera's exposure settings as {"Mode": "AUTO", "MaxExposureTime": 40000.0, ...}."""
+    PICTURE_FIELDS = ("Brightness", "ColorSaturation", "Contrast", "Sharpness")
+
+    def _imaging_settings(self):
+        """The camera's whole picture settings, as the XML inside <ImagingSettings>, with tt: prefixes."""
         body = (f"<timg:GetImagingSettings><timg:VideoSourceToken>{_esc(self.video_source)}"
                 "</timg:VideoSourceToken></timg:GetImagingSettings>")
         with self._lock:
             xml = self._call(self.imaging_url, body)
-        return parse_exposure(_find(xml, "Exposure") or "")
+        frag = _find(xml, "ImagingSettings") or ""
+        # Everything inside is ONVIF schema (tt:); make the prefixes match our envelope.
+        return re.sub(r"<(/?)(?:\w+:)?(\w+)", r"<\1tt:\2", frag)
+
+    def get_exposure(self):
+        """The camera's exposure settings as {"Mode": "AUTO", "MaxExposureTime": 40000.0, ...},
+        plus its picture settings ("Contrast", "Brightness", "ColorSaturation", "Sharpness", 0 to 100)."""
+        frag = self._imaging_settings()
+        out = parse_exposure(_find(frag, "Exposure") or "")
+        for k in self.PICTURE_FIELDS:
+            v = _find(frag, k)
+            try:
+                if v is not None:
+                    out[k] = float(v)
+            except ValueError:
+                pass
+        return out
 
     def exposure_limits(self):
         """What the camera allows: {"MaxExposureTime": (min, max), "MaxGain": (min, max), "Priority": [...]}."""
@@ -328,15 +346,31 @@ class OnvifPtz:
         return out
 
     def set_exposure(self, exp):
-        """Changes the exposure. Only the parts in `exp` that automatic exposure uses are sent."""
-        parts = []
-        for k in ("Mode", "Priority", "MinExposureTime", "MaxExposureTime", "MinGain", "MaxGain"):
-            if exp.get(k) is not None and exp.get(k) != "":
-                v = exp[k]
-                v = f"{float(v):g}" if isinstance(v, (int, float)) else _esc(str(v))
-                parts.append(f"<tt:{k}>{v}</tt:{k}>")
+        """Changes the exposure, and any of the picture settings (Contrast, Brightness...) in `exp`.
+
+        The whole of the camera's current settings is sent back with just these changed: the
+        WHC905 resets anything left out of a change to 0 (that turned its picture flat grey)."""
+        frag = self._imaging_settings()
+        if "<tt:Exposure" not in frag:
+            raise RuntimeError("The camera didn't send its picture settings")
+
+        def put(text, k, v):
+            v = f"{float(v):g}" if isinstance(v, (int, float)) else _esc(str(v))
+            return re.sub(r"(<tt:" + k + r">)[^<]*(</tt:" + k + ">)", lambda m: m.group(1) + v + m.group(2),
+                          text, count=1)
+
+        for k in self.PICTURE_FIELDS:
+            if exp.get(k) is not None:
+                frag = put(frag, k, exp[k])
+        m = re.search(r"<tt:Exposure>(.*?)</tt:Exposure>", frag, re.S)
+        if m:
+            part = m.group(1)
+            for k in ("Mode", "Priority", "MinExposureTime", "MaxExposureTime", "MinGain", "MaxGain"):
+                if exp.get(k) is not None and exp.get(k) != "":
+                    part = put(part, k, exp[k])
+            frag = frag[:m.start(1)] + part + frag[m.end(1):]
         body = (f"<timg:SetImagingSettings><timg:VideoSourceToken>{_esc(self.video_source)}</timg:VideoSourceToken>"
-                f"<timg:ImagingSettings><tt:Exposure>{''.join(parts)}</tt:Exposure></timg:ImagingSettings>"
+                f"<timg:ImagingSettings>{frag}</timg:ImagingSettings>"
                 "<timg:ForcePersistence>true</timg:ForcePersistence></timg:SetImagingSettings>")
         with self._lock:
             self._call(self.imaging_url, body)

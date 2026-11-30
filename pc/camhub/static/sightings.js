@@ -123,7 +123,7 @@
       <span class="tags">${g.family ? '<span class="badge">Family</span>' : ''}${g.known && !g.family ? '<span class="badge">Ours</span>' : ''}
         ${g.visitor ? '<span class="badge">Visitor</span>' : ''}${!g.known && g.count > 1 ? '<span class="badge warn">Been before</span>' : ''}${extra}</span>
     </button>`);
-    t.addEventListener('click', () => { st.group = g.group; results(); window.scrollTo({top: 0}); });
+    t.addEventListener('click', () => { st.group = g.group; results(); window.scrollPageTop(); });
     return t;
   }
 
@@ -239,7 +239,7 @@
       if (pb) pb.addEventListener('click', () => playClips(clips, e.clip, e.name));
       if (showName && e.group) {
         const nm = q('.entry-name', row); nm.classList.add('link');
-        nm.addEventListener('click', () => { st.group = e.group; results(); window.scrollTo({top: 0}); });
+        nm.addEventListener('click', () => { st.group = e.group; results(); window.scrollPageTop(); });
       }
       q('.del', row).addEventListener('click', async () => {
         if (!confirm('Delete this sighting from the log? The recording is kept.')) return;

@@ -454,12 +454,17 @@ def test_zooms_in_on_a_face_then_back_out():
     f.step(t + 0.2, [at(0.5, 0.95, h=0.4)])
     assert cam.ptz.wait_for("move")
     assert any(c[0] == "move" and c[3] > 0 for c in cam.ptz.calls)       # zooming in
-    f.step(t + 0.4, [at(0.5, 0.95, h=0.7)])                              # big enough
+    f.step(t + 0.3, [at(0.5, 0.95, h=0.7)])          # their whole body is big, but not their head
+    assert f.phase == "in"
+    close = person(0.5, 1.0, h=0.7, w=0.4)          # head and shoulders fill the view
+    close["home"] = close["box"]
+    f.step(t + 0.4, [close])
     assert f.phase == "hold"
     want["zoom"] = False                                                 # face recognised
-    f.step(t + 0.6, [at(0.5, 0.95, h=0.7)])
+    f.step(t + 0.6, [close])
     assert f.phase == "out"
-    f.step(t + 0.7, [at(0.5, 0.95, h=0.7)])
+    assert f.zoom_in_time > 0
+    f.step(t + 0.7, [close])
     time.sleep(0.15)
     assert any(c[0] == "move" and c[3] < 0 for c in cam.ptz.calls)       # zooming out
     f.step(t + 5, [at(0.5, 0.95, h=0.4)])
@@ -541,3 +546,25 @@ def test_live_picture_keeps_privacy_areas_covered_while_the_camera_turns(tmp_pat
         assert len(cam.view_log) > 10                       # remembered for the recording
     finally:
         cam.stop()
+
+
+def test_zoom_aims_at_the_head_not_the_middle_of_the_body():
+    f, cam = follower(tracking={"zoom": True})
+    # Standing with their feet at the bottom of the picture, head near the top of the box.
+    cx, cy, hh = f._head(person(0.5, 0.9, h=0.6)["box"])
+    assert abs(cx - 0.5) < 1e-6 and 0.3 < cy < 0.4 and abs(hh - 0.078) < 0.001
+    ex, ey = f._aim(person(0.5, 0.9, h=0.6)["box"], head=True)
+    assert ey < 0                       # head above where it's wanted: tilt up
+    # Zoomed in close, the box is cut off at the bottom: the shoulders give the head's size.
+    _, _, hh = f._head(person(0.5, 1.0, h=0.7, w=0.4)["box"])
+    assert hh >= 0.17
+
+
+def test_zoom_waits_for_the_head_to_be_centred():
+    f, cam = follower(tracking={"zoom": True})
+    cam.ptz.zoom = True
+    cam.smart.wants_face_zoom = lambda box, zoomed=False: True
+    f.step(100, [at(0.5, 0.95, h=0.4)])
+    f.state, f.phase, f.phase_since = "zoom", "in", 100
+    f.step(100.2, [at(0.72, 0.95, h=0.4)])          # head well off to the side
+    assert f._sent[2] == 0 and f._sent[0] > 0       # turning to it, not zooming

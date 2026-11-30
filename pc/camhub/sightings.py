@@ -197,7 +197,7 @@ class SightingLog:
     def add_person(self, s):
         """s: {"time", "camera", "camera_name", "clip", "visit", "person_id", "person_name", "by",
         "visitor_id", "visitor_label", "face": features or None, "face_crop", "face_size",
-        "body": features or None, "body_crop", "clothes", "night"}. Returns the entry's id."""
+        "body": features or None, "body_crop", "head_crop" (head and shoulders), "clothes", "night"}. Returns the entry's id."""
         with self._lock:
             if s.get("person_id"):
                 grp, kind, label, known = f"p:{s['person_id']}", "person", s.get("person_name"), 1
@@ -208,9 +208,11 @@ class SightingLog:
                 grp = grp or f"u:{facemod.new_id('')}"
                 kind, label, known = "person", None, 0
             self._ensure_group(grp, kind, label)
-            face_crop = s.get("face_crop")
-            pic = self.known.put_pic(face_crop or s.get("body_crop"), "l")
-            quality = float(s.get("face_size") or 0) if face_crop else 0.0
+            face_crop, head_crop = s.get("face_crop"), s.get("head_crop")
+            pic = self.known.put_pic(face_crop or head_crop or s.get("body_crop"), "l")
+            # The group's picture is its best one: a face (by size), then head and shoulders,
+            # then a whole body.
+            quality = float(s.get("face_size") or 0) if face_crop else (0.5 if head_crop else 0.0)
             sid = facemod.new_id("s_")
             self.db.execute(
                 "INSERT INTO sightings (id, kind, time, camera, camera_name, clip, grp, known, by, pic, quality, "

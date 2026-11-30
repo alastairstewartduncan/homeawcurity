@@ -136,7 +136,7 @@ class VisitorStore:
                 if sighting.get("clip") and not last.get("clip"):
                     last["clip"] = sighting["clip"]
             else:
-                pic = self.known.put_pic(sighting.get("face_crop") or sighting.get("body_crop"), "v")
+                pic = self.known.put_pic(sighting.get("face_crop") or sighting.get("head_crop") or sighting.get("body_crop"), "v")
                 v["visits"].append({"key": visit_key, "time": when, "camera": sighting.get("camera"),
                                     "camera_name": sighting.get("camera_name"), "clip": sighting.get("clip"),
                                     "pic": pic})

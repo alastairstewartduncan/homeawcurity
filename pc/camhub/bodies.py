@@ -99,7 +99,7 @@ class BodyEngine:
         if feat is None:
             return None
         return {"feature": feat, "clothes": clothes(crop), "night": facemod.is_night(crop),
-                "crop": small_jpeg(crop)}
+                "crop": small_jpeg(crop), "head": head_crop(img, box)}
 
 
 def person_crop(img, box):
@@ -112,6 +112,45 @@ def person_crop(img, box):
     if d - b < MIN_BODY_PX or c - a < MIN_BODY_PX // 5:
         return None
     return img[b:d, a:c]
+
+
+HEAD_SHARE = 0.36       # head and shoulders: about this much of a standing person's height
+
+
+def head_box(box):
+    """The head and shoulders of a person from their 0-1 box: (x1, y1, x2, y2) in 0-1, as near
+    square as the picture allows. When the bottom of the box is cut off by the edge of the
+    picture (zoomed in close), the width says how big the head is instead of the height."""
+    x1, y1, x2, y2 = box
+    w, h = max(0.0, x2 - x1), max(0.0, y2 - y1)
+    if h <= 0 or w <= 0:
+        return None
+    side = HEAD_SHARE * h
+    if y2 >= 0.97:
+        side = max(side, min(h, w * 1.1))
+    side = min(max(side, w * 0.9), h * 1.05)
+    cx = (x1 + x2) / 2
+    top = y1 - side * 0.08          # a little room above the head
+    return (cx - side / 2, top, cx + side / 2, top + side)
+
+
+def head_crop(img, box, max_side=480, min_side=48):
+    """A head-and-shoulders photo of a person (JPEG) from a full quality picture, for the
+    Who's been log and alerts when the face itself wasn't found. None if it would be tiny."""
+    if img is None or img.size == 0:
+        return None
+    hb = head_box(box)
+    if hb is None:
+        return None
+    H, W = img.shape[:2]
+    # Square in pixels, not in 0-1 (the picture is wider than it is tall).
+    cx, cy = (hb[0] + hb[2]) / 2 * W, hb[1] * H
+    side = (hb[3] - hb[1]) * H
+    a, b = int(max(0, cx - side / 2)), int(max(0, cy))
+    c, d = int(min(W, cx + side / 2)), int(min(H, cy + side))
+    if c - a < min_side or d - b < min_side:
+        return None
+    return facemod.jpeg(facemod.tidy_photo(img[b:d, a:c], max_side), 92)
 
 
 def small_jpeg(crop, max_side=400):

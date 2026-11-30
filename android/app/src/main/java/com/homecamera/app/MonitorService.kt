@@ -250,7 +250,11 @@ class MonitorService : Service() {
             n.setLargeIcon(picture)
             n.setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture).bigLargeIcon(null as Bitmap?))
         }
-        notify(storyId(e) ?: clip.hashCode(), n.build())
+        // Thumbs up and down: the PC holds back alerts marked "not useful" a few times.
+        val id = storyId(e) ?: clip.hashCode()
+        n.addAction(0, "👍 Useful", RateReceiver.rate(this, e, "up", id))
+        n.addAction(0, "👎 Not useful", RateReceiver.rate(this, e, "down", id))
+        notify(id, n.build())
     }
 
     /** The notification id shared by every alert in one event story (stories.py), or null. */
@@ -438,6 +442,16 @@ class MonitorService : Service() {
             n.addAction(0, "Someone else", openApp(this, "smart=questions"))
             n.setContentIntent(openApp(this, "smart=questions"))
             n.setAutoCancel(false)
+        } else if (e.optString("type") == "auto_response") {
+            // Done by itself while you're away: Stop switches the light off and the camera back.
+            if (!e.optBoolean("test")) n.addAction(0, "Stop", RateReceiver.stop(this, id))
+            n.addAction(0, "Watch", openApp(this, clip.ifEmpty { null }))
+        } else {
+            // Thumbs up and down: "not useful" a few times and the PC holds these back;
+            // on an unusual-time alert it means "this is normal".
+            val normal = e.optString("type") in listOf("unusual", "lingering", "repeat_vehicle")
+            n.addAction(0, "👍 Useful", RateReceiver.rate(this, e, "up", id))
+            n.addAction(0, if (normal) "👎 This is normal" else "👎 Not useful", RateReceiver.rate(this, e, "down", id))
         }
         notify(id, n.build())
     }

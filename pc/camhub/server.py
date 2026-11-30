@@ -164,6 +164,10 @@ def create_app(hub):
     if getattr(hub, "home_links", None):
         from .homelinks import add_home_link_routes
         add_home_link_routes(app, hub)
+    # What's normal, alert thumbs up/down and the automatic response (guard_api.py).
+    if all(getattr(hub, n, None) is not None for n in ("routine", "feedback", "response")):
+        from .guard_api import add_guard_routes
+        add_guard_routes(app, hub)
     # Ring doorbell through Ring's servers (ring.py): off until signed in.
     if getattr(hub, "ring", None) is not None:
         from .ring import add_ring_routes

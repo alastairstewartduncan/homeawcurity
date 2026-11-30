@@ -78,3 +78,19 @@
 .question-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .question-btns select { max-width: 100%; }
 .follow-status { margin-top: 6px; }
+
+/* Thumbs up and down on alerts (guard.js) */
+.act-row > .act-btns { flex: none; display: flex; gap: 2px; align-items: center; }
+.rate { display: inline-flex; gap: 0; }
+.rate .icon-btn { min-width: 36px; min-height: 36px; padding: 6px; color: var(--muted); }
+.rate .icon-btn.chosen { color: var(--accent); }
+.rate .icon-btn:disabled:not(.chosen) { opacity: .4; }
+
+/* What's normal: one bar per hour, how often people are seen then */
+.g-strip { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; align-items: end; height: 44px; margin: 4px 0 2px; }
+.g-strip span { height: var(--h); background: var(--accent); border-radius: 2px 2px 0 0; opacity: .85; }
+.g-strip span.rare { background: var(--line); opacity: 1; }
+.g-strip-axis { display: flex; justify-content: space-between; margin-bottom: 8px; }
+#response-card .hint input[type=time], #response-card .hint input[type=number], #routine-card .hint input[type=number] {
+  padding: 3px 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; width: auto; }
+#gr-light-target { padding: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); }

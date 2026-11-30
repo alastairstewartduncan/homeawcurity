@@ -41,7 +41,8 @@ def add_alert_routes(app, hub):
 
     @app.get("/api/health")
     def get_health():
-        return {"problems": hub.health.status(), "settings": dict(hub.health.settings)}
+        return {"problems": hub.health.status(), "settings": dict(hub.health.settings),
+                "pc": hub.health.pc_status()}
 
     @app.put("/api/health")
     async def put_health(request: Request):
@@ -49,4 +50,4 @@ def add_alert_routes(app, hub):
             settings = hub.health.update(await body_of(request))
         except ValueError as e:
             raise HTTPException(400, str(e))
-        return {"problems": hub.health.status(), "settings": settings}
+        return {"problems": hub.health.status(), "settings": settings, "pc": hub.health.pc_status()}

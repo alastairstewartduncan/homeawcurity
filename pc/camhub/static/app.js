@@ -648,6 +648,7 @@ function openClip(id) {
   $('#download').href = `/api/clips/${id}/video?download=1`;
   $('#photo').href = `/api/clips/${id}/thumb?w=0`;
   $('#photo').download = `${id.replace(/[^\w-]+/g, '-')}.jpg`;
+  $('#evidence').dataset.url = `/api/evidence/clip/${encodeURIComponent(id)}`;
   $('#player').classList.remove('hidden');
   const list = visibleClips(); const i = list.findIndex(x => x.id === id);
   $('#prev').disabled = i <= 0; $('#next').disabled = i < 0 || i >= list.length - 1;
@@ -663,6 +664,21 @@ $('#player-more').addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenu(); });
 $$('#player-menu a').forEach(a => a.addEventListener('click', () => setTimeout(closeMenu, 50)));
+$('#evidence').addEventListener('click', (e) => { e.preventDefault(); exportEvidence(e.currentTarget.dataset.url); });
+// Evidence export (evidence.py): the zip is made on the PC, then shared from the phone app's share
+// sheet, or downloaded on a PC (and by older phone apps, into Downloads).
+function exportEvidence(path) {
+  const url = new URL(path, location.href).href;
+  if (window.HomeCamera && typeof HomeCamera.shareFile === 'function') {
+    HomeCamera.shareFile(url);
+    toast('Making the evidence zip…');
+    return;
+  }
+  toast('Making the evidence zip. It will download in a moment.');
+  const a = document.createElement('a'); a.href = url; a.download = '';
+  document.body.appendChild(a); a.click(); a.parentNode.removeChild(a);
+}
+window.exportEvidence = exportEvidence;
 // Swipe the video left for the next (older) recording, right for the newer one.
 (function swipe() {
   const v = $('#video'); let start = null;

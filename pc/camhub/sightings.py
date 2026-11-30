@@ -388,6 +388,24 @@ class SightingLog:
                 break
         return out
 
+    def get(self, sid):
+        """One entry, or None."""
+        with self._lock:
+            groups = self._group_info()
+            r = self.db.execute("SELECT * FROM sightings WHERE id = ?", (sid,)).fetchone()
+        return self._public(r, groups) if r is not None else None
+
+    def for_clips(self, clip_ids):
+        """Every entry in these recordings, oldest first (for evidence export)."""
+        clip_ids = list(dict.fromkeys(c for c in clip_ids if c))
+        if not clip_ids:
+            return []
+        with self._lock:
+            groups = self._group_info()
+            rows = self.db.execute("SELECT * FROM sightings WHERE clip IN (%s) ORDER BY time, rowid"
+                                   % ",".join("?" * len(clip_ids)), clip_ids).fetchall()
+        return [self._public(r, groups) for r in rows]
+
     def _matches(self, r, groups, q):
         name = self._name(groups.get(r["grp"]), r["grp"]).lower()
         if q in name or q in (r["camera_name"] or "").lower():

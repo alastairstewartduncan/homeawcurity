@@ -2,12 +2,20 @@
 #     pyinstaller --noconfirm installer/camhub.spec
 import os
 
-from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 pc = os.path.abspath(".")
 datas = [(os.path.join(pc, "camhub", "static"), os.path.join("camhub", "static"))]
 if os.path.isdir(os.path.join(pc, "models")):
     datas.append((os.path.join(pc, "models"), "models"))
+# Door and window sensors: the Zigbee libraries (zigpy keeps its database layouts as .sql files).
+zigbee_imports = []
+for pkg in ("bellows", "zigpy", "serialx"):
+    try:
+        zigbee_imports += collect_submodules(pkg)
+        datas += collect_data_files(pkg)
+    except Exception:
+        pass
 
 a = Analysis(
     [os.path.join(pc, "installer", "camhub_entry.py")],
@@ -15,7 +23,7 @@ a = Analysis(
     datas=datas,
     # ONNX Runtime runs the search model; make sure its DLLs come along.
     binaries=collect_dynamic_libs("onnxruntime"),
-    hiddenimports=collect_submodules("uvicorn") + collect_submodules("camhub") + ["onnxruntime"],
+    hiddenimports=collect_submodules("uvicorn") + collect_submodules("camhub") + ["onnxruntime"] + zigbee_imports,
     excludes=["tkinter", "matplotlib", "PyQt5", "PySide6", "IPython", "pytest"],
 )
 pyz = PYZ(a.pure)

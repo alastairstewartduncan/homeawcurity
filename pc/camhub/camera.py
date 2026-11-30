@@ -407,9 +407,23 @@ class Camera:
         with self._lock:
             self._patrol_pause_until = max(self._patrol_pause_until, now + 60)
             if self.clip is not None:
-                self.last_activity = now
+                self.last_activity = max(self.last_activity, now)
             else:
                 self._start_clip("person", True, self._frame, None)
+
+    def record_for(self, seconds, trigger="door"):
+        """A door opened (doors.py): record for at least this long, or keep the current recording
+        going. Its "recording started" event says not to alert, as the door alert goes instead.
+        Returns the recording's id, or None when the camera can't record right now."""
+        now = time.monotonic()
+        with self._lock:
+            if self.clip is None:
+                self._start_clip(trigger, False, self._frame, None, alert=False)
+            if self.clip is None:
+                return None
+            # Keep going for `seconds` (the clip ends post_seconds after the last activity).
+            self.last_activity = max(self.last_activity, now + max(0, seconds - self.motion["post_seconds"]))
+            return self.clip.clip_id
 
     def smart_look_now(self):
         if self.smart is not None:
@@ -698,8 +712,8 @@ class Camera:
                     if errs is not None and len(errs) < 20:
                         errs.append(text)
 
-    def _start_clip(self, trigger, person, frame, boxes):
-        """Called with the lock held."""
+    def _start_clip(self, trigger, person, frame, boxes, alert=None):
+        """Called with the lock held. alert=False: the phone isn't told (something else alerts)."""
         if self.clip or not self.stream_online or not self.preroll.gops:
             return
         started = datetime.datetime.now() - datetime.timedelta(
@@ -726,6 +740,7 @@ class Camera:
             "type": "clip_started", "camera": self.id, "camera_name": self.cfg.get("name") or self.id,
             "clip": clip_id, "trigger": trigger, "person": person,
             "time": datetime.datetime.now().isoformat(timespec="seconds"),
+            **({} if alert is None else {"alert": bool(alert)}),
         })
 
     def _check_clip_end(self, now):
@@ -1125,12 +1140,12 @@ class Camera:
         m = self.motion
         with self._lock:
             if self.clip is not None:
-                self.last_activity = now
+                self.last_activity = max(self.last_activity, now)
         if people:
             self.last_person = (now, people)
         with self._lock:
             if self.clip:
-                self.last_activity = now
+                self.last_activity = max(self.last_activity, now)
                 if people and not self.clip.person:
                     self.clip.mark_person()
                     # The recording began with movement only: retake its photo with the person

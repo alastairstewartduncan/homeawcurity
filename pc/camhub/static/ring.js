@@ -175,7 +175,7 @@
       const pic = fresh[d.id] || (last && last.picture);
       const el = document.createElement('div'); el.className = 'cam ring-tile'; el.dataset.ring = d.id;
       el.innerHTML = `<div class="cam-head"><span class="name">${esc(d.name)}</span><span class="pill">Ring</span></div>
-        <div class="video-wrap ring-pic">${pic ? `<img alt="Latest picture from ${esc(d.name)}" src="${esc(pic)}">`
+        <div class="video-wrap ring-pic">${pic ? `<img alt="Latest picture from ${esc(d.name)}" src="${esc(pic)}" data-src="${esc(pic)}">`
           : '<div class="msg">No picture yet</div>'}</div>
         <div class="cam-tools"><button class="ring-new">New picture</button>
           <span class="muted small">${last ? esc(last.title) + ' · ' + esc(when(last.time)) : 'No presses yet'}</span>

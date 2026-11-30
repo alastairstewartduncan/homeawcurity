@@ -92,7 +92,7 @@
     } else {
       stopAll();
       qa('.gv-tile img', view).forEach(img => img.removeAttribute('src'));
-      if (liveTabOpen()) qa('#live .video-wrap:not(.hidden) img').forEach(img => { img.src = img.dataset.src + '?t=' + Date.now(); });
+      if (liveTabOpen()) qa('#live .video-wrap:not(.hidden) img').forEach(img => { if (img.dataset.src) img.src = img.dataset.src + '?t=' + Date.now(); });
     }
   }
   qa('.view-seg button', bar).forEach(b => b.addEventListener('click', () => setMode(b.dataset.v === 'grid')));

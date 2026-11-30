@@ -254,7 +254,7 @@ class MonitorService : Service() {
         return "$where: $alerts"
     }
 
-    /** Camera offline, disk nearly full, recording failed, and when each is fixed. */
+    /** Camera offline or tampered with, disk nearly full, recording failed, and when each is fixed. */
     private fun handleHealth(e: JSONObject) {
         val id = ("health:" + e.optString("key")).hashCode()
         when (e.optString("state")) {
@@ -279,6 +279,14 @@ class MonitorService : Service() {
             .setPriority(if (problem) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .setSilent(!problem)
             .setContentIntent(openApp(this, null))
+        // Tamper alerts come with a before and after picture.
+        val path = e.optString("picture")
+        val picture = if (problem && path.startsWith("/")) fetchPicture(Prefs(this), path) else null
+        if (picture != null) {
+            n.setLargeIcon(picture)
+            n.setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture).bigLargeIcon(null as Bitmap?)
+                .setSummaryText(message))
+        }
         notify(id, n.build())
     }
 

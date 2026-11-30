@@ -1381,11 +1381,59 @@ function steerHint() {
   setTimeout(() => h.classList.add('hidden'), 5000);
 }
 
+// ---------- lost connection to the PC ----------
+// The page stays up when the PC goes away (off, asleep, power cut, no internet), so say so
+// instead of showing an old picture: when it was last seen, and keep trying by itself.
+let pcSeenAt = Date.now();
+let pcMisses = 0;
+let pcOffline = false;
+function seenText(ms) {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  const ago = s < 90 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago`
+    : s < 86400 ? `${Math.round(s / 3600)} h ago` : d.toLocaleDateString([], {day: 'numeric', month: 'short'});
+  const day = new Date().toDateString() === d.toDateString() ? 'today' : d.toLocaleDateString([], {day: 'numeric', month: 'short'});
+  return `${day} at ${time} (${ago})`;
+}
+function renderOffline() {
+  let bar = $('#offline-bar');
+  if (!pcOffline) { if (bar) bar.classList.add('hidden'); return; }
+  if (!bar) {
+    bar = document.createElement('div'); bar.id = 'offline-bar'; bar.className = 'offline-bar';
+    bar.setAttribute('role', 'alert');
+    bar.innerHTML = `<span class="ob-dot"></span><div class="ob-txt"><b>Can't reach your PC</b><small></small></div>
+      <button class="primary ob-retry">Try again</button>`;
+    $('.ob-retry', bar).addEventListener('click', async (e) => {
+      e.target.disabled = true; e.target.textContent = 'Trying…';
+      await refreshStatus();
+      e.target.disabled = false; e.target.textContent = 'Try again';
+      if (pcOffline) toast('Still no answer from your PC');
+    });
+    $('main').prepend(bar);
+  }
+  bar.classList.remove('hidden');
+  $('.ob-txt small', bar).textContent = `Last seen ${seenText(pcSeenAt)}. It may be off, asleep or without internet. Trying again every 15 seconds.`;
+}
+function pcAnswered() {
+  pcSeenAt = Date.now(); pcMisses = 0;
+  if (pcOffline) {
+    pcOffline = false; renderOffline();
+    toast('Connected to your PC again');
+    if (!$$('#live .cam').length) buildLive();
+  }
+}
+function pcMissed() {
+  // One miss can be a blip: say so after two in a row (about 15 seconds).
+  if (++pcMisses >= 2) { pcOffline = true; renderOffline(); }
+}
+
 // ---------- status and live events ----------
 let lastExtra = null;
 async function refreshStatus() {
   try {
     status = await api('/api/status');
+    pcAnswered();
     updateLive();
     if (window.onAlertStatus) window.onAlertStatus(status);
     const sel = $('#cam-filter');
@@ -1402,11 +1450,17 @@ async function refreshStatus() {
         cams.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
       sel.value = camFilter;
     }
-  } catch (e) { /* offline: try again shortly */ }
+  } catch (e) {
+    // A network failure (not an error answer from the PC) means it can't be reached.
+    if (e instanceof TypeError) pcMissed();
+  }
 }
 
 function listen() {
   const es = new EventSource('/api/events');
+  // The event stream drops at once when the PC goes away: check now rather than in 15 seconds.
+  es.onerror = () => { if (!pcOffline) setTimeout(refreshStatus, 1500); };
+  es.onopen = () => { if (pcOffline) refreshStatus(); };
   es.onmessage = (m) => {
     const e = JSON.parse(m.data);
     const watch = e.clip ? () => goToClipFromLive(e.clip) : null;
@@ -1439,12 +1493,14 @@ function listen() {
 
 (async function init() {
   await refreshStatus();
+  if (pcMisses) { await new Promise(r => setTimeout(r, 1500)); await refreshStatus(); }
   buildLive();
   steerHint();
   loadLatest();
   loadGlance();
   listen();
   setInterval(refreshStatus, 15000);
+  setInterval(() => { if (pcOffline) renderOffline(); }, 30000);
   setInterval(() => { if (!$('#tab-live').classList.contains('hidden')) loadGlance(); }, 300000);
   const m = location.hash.match(/clip=([\w-]+)/);
   if (m) await goToClipFromLive(m[1]);

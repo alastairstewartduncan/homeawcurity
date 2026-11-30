@@ -65,7 +65,9 @@ def in_hours(hour, start, end):
 
 
 class GitHubError(Exception):
-    pass
+    def __init__(self, message, auth=False):
+        super().__init__(message)
+        self.auth = auth   # GitHub refused the request (bad or missing key)
 
 
 def http_get(url, token="", accept="application/vnd.github+json", to_file=None, timeout=60):
@@ -92,9 +94,9 @@ def http_get(url, token="", accept="application/vnd.github+json", to_file=None, 
         if e.code in (401, 403, 404):
             if token:
                 raise GitHubError("GitHub didn't accept the update key. It may have expired or not have "
-                                  "read access to the project. Make a new one and paste it below.")
+                                  "read access to the project. Make a new one and paste it below.", auth=True)
             raise GitHubError("A.S.D Home Security needs a read-only GitHub key to find updates, because the "
-                              "project is private. Add one below.")
+                              "project is private. Add one below.", auth=True)
         raise GitHubError(f"GitHub answered {e.code} {e.reason}")
     except (urllib.error.URLError, OSError) as e:
         raise GitHubError(f"Couldn't reach GitHub: {getattr(e, 'reason', e)}")
@@ -216,6 +218,7 @@ class Updater:
             stuck = bool(self.attempt and self.attempt.get("from") == self.current
                          and self.clock() - self.attempt.get("at", 0) >= 900)
             return {
+                "key_note": getattr(self, "_key_note", ""),
                 "last_failed": (f"Installing version {self.attempt['to']} didn't finish. It will be tried "
                                 "again tomorrow. Details are in the updates folder (install.log)."
                                 if stuck else ""),
@@ -256,8 +259,25 @@ class Updater:
     def check(self):
         """Looks for newer downloads and fetches them. Returns the status."""
         token = self.settings.get("token", "")
+        self._key_note = ""
         try:
-            rel = json.loads(self.get(f"{API}/repos/{REPO}/releases/tags/{TAG}", token))
+            url = f"{API}/repos/{REPO}/releases/tags/{TAG}"
+            try:
+                rel = json.loads(self.get(url, token))
+            except GitHubError as e:
+                if not (e.auth and token):
+                    raise
+                # The saved key was refused (for example it expired). The project may be public,
+                # in which case no key is needed: try without it before warning.
+                try:
+                    rel = json.loads(self.get(url, ""))
+                except GitHubError:
+                    raise e
+                log.info("Update check: the saved key was refused, but the download page is public")
+                token = ""
+                self._key_note = ("The saved GitHub key was refused (it may have expired), but it isn't "
+                                  "needed: the project is public. You can remove it.")
+            self._token = token
             assets = {a["name"]: a for a in rel.get("assets", [])}
 
             def manifest(name):
@@ -311,7 +331,7 @@ class Updater:
             raise GitHubError(f"{name} is missing from the download page")
         log.info("Downloading %s %s", name, info.get("version"))
         part = dest + ".part"
-        digest = self.get(a["url"], self.settings.get("token", ""), accept="application/octet-stream",
+        digest = self.get(a["url"], getattr(self, "_token", self.settings.get("token", "")), accept="application/octet-stream",
                           to_file=part, timeout=600)
         if digest != str(info.get("sha256", "")).lower():
             os.remove(part)

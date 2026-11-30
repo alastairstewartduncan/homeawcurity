@@ -56,6 +56,7 @@ EVENTS = [
     ("line_crossed", "Something crosses a line you drew"),
     ("ai_alert", "An AI agent raises an alert"),
     ("camera_offline", "A camera goes offline"),
+    ("frost", "Frost in the garden (from a Sonoff's temperature)"),
     ("clock", "A set time of day"),
 ]
 EVENT_KEYS = [k for k, _ in EVENTS]
@@ -125,6 +126,8 @@ def event_keys(e):
         keys.add("line_crossed")
     if t == "ai_alert":
         keys.add("ai_alert")
+    if t == "frost":
+        keys.add("frost")
     if t == "health" and e.get("state") == "problem" and e.get("kind") == "camera_offline":
         keys.add("camera_offline")
     return keys

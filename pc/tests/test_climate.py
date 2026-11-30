@@ -1,0 +1,86 @@
+"""Garden temperature log and frost alerts.  Run:  python -m pytest tests"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from camhub.climate import Climate, clean_settings  # noqa: E402
+from test_homelinks import drain, setup  # noqa: E402
+
+
+class Health:
+    def __init__(self):
+        self.calls = []
+
+    def _raise(self, key, kind, cam, title, msg):
+        self.calls.append(("raise", key, title, msg))
+
+    def _clear(self, key, title=None, message=None, quiet=False):
+        self.calls.append(("clear", key, title))
+
+
+def make(tmp_path, readings, frost_switch=""):
+    devices = [{"id": "s1", "kind": "sonoff", "name": "Garden", "host": "192.168.0.7", "mode": "lan",
+                "device_key": "K"},
+               {"id": "d1", "kind": "webhook", "name": "Hook", "url": "http://x"}]
+    links, calls, _, _ = setup(tmp_path, [], devices)
+    hub = links.hub
+    hub.home_links = links
+    hub.health = Health()
+    published = []
+    hub.events.publish = lambda e: published.append(e)
+    now = [1_800_000_000]
+    it = iter(readings)
+    cl = Climate(hub, folder=str(tmp_path / "stats"), clock=lambda: now[0], reader=lambda d: next(it))
+    if frost_switch:
+        cl.update_settings({"frost_switch": frost_switch})
+    return cl, hub, calls, published, now
+
+
+def test_readings_are_logged_and_graphed(tmp_path):
+    rs = [{"on": True, "temperature": 5.0 + i * 0.1, "humidity": 80} for i in range(20)]
+    cl, hub, _, _, now = make(tmp_path, rs)
+    for _ in range(12):
+        cl.sample()
+        now[0] += 300
+    # Before writing to disk, the graph still shows them.
+    assert len(cl.history("s1", 24)["points"]) == 12
+    cl.flush()
+    assert cl._buffer == []
+    h = cl.history("s1", 24)
+    assert len(h["points"]) == 12 and h["min"] == 5.0 and h["max"] == 6.1
+    # The week view is averaged into half hours.
+    assert len(cl.history("s1", 168)["points"]) <= 3
+    s = cl.summary(24)
+    assert s["sensors"][0]["name"] == "Garden" and s["sensors"][0]["latest"]["temperature"] == 6.1
+    assert [x["id"] for x in s["switches"]] == ["s1"]
+
+
+def test_frost_alert_once_and_clears_when_warmer(tmp_path):
+    temps = [3.0, 1.5, 0.5, 2.5, 3.2]
+    cl, hub, calls, published, _ = make(tmp_path, [{"temperature": t} for t in temps], frost_switch="s1")
+    for _ in temps:
+        cl.sample()
+    raised = [c for c in hub.health.calls if c[0] == "raise"]
+    assert len(raised) == 1 and "1.5°C" in raised[0][2] and "Garden has been switched on" in raised[0][3]
+    assert [c[0] for c in hub.health.calls] == ["raise", "clear"]       # cleared at 3.2 (2 + 1)
+    assert [e["type"] for e in published] == ["frost"]
+    drain(cl.hub.home_links)
+    assert [(c[0], c[1]) for c in calls] == [("s1", "on"), ("s1", "off")]
+
+
+def test_settings():
+    assert clean_settings({}) == {"frost_alert": True, "frost_below": 2.0, "frost_switch": ""}
+    assert clean_settings({"frost_below": "-50"})["frost_below"] == -30.0
+    try:
+        clean_settings({"frost_below": "cold"})
+        assert False
+    except ValueError:
+        pass
+
+
+def test_frost_event_for_rules():
+    from camhub.homelinks import event_keys
+
+    assert event_keys({"type": "frost"}) == {"frost"}

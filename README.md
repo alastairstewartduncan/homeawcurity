@@ -27,6 +27,14 @@ Windows recorder and an Android app.
   recordings are listed beside the live picture (under it on a phone). Settings are split into
   sections, and most of them save as soon as you change them. All times use the 24-hour clock.
 - **Phone alerts** with a snapshot when a recording starts, sent straight from your PC to the app.
+  Tapping an alert opens straight on that recording (or, if it's still recording, its photo until it
+  finishes), with a **Live** button to watch that camera now.
+- **Today at a glance** at the top of the Live tab: how many recordings today had people, cars and
+  parcels in them. Tap one to see just those (Recordings also has People, Cars and Parcels filters).
+  Cars and parcels need those smart features turned on in the Smart tab.
+- **Zoom into recordings and photos**: pinch with two fingers on the phone, or scroll the mouse wheel
+  on the PC, then drag to look around. Double-tap (or double-click) to go back to the whole picture.
+  Alert pictures, Who's been pictures and **View photo** (in the player's ⋯ menu) open full screen.
 - **Pan and tilt** from the PC and phone, if the camera supports ONVIF PTZ.
 - **Looks after the disk**: deletes clips older than 30 days, and the oldest first if space runs low.
 - **Password protected**, with encrypted away-from-home access for phones you set up at home.

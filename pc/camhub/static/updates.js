@@ -46,6 +46,7 @@ function drawUpdates(card, s) {
     <p style="margin-top:0">A.S.D Home Security updates itself from the download page. Your settings and
       recordings are kept.</p>
     <p class="up-status">${updateStatusText(s)}${s.checked_at ? ` <span class="muted">Checked ${esc(when(s.checked_at))}.</span>` : ''}</p>
+    ${s.key_note ? `<p class="muted">${esc(s.key_note)}</p>` : ''}
     ${s.last_failed ? `<p class="warn-text">⚠ ${esc(s.last_failed)}</p>` : ''}
     ${last ? `<p class="muted">Updated from ${esc(last.from)} to ${esc(last.to)} on ${esc(when(last.at))}.</p>` : ''}
     <p>This PC: <b>${esc(s.current)}</b>${s.latest ? ` · newest: ${esc(s.latest)}` : ''}</p>

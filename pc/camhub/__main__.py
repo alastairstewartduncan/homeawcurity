@@ -111,6 +111,14 @@ class Hub:
         # Sharper night pictures: a faster shutter at night, put back by day (nightmode.py).
         from .nightmode import NightPictures
         self.night = NightPictures(self)
+        # Event stories: related alerts told as one ("A courier left a parcel and drove off"), and
+        # the security assistant's evening summary (stories.py, assistant.py).
+        from .assistant import EveningSummary
+        from .stories import StoryTeller
+        self.stories = StoryTeller(self)
+        self.evening = EveningSummary(self)
+        enrich = self.events.enrich
+        self.events.enrich = lambda e: self.stories.tag(enrich(e) or e)
         # Away-from-home access: an encrypted port for paired phones (remote.py).
         from .remote import RemoteAccess
         self.remote = RemoteAccess(config, self.events)
@@ -155,6 +163,8 @@ class Hub:
         self.night.start()
         self.doors.start()
         self.ring.start()
+        self.stories.start()
+        self.evening.start()
         for cam in self.cameras.values():
             cam.start()
 
@@ -174,6 +184,8 @@ class Hub:
         self.climate.stop()
         self.doors.stop()
         self.ring.stop()
+        self.stories.stop()
+        self.evening.stop()
         self.remote.stop()
         for cam in self.cameras.values():
             cam.stop()

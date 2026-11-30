@@ -233,13 +233,15 @@ class MonitorService : Service() {
             SimpleDateFormat("HH:mm", Locale.UK).format(Date())
         }
         val picture = fetchThumb(prefs, clip)
+        // Part of an event story: one notification for the whole visit, updated as it goes.
+        val storyTitle = e.optString("story_title")
         CameraWidget.alert(this, if (person) "Person at $cam" else "Movement at $cam", clip, picture)
         val n = NotificationCompat.Builder(this, if (person) CHANNEL_PERSON else CHANNEL_MOTION)
             .setSmallIcon(R.drawable.ic_stat_camera)
-            .setContentTitle(if (person) "$cam: person seen" else "$cam: movement")
-            .setContentText("Recording started at $time. Tap to watch.")
+            .setContentTitle(storyTitle.ifEmpty { if (person) "$cam: person seen" else "$cam: movement" })
+            .setContentText(if (storyTitle.isNotEmpty()) "$cam at $time. Tap to watch." else "Recording started at $time. Tap to watch.")
             .setAutoCancel(true)
-            .setOnlyAlertOnce(false)
+            .setOnlyAlertOnce(e.optBoolean("story_quiet"))
             .setWhen(System.currentTimeMillis())
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setPriority(if (person) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
@@ -249,9 +251,16 @@ class MonitorService : Service() {
             n.setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture).bigLargeIcon(null as Bitmap?))
         }
         // Thumbs up and down: the PC holds back alerts marked "not useful" a few times.
-        n.addAction(0, "👍 Useful", RateReceiver.rate(this, e, "up", clip.hashCode()))
-        n.addAction(0, "👎 Not useful", RateReceiver.rate(this, e, "down", clip.hashCode()))
-        notify(clip.hashCode(), n.build())
+        val id = storyId(e) ?: clip.hashCode()
+        n.addAction(0, "👍 Useful", RateReceiver.rate(this, e, "up", id))
+        n.addAction(0, "👎 Not useful", RateReceiver.rate(this, e, "down", id))
+        notify(id, n.build())
+    }
+
+    /** The notification id shared by every alert in one event story (stories.py), or null. */
+    private fun storyId(e: JSONObject): Int? {
+        val story = e.optString("story")
+        return if (story.isEmpty()) null else ("story$story").hashCode()
     }
 
     private fun presenceLine(e: JSONObject): String {
@@ -395,9 +404,13 @@ class MonitorService : Service() {
      */
     private fun handleSmart(prefs: Prefs, e: JSONObject) {
         if (e.has("alert") && !e.optBoolean("alert", true)) return
-        val title = e.optString("title").ifEmpty { e.optString("camera_name", "A.S.D Home Security") }
-        val message = e.optString("message")
+        // In an event story, the story so far ("A courier left a parcel and drove off") replaces
+        // the separate alerts, in one notification.
+        val title = e.optString("story_title").ifEmpty { e.optString("title") }
+            .ifEmpty { e.optString("camera_name", "A.S.D Home Security") }
+        val message = e.optString("story_text").ifEmpty { e.optString("message") }
         val clip = e.optString("clip")
+        val target = e.optString("open").ifEmpty { clip }
         val path = e.optString("picture")
         val picture = if (path.startsWith("/")) fetchPicture(prefs, path) else fetchThumb(prefs, clip)
         CameraWidget.alert(this, if (message.isNotEmpty()) "$title: $message" else title, clip.ifEmpty { null }, picture)
@@ -409,7 +422,9 @@ class MonitorService : Service() {
             .setWhen(System.currentTimeMillis())
             .setCategory(NotificationCompat.CATEGORY_EVENT)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(openApp(this, clip.ifEmpty { null }))
+            .setOnlyAlertOnce(e.optBoolean("story_quiet"))
+            .setContentIntent(openApp(this, target.ifEmpty { null }))
+        if (e.optString("type") == "evening_summary") n.setSubText("Evening summary")
         if (picture != null) {
             n.setLargeIcon(picture)
             n.setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture).bigLargeIcon(null as Bitmap?)
@@ -417,7 +432,7 @@ class MonitorService : Service() {
         } else {
             n.setStyle(NotificationCompat.BigTextStyle().bigText(message))
         }
-        val id = ("smart" + e.optLong("seq")).hashCode()
+        val id = storyId(e) ?: ("smart" + e.optLong("seq")).hashCode()
         val question = e.optString("question")
         if (e.optString("type") == "who_is_this" && question.isNotEmpty()) {
             // "Is this Sarah?": answer from the notification, and the PC learns from it.

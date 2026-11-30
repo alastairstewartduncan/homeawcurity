@@ -625,6 +625,10 @@ def create_app(hub):
     if getattr(hub, "night", None) is not None:
         from .nightmode import add_routes as add_night_routes
         add_night_routes(app, hub)
+    # The security assistant, event stories and the evening summary (assistant.py, stories.py).
+    if getattr(hub, "config", None) is not None:
+        from .assistant import add_routes as add_assistant_routes
+        add_assistant_routes(app, hub)
     if getattr(hub, "tv", None):
         from .tv import add_routes as add_tv_routes
         add_tv_routes(app, hub)

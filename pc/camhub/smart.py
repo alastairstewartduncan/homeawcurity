@@ -6,10 +6,16 @@ Everything runs on this PC, on the pictures the recorder already looks at.
   compares them with the family faces you've named. Family: no alert (a quiet "known_person"
   event). Anyone else: a "stranger" alert instead of the usual "person seen".
 - Cars: a vehicle that stops in view is compared with the cars you've marked as yours.
-  Not yours: an "unknown vehicle" alert.
-- Parcels: you draw the doorstep. After someone visits, if something new is left there,
-  "parcel_arrived". If it then goes after another visit, "parcel_taken" (an alert when nobody
-  is home).
+  Not yours: a "vehicle_parked" alert once it has stayed parked for the minutes you choose
+  (5 unless you say otherwise; 0 alerts as soon as it stops, as "vehicle"). Its number plate,
+  once read, also counts: your own car's plate means it's yours.
+- Number plates to watch for: plates you've named (a relative, a builder, a car that worries
+  you). When one stops in view and its plate is read, a "plate_watch" alert (or a quiet event).
+- Parcels (package watch): you draw the doorstep. After someone visits, if something new is
+  left there, "parcel_arrived". If it then goes after another visit, "parcel_taken", with a
+  picture of whoever was at the doorstep and their recording. Quiet if they were recognised as
+  family; otherwise an alert (or only while nobody is home, if you choose). A waiting parcel is
+  remembered over a restart of the PC.
 - Lines: you draw a line, such as across the drive. Someone (or a car) crossing it alerts.
 - Loitering: you draw an area, such as around the car. Someone staying there longer than the
   time you choose alerts.
@@ -35,7 +41,8 @@ Everything runs on this PC, on the pictures the recorder already looks at.
 
 Events published (all carry smart: true, camera, camera_name, time, title, message, picture):
   stranger, returning_stranger (stranger: true, visitor, visits), known_person (recognised_by
-  "face" or "body"), vehicle (known true/false), parcel_arrived, parcel_taken, loitering,
+  "face" or "body"), vehicle (known true/false), vehicle_parked (minutes, plate), plate_watch
+  (plate, watch_name), parcel_arrived, parcel_taken (taken_by, taker_pic), loitering,
   line_crossed, who_is_this (question, person_name, question_pic: answer at
   /api/smart/questions/<question>).
 
@@ -78,9 +85,12 @@ DEFAULT_SMART = {
         "enabled": False,
         "strictness": "normal",
         "alert_known": False,         # also alert (quietly) when your own car arrives
+        "parked_minutes": 5,          # unknown vehicle alerts wait until it has parked this long (0: at once)
+        "watch": [],                  # number plates to watch for: {"id", "plate", "name", "alert"}
     },
     "parcels": {
-        "taken_alert": "away",        # "away": alert only when nobody is home; "always"
+        "taken": "always",            # "always": alert when a parcel is taken; "away": only when nobody is home
+        "family_quiet": True,         # no alert when family were recognised taking it in
     },
     "bodies": {
         "enabled": False,             # also know family by build, height, clothes and walk
@@ -108,6 +118,11 @@ WHAT = ("person", "vehicle", "both")
 PLATE_TRIES = 5         # looks at a stopped vehicle's number plate, until one is clear
 PLATE_RETRY = 2.0       # seconds between them
 PLATE_CLEAR = 0.8       # a reading this sure needs no more looks
+PLATE_WATCH_SURE = 0.55 # a watched plate alerts once read at least this surely ...
+PLATE_WATCH_SAME = 0.85 # ... and at least this alike (one misread character in seven)
+PARK_CHECK = 5.0        # seconds between looks at a parked vehicle waiting for its alert
+MAX_WATCH = 50
+TAKER_KEEP = 180        # seconds the picture of someone at a waiting parcel is kept
 
 
 # ---- settings --------------------------------------------------------------------------
@@ -185,6 +200,28 @@ def clean_camera(body):
     return out
 
 
+def clean_watch(rows):
+    """Checks the number plates to watch for from the viewer."""
+    out, seen = [], set()
+    for i, r in enumerate(rows if isinstance(rows, list) else []):
+        if not isinstance(r, dict):
+            continue
+        plate = platemod.clean(r.get("plate"))[:10]
+        if len(plate) < 2 or plate in seen:
+            continue
+        seen.add(plate)
+        out.append({"id": _rule_id(r.get("id"), "plate", i), "plate": plate,
+                    "name": _name(r.get("name"), platemod.pretty(plate)),
+                    "alert": r.get("alert", True) is not False})
+        if len(out) >= MAX_WATCH:
+            break
+    ids = [r["id"] for r in out]
+    if len(ids) != len(set(ids)):
+        for i, r in enumerate(out):
+            r["id"] = f"plate{i + 1}"
+    return out
+
+
 def clean_settings(body, current):
     """Checks the face, car and parcel settings from the viewer, keeping what isn't given."""
     out = copy.deepcopy(current)
@@ -209,9 +246,16 @@ def clean_settings(body, current):
             out["vehicles"]["strictness"] = v["strictness"]
         if "alert_known" in v:
             out["vehicles"]["alert_known"] = bool(v["alert_known"])
+        if "parked_minutes" in v:
+            out["vehicles"]["parked_minutes"] = int(_num(v["parked_minutes"], 0, 240, 5, int))
+        if "watch" in v:
+            out["vehicles"]["watch"] = clean_watch(v["watch"])
     p = body.get("parcels")
-    if isinstance(p, dict) and p.get("taken_alert") in ("away", "always"):
-        out["parcels"]["taken_alert"] = p["taken_alert"]
+    if isinstance(p, dict):
+        if p.get("taken") in ("away", "always"):
+            out["parcels"]["taken"] = p["taken"]
+        if "family_quiet" in p:
+            out["parcels"]["family_quiet"] = bool(p["family_quiet"])
     b = body.get("bodies")
     if isinstance(b, dict):
         if "enabled" in b:
@@ -515,6 +559,49 @@ class ParcelWatch:
     def status(self):
         return {"state": self.state, "since": self.since, "picture": self.picture}
 
+    # A parcel waiting on the doorstep is remembered when the PC restarts (or updates), so
+    # it still alerts if it's taken afterwards.
+
+    def save(self, path):
+        if self.state != "parcel" or self.base is None or self.ref is None or self.blob is None:
+            self.forget(path)
+            return
+        try:
+            with open(path + ".tmp", "wb") as f:
+                np.savez_compressed(f, base=self.base, ref=self.ref, blob=self.blob, mask=self._mask)
+            os.replace(path + ".tmp", path)
+            with open(path + ".json.tmp", "w", encoding="utf-8") as f:
+                json.dump({"shape": list(self._key[0]), "area": self._key[1], "since": self.since,
+                           "picture": self.picture}, f)
+            os.replace(path + ".json.tmp", path + ".json")
+        except (OSError, ValueError, TypeError):
+            log.exception("Couldn't remember the parcel on the doorstep")
+
+    @staticmethod
+    def forget(path):
+        for p in (path, path + ".json"):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+    def load(self, path):
+        """True if a waiting parcel was remembered."""
+        try:
+            with open(path + ".json", encoding="utf-8") as f:
+                meta = json.load(f)
+            with np.load(path) as z:
+                base, ref, blob, mask = z["base"], z["ref"], z["blob"].astype(bool), z["mask"].astype(bool)
+        except (OSError, ValueError, KeyError):
+            return False
+        if not (base.shape == ref.shape == blob.shape == mask.shape):
+            return False
+        self.reset()
+        self.state, self.base, self.ref, self.blob, self._mask = "parcel", base, ref, blob, mask
+        self._key = (tuple(meta.get("shape") or ()), meta.get("area"))
+        self.since, self.picture = meta.get("since"), meta.get("picture")
+        return True
+
 
 # ---- one camera ------------------------------------------------------------------------
 
@@ -540,6 +627,12 @@ class CameraWatcher:
         self.survey = 0
         self._vehicles_on = False
         self.parcel = ParcelWatch()
+        self.taker = None           # who was last at the doorstep while a parcel waited
+        self._parcel_saved = 0.0
+        self._park_check = 0.0
+        self._parcel_path = os.path.join(hub.folder, f"parcel-{re.sub(r'[^A-Za-z0-9_-]', '_', str(cam.id))}.npz")
+        if self.parcel.load(self._parcel_path):
+            log.info("[%s] A parcel is still waiting on the doorstep", self.id)
         self.last_people = 0.0
         self.last_people_boxes = []
         self.frame = None
@@ -567,7 +660,11 @@ class CameraWatcher:
                 return True
             if self.visit is not None and now - self.visit["last"] < VISIT_GAP:
                 return True
-            return bool(self.candidates) or self.survey > 0
+            if self.candidates or self.survey > 0:
+                return True
+            # A parked vehicle waiting for its alert, or its number plate still to read: look
+            # every few seconds even if nothing moves.
+            return now >= self._park_check and any(self._pending(p) for p in self.parked)
 
     def detect_interval(self):
         r = self.rules
@@ -598,7 +695,8 @@ class CameraWatcher:
                 self.was_turning = True
                 return
             self.was_turning = False
-            on = bool(self.hub.settings["vehicles"]["enabled"]) or self.hub.log_plates_on()
+            vs = self.hub.settings["vehicles"]
+            on = bool(vs["enabled"]) or bool(vs["watch"]) or self.hub.log_plates_on()
             if on and not self._vehicles_on:
                 self.survey = 3
             self._vehicles_on = on
@@ -609,9 +707,14 @@ class CameraWatcher:
             p = rules["parcel"]
             if p["enabled"] and p["area"]:
                 near = self._person_near(p["area"], now)
+                if near and self.parcel.state == "parcel":
+                    self._note_taker(frame, now, p["area"])
                 result = self.parcel.step(frame, now, p["area"], near)
                 if result:
-                    self._parcel_event(result, frame, p["area"])
+                    self._parcel_event(result, frame, p["area"], now)
+                elif self.parcel.state == "parcel" and now - self._parcel_saved > 600:
+                    self._parcel_saved = now
+                    self.parcel.save(self._parcel_path)   # keep the remembered doorstep fresh
 
     def _camera_turned(self):
         self.survey = 3
@@ -1066,11 +1169,12 @@ class CameraWatcher:
             box = o["box"]
             p = next((p for p in self.parked if iou(p["box"], box) >= 0.4), None)
             if p is not None:
-                p["last"], p["misses"] = now, 0
+                p["last"], p["misses"], p["box"] = now, 0, box
                 matched.add(id(p))
                 lg = p.get("log")
                 if lg and not lg["read"] and lg["tries"] < PLATE_TRIES and now >= lg["next"]:
                     self._read_plate(lg, frame, box, now)
+                self._check_parked(p, frame, now)
                 continue
             c = next((c for c in self.candidates if iou(c["box"], box) >= 0.3), None)
             if c is None:
@@ -1084,7 +1188,7 @@ class CameraWatcher:
             p["misses"] += 1
             if p["misses"] >= 4 and now - p["last"] >= 8:
                 self.parked.remove(p)
-                self.departed.append({"box": p["box"], "sig": p["sig"], "time": now})
+                self.departed.append({"box": p["box"], "sig": p["sig"], "time": now, "was": p})
         for c in list(self.candidates):
             if now - c["last"] > 6:
                 self.candidates.remove(c)  # drove past
@@ -1093,18 +1197,34 @@ class CameraWatcher:
             if c["hits"] >= 3 and now - c["first"] >= 2.5 and still:
                 self.candidates.remove(c)
                 self._vehicle_stopped(frame, now, c["box"])
+        if any(self._pending(p) for p in self.parked):
+            self._park_check = now + PARK_CHECK
+
+    def _pending(self, p):
+        """Is there still something to do for this parked vehicle?"""
+        lg = p.get("log")
+        if lg and not lg["read"] and lg["tries"] < PLATE_TRIES:
+            return True
+        return bool(p.get("unknown")) and not p.get("alerted") and p.get("wait", 0) > 0
 
     def _vehicle_stopped(self, frame, now, box):
         sig = facemod.vehicle_signature(frame, box)
-        parked = {"box": box, "sig": sig, "last": now, "misses": 0}
+        parked = {"box": box, "sig": sig, "last": now, "misses": 0, "since": now}
         self.parked.append(parked)
-        for d in self.departed:
+        for d in list(self.departed):
             if now - d["time"] < 900 and iou(d["box"], box) >= 0.3 and facemod.vehicle_likeness(d["sig"], sig) >= 0.8:
-                return  # the same vehicle, lost for a moment
+                # The same vehicle, lost for a moment: carry on where it was.
+                was = d.get("was") or {}
+                for k in ("since", "unknown", "alerted", "wait", "log", "plate", "plate_sure", "ours", "watched"):
+                    if k in was:
+                        parked[k] = was[k]
+                self.departed.remove(d)
+                return
         vs = self.hub.settings["vehicles"]
         car, likeness = self.hub.store.match_car(sig, facemod.CAR_MATCH[vs["strictness"]])
-        if self.hub.log_plates_on() and self._may_log(box, self.rules):
-            parked["log"] = self._log_vehicle(frame, now, box, car)
+        logging = self.hub.log_plates_on() and self._may_log(box, self.rules)
+        if logging or vs["watch"] or (vs["enabled"] and car is None and vs["parked_minutes"] > 0):
+            self._log_vehicle(parked, frame, now, box, car, logging)
         if not vs["enabled"]:
             self.cam.add_seen("Vehicle")   # so the recording shows up under Cars
             return      # only logging number plates, not alerting
@@ -1116,22 +1236,86 @@ class CameraWatcher:
             return
         self.cam.add_seen("Unknown vehicle")
         self.hub.store.add_seen("vehicle", self.id, self.name, facemod.box_crop(frame, box), sig=sig)
-        self.hub.publish_photo(self, "vehicle", f"{self.name}: unknown vehicle",
-                               "A vehicle you haven't marked as yours has stopped. Tap to watch.", frame,
-                               {"boxes": [box]}, {"known": False})
-
-    def _log_vehicle(self, frame, now, box, car):
-        """A sightings log entry for a vehicle that stopped on your property; its number plate
-        is read in the background, a few times until it's clear."""
-        lg = {"id": facemod.new_id("s_"), "read": False, "tries": 0, "next": now}
+        wait = vs["parked_minutes"]
+        parked["unknown"] = True
+        parked["wait"] = wait * 60
         clip = getattr(self.cam, "clip", None)
-        s = {"id": lg["id"], "time": datetime.datetime.now().isoformat(timespec="seconds"), "camera": self.id,
-             "camera_name": self.name, "clip": clip.clip_id if clip is not None else None,
-             "crop": facemod.box_crop(frame, box, max_side=480),
-             "car_id": car["id"] if car else None, "car_name": car["name"] if car else None}
-        self.hub.log.submit(self.hub.log.add_vehicle, s)
+        parked["clip"] = clip.clip_id if clip is not None else None
+        extra = {"known": False}
+        if wait > 0:
+            # Only an alert if it stays: delivery vans and drop-offs come and go.
+            extra["alert"] = False
+            msg = (f"A vehicle you haven't marked as yours has stopped. You'll get an alert if it's still "
+                   f"there in {wait} min.")
+        else:
+            msg = "A vehicle you haven't marked as yours has stopped. Tap to watch."
+        self.hub.publish_photo(self, "vehicle", f"{self.name}: unknown vehicle", msg, frame,
+                               {"boxes": [box]}, extra)
+
+    def _check_parked(self, p, frame, now):
+        if not p.get("unknown") or p.get("alerted") or p.get("wait", 0) <= 0:
+            return
+        if now - p["since"] < p["wait"]:
+            return
+        p["alerted"] = True
+        vs = self.hub.settings["vehicles"]
+        if not vs["enabled"] or p.get("ours"):
+            return
+        mins = int(round((now - p["since"]) / 60))
+        plate = platemod.pretty(p["plate"]) if p.get("plate") else None
+        self.cam.add_seen("Parked vehicle")
+        extra = {"known": False, "minutes": mins, "plate": plate}
+        if p.get("clip"):
+            extra["clip"] = p["clip"]
+        self.hub.publish_photo(self, "vehicle_parked", f"{self.name}: unknown vehicle parked",
+                               f"A vehicle you haven't marked as yours{f' ({plate})' if plate else ''} has been "
+                               f"parked for {mins} min. Tap to watch.", frame, {"boxes": [p["box"]]}, extra)
+
+    def on_plate(self, lg, plate, sure):
+        """A number plate was read for a parked vehicle (from the plate reader's thread)."""
+        with self._lock:
+            p = next((x for x in self.parked if x.get("log") is lg), None)
+            if p is None:
+                p = next((d["was"] for d in self.departed if (d.get("was") or {}).get("log") is lg), None)
+            if p is None or sure <= p.get("plate_sure", 0):
+                return
+            p["plate"], p["plate_sure"] = plate, sure
+            if sure < PLATE_WATCH_SURE:
+                return
+            for c in self.hub.store.public()["cars"]:
+                if c.get("plate") and platemod.similar(c["plate"], plate) >= PLATE_WATCH_SAME:
+                    p["ours"] = True    # your own car, going by its plate
+            vs = self.hub.settings["vehicles"]
+            if p.get("watched"):
+                return
+            w = next((w for w in vs["watch"] if platemod.similar(w["plate"], plate) >= PLATE_WATCH_SAME), None)
+            if w is None:
+                return
+            p["watched"] = True
+            self.cam.add_seen(w["name"])
+            nice = platemod.pretty(w["plate"])
+            extra = {"plate": nice, "watch_name": w["name"], "watch": w["id"], "alert": bool(w["alert"])}
+            if p.get("clip"):
+                extra["clip"] = p["clip"]
+            self.hub.publish_photo(self, "plate_watch", f"{self.name}: {w['name']} is here",
+                                   f"{w['name']} ({nice}) has arrived. Tap to watch.",
+                                   self.frame if self.frame is not None else np.zeros((8, 8, 3), np.uint8),
+                                   {"boxes": [p["box"]]}, extra)
+
+    def _log_vehicle(self, parked, frame, now, box, car, logging=True):
+        """A sightings log entry for a vehicle that stopped on your property (logging); its
+        number plate is read in the background, a few times until it's clear. Without logging,
+        the plate is only read for alerts (watched plates, your own car) and not kept."""
+        lg = {"id": facemod.new_id("s_") if logging else None, "read": False, "tries": 0, "next": now}
+        parked["log"] = lg
+        if logging:
+            clip = getattr(self.cam, "clip", None)
+            s = {"id": lg["id"], "time": datetime.datetime.now().isoformat(timespec="seconds"), "camera": self.id,
+                 "camera_name": self.name, "clip": clip.clip_id if clip is not None else None,
+                 "crop": facemod.box_crop(frame, box, max_side=480),
+                 "car_id": car["id"] if car else None, "car_name": car["name"] if car else None}
+            self.hub.log.submit(self.hub.log.add_vehicle, s)
         self._read_plate(lg, frame, box, now)
-        return lg
 
     def _read_plate(self, lg, frame, box, now):
         lg["tries"] += 1
@@ -1202,27 +1386,99 @@ class CameraWatcher:
                 keep.append(h)
         self.held = keep
 
-    def _parcel_event(self, result, frame, area):
+    def _note_taker(self, frame, now, area):
+        """Someone is at the doorstep while a parcel waits: keep a picture of them, in case they
+        take it. The person closest to the doorstep, and their recording."""
+        boxes = self.last_people_boxes
+        if not boxes or now - self.last_people > 2:
+            return
+        cx = sum(p[0] for p in area) / len(area)
+        cy = sum(p[1] for p in area) / len(area)
+        box = min(boxes, key=lambda b: ((b[0] + b[2]) / 2 - cx) ** 2 + (b[3] - cy) ** 2)
+        clip = getattr(self.cam, "clip", None)
+        t = self.taker
+        if t is None or now - t["last"] > 60:
+            t = self.taker = {"first": now, "frame": None, "box": None, "size": 0.0, "clip": None}
+        t["last"] = now
+        if clip is not None and t["clip"] is None:
+            t["clip"] = clip.clip_id
+        size = (box[2] - box[0]) * (box[3] - box[1])
+        # Keep the biggest (closest, clearest) look at them, but always a recent one.
+        if t["frame"] is None or size >= t["size"] * 0.8 or now - t["at"] > 20:
+            t.update(frame=frame.copy(), box=box, size=size, at=now)
+
+    def _who_took(self, since):
+        """Family recognised in the visit when the parcel went: their names, and the best close
+        up of the person (a face, else a head, else nothing)."""
+        v = self.visit
+        if v is None or v["last"] < since - 5:
+            return [], None
+        names = sorted(v["known"])
+        close = None
+        if names:
+            faces = [tr["face"] for tr in v["tracks"].values() if tr.get("face") and tr.get("known")]
+            if faces:
+                close = max(faces, key=lambda f: f["size"])["crop"]
+        if close is None and v.get("best"):
+            close = v["best"]["crop"]
+        if close is None:
+            faces = [tr["face"] for tr in v["tracks"].values() if tr.get("face")]
+            if faces:
+                close = max(faces, key=lambda f: f["size"])["crop"]
+        if close is None:
+            heads = [o["head"] for tr in v["tracks"].values() for o in tr["bodies"] if o.get("head")]
+            close = max(heads, key=len, default=None)
+        return names, close
+
+    def _parcel_event(self, result, frame, area, now=None):
         if result == "arrived":
             self.cam.add_seen("Parcel")
             self.parcel.since = datetime.datetime.now().isoformat(timespec="seconds")
-            parcel = self.parcel
+            self.taker = None
+            parcel, path = self.parcel, self._parcel_path
 
             def saved(name):
                 parcel.picture = name
+                parcel.save(path)
 
+            parcel.save(path)
             self.hub.publish_photo(self, "parcel_arrived", f"{self.name}: parcel delivered",
                                    "Something was left on the doorstep. Tap to see.", frame, {"area": area}, {},
                                    on_done=saved)
             return
+        ParcelWatch.forget(self._parcel_path)
+        ps = self.hub.settings["parcels"]
         away = not self.hub.someone_home()
-        always = self.hub.settings["parcels"]["taken_alert"] == "always"
-        self.cam.add_seen("Parcel taken")
-        self.hub.publish_photo(self, "parcel_taken",
-                               f"{self.name}: parcel taken" if away else f"{self.name}: parcel picked up",
-                               ("The parcel on the doorstep was taken while nobody was home. Tap to watch."
-                                if away else "The parcel on the doorstep was picked up."),
-                               frame, {"area": area}, {"away": away, "alert": away or always})
+        t, self.taker = self.taker, None
+        if t is not None and now is not None and now - t["last"] > TAKER_KEEP:
+            t = None
+        names, close = self._who_took(t["first"] if t else (now or 0))
+        family = bool(names) and ps["family_quiet"]
+        if t is not None and t["frame"] is not None:
+            picture = draw(t["frame"], boxes=[t["box"]], area=area)
+            if close is None:
+                close = facemod.box_crop(t["frame"], t["box"], max_side=480)
+        else:
+            picture = draw(frame, area=area)
+        taker_pic = self.hub.store.put_pic(close, "e") if close else None
+        extra = {"away": away, "person": True, "taken_by": names[0] if names else None,
+                 "taken_by_family": bool(names),
+                 "taker_pic": f"/api/smart/pics/{taker_pic}" if taker_pic else None}
+        if t is not None and t.get("clip"):
+            extra["clip"] = t["clip"]
+        who = " and ".join(names)
+        if names:
+            title = f"{self.name}: {who} took the parcel in"
+            msg = f"{who} picked up the parcel from the doorstep."
+        elif away:
+            title = f"{self.name}: parcel taken"
+            msg = "The parcel on the doorstep was taken while nobody was home. Tap to see who."
+        else:
+            title = f"{self.name}: parcel taken"
+            msg = "The parcel on the doorstep was taken by someone who wasn't recognised. Tap to see who."
+        extra["alert"] = not family and (ps["taken"] == "always" or away)
+        self.cam.add_seen(f"Parcel taken by {who}" if names else "Parcel taken")
+        self.hub.publish(self, "parcel_taken", title, msg, with_inset(picture, close), extra)
 
     def parcel_status(self):
         with self._lock:
@@ -1231,6 +1487,8 @@ class CameraWatcher:
     def clear_parcel(self):
         with self._lock:
             self.parcel.clear()
+            self.taker = None
+            ParcelWatch.forget(self._parcel_path)
 
 
 def family_words(names):
@@ -1305,6 +1563,7 @@ class SmartHub:
         self.config = hub.config
         self.events = hub.events
         folder = os.path.join(os.path.dirname(self.config.path), "smart")
+        self.folder = folder
         self.store = facemod.KnownStore(folder)
         self.engine = engine if engine is not None else facemod.FaceEngine()
         self.body_engine = body_engine if body_engine is not None else bodymod.BodyEngine()
@@ -1424,14 +1683,16 @@ class SmartHub:
         found = self.plates.read(crop)
         if not found:
             return
-        px1, py1, px2, py2 = (int(v) for v in found["box"])
-        mx, my = int((px2 - px1) * 0.15), int((py2 - py1) * 0.4)
-        plate_img = crop[max(0, py1 - my):py2 + my, max(0, px1 - mx):px2 + mx]
-        cars = [c for c in self.store.public()["cars"] if c.get("plate")]
-        self.log.set_plate(lg["id"], found["plate"], found["sure"],
-                           facemod.jpeg(plate_img, 90) if plate_img.size else None, cars)
+        if lg.get("id"):
+            px1, py1, px2, py2 = (int(v) for v in found["box"])
+            mx, my = int((px2 - px1) * 0.15), int((py2 - py1) * 0.4)
+            plate_img = crop[max(0, py1 - my):py2 + my, max(0, px1 - mx):px2 + mx]
+            cars = [c for c in self.store.public()["cars"] if c.get("plate")]
+            self.log.set_plate(lg["id"], found["plate"], found["sure"],
+                               facemod.jpeg(plate_img, 90) if plate_img.size else None, cars)
         if found["sure"] >= PLATE_CLEAR:
             lg["read"] = True
+        watcher.on_plate(lg, platemod.clean(found["plate"]), float(found["sure"]))
 
     # ---- heights and tidying ----
 

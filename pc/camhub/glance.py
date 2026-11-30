@@ -13,7 +13,7 @@ they are.
 """
 import datetime
 
-VEHICLE_WORDS = {"unknown vehicle", "vehicle"}
+VEHICLE_WORDS = {"unknown vehicle", "vehicle", "parked vehicle"}
 PARCEL_WORDS = {"parcel"}
 EVENT_KINDS = {"vehicle": "vehicle", "parcel_arrived": "parcel"}
 AFTER_SECONDS = 180     # an alert this long after a recording ended still belongs to it

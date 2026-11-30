@@ -421,7 +421,12 @@
         can be mistaken for it, and at night (black and white picture) it compares brightness only.
         Add a daytime and a night-time picture of each car.</p>
       <div class="smart-opts">
-        <label class="check"><input type="checkbox" class="v-on" ${v.enabled ? 'checked' : ''}> Alert when an unknown vehicle stops</label>
+        <label class="check"><input type="checkbox" class="v-on" ${v.enabled ? 'checked' : ''}> Alert me about unknown vehicles</label>
+        <label class="check">Alert
+          <select class="v-park"><option value="0">as soon as it stops</option><option value="2">once parked 2 min</option>
+            <option value="5">once parked 5 min</option><option value="10">once parked 10 min</option>
+            <option value="15">once parked 15 min</option><option value="30">once parked 30 min</option>
+            <option value="60">once parked 1 hour</option></select></label>
         <label class="check"><input type="checkbox" class="v-known" ${v.alert_known ? 'checked' : ''}> Also tell me when our car arrives</label>
         <label class="check">Matching
           <select class="v-strict"><option value="relaxed">Relaxed</option><option value="normal">Normal</option><option value="strict">Strict</option></select></label>
@@ -434,18 +439,57 @@
         <button class="primary c-add">Add car</button>
       </div>
       <p class="muted small">Park the car where the camera can see it, then press Add car. Or mark it below once it has been seen.</p>
+      <h3>Number plates to watch for</h3>
+      <p class="muted small" style="margin-top:0">Get told when one of these stops in view and its plate is read, such as a
+        relative arriving or a van you're wary of. Works even with unknown vehicle alerts off. Your own cars' plates (above)
+        also stop the "unknown vehicle parked" alert. You can also add a plate from the Who's been tab.</p>
+      <div class="watch-list"></div>
+      <div class="smart-add">
+        <input class="w-plate" placeholder="Plate, e.g. AB12 CDE" maxlength="12" autocapitalize="characters">
+        <input class="w-name" placeholder="Name, e.g. Mum" maxlength="40">
+        <button class="primary w-add">Watch for it</button>
+      </div>
+      ${data.plates_available === false ? '<p class="warn-box">The number plate reader isn\'t installed on this PC, so plates can\'t be read.</p>' : ''}
       <h3>Vehicles seen lately</h3>
       <div class="seen-grid cars-seen"></div>
     </div>`);
     q('.v-strict', card).value = v.strictness;
+    const park = q('.v-park', card);
+    const mins = String(v.parked_minutes ?? 5);
+    if (![...park.options].some(o => o.value === mins)) park.appendChild(h(`<option value="${esc(mins)}">once parked ${esc(mins)} min</option>`));
+    park.value = mins;
     const save = async () => {
       try {
         await send('/api/smart/settings', 'PUT', {vehicles: {enabled: q('.v-on', card).checked,
-          alert_known: q('.v-known', card).checked, strictness: q('.v-strict', card).value}});
+          alert_known: q('.v-known', card).checked, strictness: q('.v-strict', card).value,
+          parked_minutes: Number(park.value)}});
         toast('Saved');
       } catch (e) { toast('Could not save: ' + e.message); }
     };
-    qa('.v-on, .v-known, .v-strict', card).forEach(i => i.addEventListener('change', save));
+    qa('.v-on, .v-known, .v-strict, .v-park', card).forEach(i => i.addEventListener('change', save));
+    const watch = (v.watch || []).slice();
+    const saveWatch = async (msg) => {
+      try { await send('/api/smart/settings', 'PUT', {vehicles: {watch}}); toast(msg || 'Saved'); render(); }
+      catch (e) { toast('Could not save: ' + e.message); }
+    };
+    const wl = q('.watch-list', card);
+    if (!watch.length) wl.innerHTML = '<p class="muted">No plates yet.</p>';
+    watch.forEach((w, i) => {
+      const row = h(`<div class="known-row">
+        <b class="kname">${esc(w.name)}<br><span class="plate">${esc(w.plate)}</span></b>
+        <label class="check"><select class="w-mode"><option value="1">Alert me</option><option value="0">Just note it (no alert)</option></select></label>
+        <button class="danger w-del">Remove</button></div>`);
+      q('.w-mode', row).value = w.alert ? '1' : '0';
+      q('.w-mode', row).addEventListener('change', (ev) => { watch[i] = {...w, alert: ev.target.value === '1'}; saveWatch(); });
+      q('.w-del', row).addEventListener('click', () => { watch.splice(i, 1); saveWatch('Removed'); });
+      wl.appendChild(row);
+    });
+    q('.w-add', card).addEventListener('click', () => {
+      const plate = q('.w-plate', card).value.trim(), name = q('.w-name', card).value.trim();
+      if (plate.replace(/[^A-Za-z0-9]/g, '').length < 2) { toast('Type the number plate first'); return; }
+      watch.push({plate, name: name || plate.toUpperCase(), alert: true});
+      saveWatch(`Watching for ${name || plate.toUpperCase()}`);
+    });
     const cars = q('.cars', card);
     if (!data.cars.length) cars.innerHTML = '<p class="muted">No cars yet.</p>';
     for (const c of data.cars) {
@@ -514,7 +558,8 @@
       <div class="parcel-opts">
       <label class="check"><input type="checkbox" class="pc-on"> Tell me when a parcel is left on the doorstep, and if it's taken</label>
       <label class="check">When a parcel is taken
-        <select class="pc-taken"><option value="away">alert only if nobody's home</option><option value="always">always alert</option></select></label>
+        <select class="pc-taken"><option value="always">always alert</option><option value="away">alert only if nobody's home</option></select></label>
+      <label class="check"><input type="checkbox" class="pc-family"> No alert when family take it in (needs Recognise faces)</label>
       </div>
       <div class="parcel-status"></div>
 
@@ -538,9 +583,13 @@
     img.src = `/api/cameras/${camId}/snapshot.jpg?t=${Date.now()}`;
 
     q('.pc-on', card).checked = !!rules.parcel.enabled;
-    q('.pc-taken', card).value = data.settings.parcels.taken_alert;
+    q('.pc-taken', card).value = data.settings.parcels.taken;
+    q('.pc-family', card).checked = data.settings.parcels.family_quiet !== false;
     q('.pc-taken', card).addEventListener('change', async (ev) => {
-      try { await send('/api/smart/settings', 'PUT', {parcels: {taken_alert: ev.target.value}}); toast('Saved'); } catch (e) { toast(e.message); }
+      try { await send('/api/smart/settings', 'PUT', {parcels: {taken: ev.target.value}}); toast('Saved'); } catch (e) { toast(e.message); }
+    });
+    q('.pc-family', card).addEventListener('change', async (ev) => {
+      try { await send('/api/smart/settings', 'PUT', {parcels: {family_quiet: ev.target.checked}}); toast('Saved'); } catch (e) { toast(e.message); }
     });
     const status = q('.parcel-status', card);
     if (rules.parcel.enabled) {

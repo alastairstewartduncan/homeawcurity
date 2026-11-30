@@ -42,9 +42,14 @@ function store(k, v) {
   try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* private window */ }
   return null;
 }
-function toast(text) {
+function toast(text, onTap) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
-  document.body.appendChild(t); setTimeout(() => t.remove(), 5000);
+  if (onTap) {
+    // An alert you can tap (or click) to open its recording.
+    t.classList.add('tappable'); t.setAttribute('role', 'button'); t.tabIndex = 0;
+    t.addEventListener('click', () => { t.remove(); onTap(); });
+  }
+  document.body.appendChild(t); setTimeout(() => t.remove(), onTap ? 8000 : 5000);
 }
 
 // ---------- tabs ----------
@@ -61,6 +66,7 @@ function showTab(name) {
   });
   if (name !== 'live') $$('#live .cam').forEach(c => c.stopListening && c.stopListening());
   if (name === 'recordings') loadDays();
+  if (name === 'live') loadGlance();
   if (name === 'settings') loadSettings();
   if (name === 'ai' && window.loadAi) window.loadAi();
   if (name === 'smart' && window.loadSmart) window.loadSmart();
@@ -516,13 +522,26 @@ async function loadClips() {
   renderClips();
 }
 
-function visibleClips() { return clipList.filter(c => filter === 'all' || c.person); }
+// The filters: All, People, Cars ("vehicle") and Parcels; the last two only show on days that have them.
+function visibleClips() { return clipList.filter(c => filter === 'all' || c[filter]); }
+const FILTER_EMPTY = {person: 'people', vehicle: 'cars', parcel: 'parcels'};
+function setFilter(f) {
+  filter = FILTER_EMPTY[f] ? f : 'all';
+  $$('#filter button').forEach(x => x.classList.toggle('active', x.dataset.f === filter));
+}
+function showFilterButtons() {
+  for (const f of ['vehicle', 'parcel']) {
+    const b = $(`#filter button[data-f="${f}"]`);
+    if (b) b.classList.toggle('hidden', filter !== f && !clipList.some(c => c[f]));
+  }
+}
 
 function renderClips() {
   const wrap = $('#clips'); wrap.innerHTML = '';
   const list = visibleClips();
+  showFilterButtons();
   if (!list.length) {
-    wrap.innerHTML = `<div class="empty">${clipList.length ? 'No recordings with people on this day.'
+    wrap.innerHTML = `<div class="empty">${filter !== 'all' ? `No recordings with ${FILTER_EMPTY[filter]} on ${esc(fmtDay(currentDay))}.`
       : `Nothing was recorded on ${esc(fmtDay(currentDay))}.`}</div>`;
     updateSelBar(); return;
   }
@@ -532,7 +551,8 @@ function renderClips() {
     b.classList.toggle('current', playing === c.id);
     const t = new Date(c.start);
     b.innerHTML = `<div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb?w=480')">
-        <span class="badge ${c.person ? 'person' : ''}">${c.person ? 'Person' : 'Motion'}</span></div>
+        <span class="badge ${c.person ? 'person' : ''}">${c.person ? 'Person' : c.vehicle ? 'Car' : 'Motion'}</span>
+        ${c.parcel ? '<span class="badge parcel">Parcel</span>' : ''}</div>
       <div class="meta"><span class="when">${hhmm(t)}${multi ? ' · ' + esc(camName(c.camera)) : ''}</span>
       <span class="muted">${fmtDur(c.duration)}</span></div>
       ${c.summary ? `<div class="ai-summary" title="Described by AI">${esc(c.summary)}</div>` : ''}
@@ -633,21 +653,89 @@ $('#sel-delete').addEventListener('click', async () => {
 function allCams() { return status.cameras.concat(status.extra_cameras || []); }
 function camName(id) { const c = allCams().find(x => x.id === id); return c ? c.name : id; }
 
+// A clip id is "<camera>_<YYYYMMDD>_<HHMMSS>": the camera and when it started.
+function clipCamera(id) { return String(id).split('_').slice(0, -2).join('_'); }
+function clipStart(id) {
+  const [d, t] = String(id).split('_').slice(-2);
+  return `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4, 6)}`;
+}
+function liveCamera(id) { return status.cameras.find(x => x.id === id); }
+
+// Zoom into a recording: pinch, mouse wheel, double-tap (zoom.js). While zoomed in the video's
+// own controls would be blown up with the picture, so a small play button and Reset show instead.
+const playerZoom = makeZoomable($('#stage'), $('#video'), {
+  ignore: '.zoom-tools',
+  onChange(z) {
+    const v = $('#video'), on = z > 1;
+    if (v.getAttribute('src')) v.controls = !on;
+    $('#zoom-tools').classList.toggle('hidden', !on);
+    $('#zoom-level').textContent = (Math.round(z * 10) / 10) + '×';
+  },
+});
+$('#zoom-reset').addEventListener('click', () => playerZoom.reset());
+$('#zoom-play').addEventListener('click', () => { const v = $('#video'); if (v.paused) v.play().catch(() => {}); else v.pause(); });
+['play', 'pause', 'emptied'].forEach(t => $('#video').addEventListener(t, () => $('#zoom-play').classList.toggle('paused', $('#video').paused)));
+
+// A recording opened from an alert while it's still being made: show its photo and wait for it.
+let pendingClip = null, pendingTimer = null;
+function stopPending() { pendingClip = null; clearInterval(pendingTimer); pendingTimer = null; }
+async function checkPending() {
+  const id = pendingClip; if (!id || playing !== id) { stopPending(); return; }
+  try {
+    const q = new URLSearchParams({date: clipStart(id).slice(0, 10)}); if (camFilter) q.set('camera', camFilter);
+    const list = await api('/api/clips?' + q);
+    if (pendingClip !== id || playing !== id) return;
+    if (list.some(x => x.id === id)) { clipList = list; openClip(id); renderClips(); }
+  } catch (e) { /* try again shortly */ }
+}
+
 function openClip(id) {
   playing = id;
   const c = clipList.find(x => x.id === id);
-  const v = $('#video');
-  v.src = `/api/clips/${id}/video`;
-  v.play().catch(() => {});
-  const when = c ? new Date(c.start) : null;
-  $('#player-title').innerHTML = when
-    ? `<b>${esc(camName(c.camera))} · ${esc(fmtDay(c.start.slice(0, 10)))} ${esc(hhmm(when))}</b>
-       <span class="muted">${esc(c.summary || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Motion'))}</span>` : esc(id);
+  const v = $('#video'), msg = $('#stage-msg');
+  const cam = c ? c.camera : clipCamera(id);
+  playerZoom.reset();
+  stopPending();
+  if (c) {
+    v.removeAttribute('poster');
+    v.controls = true;
+    v.src = `/api/clips/${id}/video`;
+    v.play().catch(() => {});
+    msg.classList.add('hidden');
+  } else {
+    // Not in the list: still being recorded (an alert tapped straight away), or deleted.
+    v.pause(); v.removeAttribute('src'); v.load();
+    v.controls = false;
+    v.poster = `/api/clips/${encodeURIComponent(id)}/thumb?w=1280`;
+    const live = liveCamera(cam);
+    const recording = !!(live && live.recording_clip === id);
+    msg.innerHTML = recording
+      ? '<span class="rec-dot"></span><b>Still recording</b><span>It plays here as soon as it finishes. Watch live to see what\'s happening now.</span>'
+      : '<b>Getting this recording…</b><span>If it doesn\'t appear, it may have been deleted.</span>';
+    msg.classList.remove('hidden');
+    pendingClip = id;
+    pendingTimer = setInterval(checkPending, recording ? 5000 : 3000);
+    // Not recording and still missing after a while: say so.
+    if (!recording) setTimeout(() => {
+      if (pendingClip === id && playing === id && !(liveCamera(cam) || {}).recording) {
+        msg.innerHTML = '<b>This recording isn\'t here</b><span>It may have been deleted, or it couldn\'t be saved.</span>';
+      }
+    }, 12000);
+  }
+  const start = c ? c.start : clipStart(id);
+  const when = new Date(start);
+  $('#player-title').innerHTML = `<b>${esc(camName(cam))} · ${esc(fmtDay(start.slice(0, 10)))} ${esc(hhmm(when))}</b>
+       <span class="muted">${c ? esc(c.summary || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Motion')) : 'Recording'}</span>`;
   closeMenu();
+  $('#watch-live').classList.toggle('hidden', !liveCamera(cam));
+  $('#watch-live').dataset.cam = cam;
+  $('#download').classList.toggle('hidden', !c);
+  $('#delete').classList.toggle('hidden', !c);
   $('#describe').classList.toggle('hidden', !c || !!c.summary || !window.describeClip);
   $('#download').href = `/api/clips/${id}/video?download=1`;
   $('#photo').href = `/api/clips/${id}/thumb?w=0`;
   $('#photo').download = `${id.replace(/[^\w-]+/g, '-')}.jpg`;
+  $('#evidence').dataset.url = `/api/evidence/clip/${encodeURIComponent(id)}`;
   $('#player').classList.remove('hidden');
   const list = visibleClips(); const i = list.findIndex(x => x.id === id);
   $('#prev').disabled = i <= 0; $('#next').disabled = i < 0 || i >= list.length - 1;
@@ -663,16 +751,32 @@ $('#player-more').addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenu(); });
 $$('#player-menu a').forEach(a => a.addEventListener('click', () => setTimeout(closeMenu, 50)));
+$('#evidence').addEventListener('click', (e) => { e.preventDefault(); exportEvidence(e.currentTarget.dataset.url); });
+// Evidence export (evidence.py): the zip is made on the PC, then shared from the phone app's share
+// sheet, or downloaded on a PC (and by older phone apps, into Downloads).
+function exportEvidence(path) {
+  const url = new URL(path, location.href).href;
+  if (window.HomeCamera && typeof HomeCamera.shareFile === 'function') {
+    HomeCamera.shareFile(url);
+    toast('Making the evidence zip…');
+    return;
+  }
+  toast('Making the evidence zip. It will download in a moment.');
+  const a = document.createElement('a'); a.href = url; a.download = '';
+  document.body.appendChild(a); a.click(); a.parentNode.removeChild(a);
+}
+window.exportEvidence = exportEvidence;
 // Swipe the video left for the next (older) recording, right for the newer one.
 (function swipe() {
   const v = $('#video'); let start = null;
   v.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1 || playerZoom.zoomed()) { start = null; return; }
     const t = e.touches[0], r = v.getBoundingClientRect();
     // Not on the video's own controls along the bottom.
     start = e.touches.length === 1 && t.clientY < r.bottom - 70 ? [t.clientX, t.clientY, Date.now()] : null;
   }, {passive: true});
   v.addEventListener('touchend', (e) => {
-    if (!start) return;
+    if (!start || e.touches.length || playerZoom.zoomed() || playerZoom.busy()) { if (!e.touches.length) start = null; return; }
     const t = e.changedTouches[0], dx = t.clientX - start[0], dy = t.clientY - start[1];
     if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - start[2] < 600) step(dx < 0 ? 1 : -1);
     start = null;
@@ -680,7 +784,9 @@ $$('#player-menu a').forEach(a => a.addEventListener('click', () => setTimeout(c
 })();
 function closeClip() {
   closeMenu();
-  const v = $('#video'); v.pause(); v.removeAttribute('src'); v.load();
+  stopPending();
+  playerZoom.reset();
+  const v = $('#video'); v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load();
   $('#player').classList.add('hidden'); playing = null;
   history.replaceState(null, '', location.pathname);
   renderClips();
@@ -690,6 +796,63 @@ function step(d) {
   if (list[i + d]) openClip(list[i + d].id);
 }
 $('#close').addEventListener('click', closeClip);
+
+// Watch live: from a recording (or an alert) straight to that camera's live picture.
+window.watchLive = function (camId) {
+  if (!$('#player').classList.contains('hidden')) closeClip();
+  showTab('live');
+  const el = $(`#live .cam[data-cam="${CSS.escape(camId)}"]`);
+  if (el && !(window.gridActive && window.gridActive())) {
+    el.scrollIntoView({block: 'start', behavior: 'smooth'});
+    el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600);
+  }
+};
+$('#watch-live').addEventListener('click', () => watchLive($('#watch-live').dataset.cam));
+
+// ---------- photos, full screen with zoom ----------
+const photoZoom = makeZoomable($('#photo-stage'), $('#photo-img'));
+$('#photo-in').addEventListener('click', () => photoZoom.zoomIn());
+$('#photo-out').addEventListener('click', () => photoZoom.zoomOut());
+window.viewPhoto = function (src, title, fileName) {
+  const img = $('#photo-img');
+  photoZoom.reset();
+  img.src = src;
+  $('#photo-title').innerHTML = title ? `<b>${esc(title)}</b>` : '';
+  $('#photo-save').href = src;
+  $('#photo-save').download = fileName || 'photo.jpg';
+  $('#photo-view').classList.remove('hidden');
+};
+function closePhoto() {
+  $('#photo-view').classList.add('hidden');
+  photoZoom.reset();
+  $('#photo-img').removeAttribute('src');
+}
+$('#photo-close').addEventListener('click', closePhoto);
+$('#view-photo').addEventListener('click', () => {
+  closeMenu();
+  if (!playing) return;
+  $('#video').pause();
+  viewPhoto(`/api/clips/${encodeURIComponent(playing)}/thumb?w=0`, $('#player-title b') ? $('#player-title b').textContent : '',
+    `${playing.replace(/[^\w-]+/g, '-')}.jpg`);
+});
+// Alert pictures, Who's been pictures and so on: tap one to see it big and zoom in.
+document.addEventListener('click', (e) => {
+  const img = e.target.closest && e.target.closest('img.zoomable');
+  if (!img || !img.getAttribute('src')) return;
+  e.preventDefault(); e.stopPropagation();
+  viewPhoto(img.dataset.full || img.src, img.dataset.title || img.alt || '');
+}, true);
+
+// The phone's Back button: close the top-most thing that's open. True if something was.
+window.appBack = function () {
+  if (!$('#photo-view').classList.contains('hidden')) { closePhoto(); return true; }
+  if (!$('#player').classList.contains('hidden')) {
+    if (!$('#player-menu').classList.contains('hidden')) closeMenu(); else closeClip();
+    return true;
+  }
+  if (selecting) { stopSelect(); return true; }
+  return false;
+};
 $('#prev').addEventListener('click', () => step(-1));
 $('#next').addEventListener('click', () => step(1));
 $('#delete').addEventListener('click', async () => {
@@ -702,6 +865,13 @@ $('#delete').addEventListener('click', async () => {
   if (nextClip) openClip(nextClip.id); else { closeClip(); loadDays(); }
 });
 document.addEventListener('keydown', (e) => {
+  if (!$('#photo-view').classList.contains('hidden')) {
+    if (e.key === 'Escape') closePhoto();
+    if (e.key === '+' || e.key === '=') photoZoom.zoomIn();
+    if (e.key === '-') photoZoom.zoomOut();
+    if (e.key === '0') photoZoom.reset();
+    return;
+  }
   if ($('#player').classList.contains('hidden')) {
     if (e.key === 'Escape' && selecting) stopSelect();
     return;
@@ -709,10 +879,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (!$('#player-menu').classList.contains('hidden')) closeMenu(); else closeClip(); }
   if (e.key === 'ArrowLeft' && e.altKey) step(-1);
   if (e.key === 'ArrowRight' && e.altKey) step(1);
+  if (e.key === '+' || e.key === '=') playerZoom.zoomIn();
+  if (e.key === '-') playerZoom.zoomOut();
+  if (e.key === '0') playerZoom.reset();
 });
-$$('#filter button').forEach(b => b.addEventListener('click', () => {
-  filter = b.dataset.f; $$('#filter button').forEach(x => x.classList.toggle('active', x === b)); renderClips();
-}));
+$$('#filter button').forEach(b => b.addEventListener('click', () => { setFilter(b.dataset.f); renderClips(); }));
 $('#cam-filter').addEventListener('change', (e) => { camFilter = e.target.value; currentDay = null; pickedDay = false; loadDays(); });
 $('#day-pick').addEventListener('change', (e) => {
   if (!e.target.value) return;
@@ -1133,13 +1304,73 @@ $('#live-events .le-all').addEventListener('click', () => showTab('recordings'))
 
 // Opens a recording from anywhere: the Recordings tab on its day, with the player open.
 async function goToClipFromLive(id) {
-  const d = id.split('_').slice(-2)[0];
-  currentDay = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+  currentDay = clipStart(id).slice(0, 10);
   pickedDay = true;
+  // Show every recording of the day, so the one asked for is in the list.
+  setFilter('all');
+  if (camFilter && camFilter !== clipCamera(id)) { camFilter = ''; $('#cam-filter').value = ''; }
+  closePhoto();
   showTab('recordings');
-  await loadDays();
+  await Promise.all([loadDays(), refreshStatus()]);
   openClip(id);
 }
+
+// Links into the app: "#clip=<id>" (alerts and notifications), and the phone app asking to open
+// one while the page is already showing (openTarget, so the same alert tapped twice still works).
+function openFromHash() {
+  const m = location.hash.match(/clip=([\w-]+)/);
+  if (m && m[1] !== playing) goToClipFromLive(m[1]);
+}
+window.addEventListener('hashchange', openFromHash);
+window.openTarget = function (target) {
+  target = String(target || '');
+  if (/^[\w-]+$/.test(target) && !/^stats$/.test(target)) { goToClipFromLive(target); return true; }
+  history.replaceState(null, '', location.pathname);
+  location.hash = target;
+  return true;
+};
+
+// ---------- today at a glance (top of the Live tab) ----------
+const GLANCE = [
+  ['person', 'people', 'People', 'Recordings today with people in them',
+    '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/>'],
+  ['vehicle', 'vehicles', 'Cars', 'Recordings today with a car stopping',
+    '<path d="M4 16.5V12l2-5h12l2 5v4.5M4 16.5h16M4 12h16"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/>'],
+  ['parcel', 'parcels', 'Parcels', 'Parcels left on the doorstep today',
+    '<path d="M12 3l8 4v10l-8 4-8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10M8 5l8 4"/>'],
+];
+let glanceTimer = null, glanceDay = null;
+function refreshGlance(soon) { clearTimeout(glanceTimer); glanceTimer = setTimeout(loadGlance, soon ? 2000 : 0); }
+async function loadGlance() {
+  const box = $('#glance'); if (!box) return;
+  let t;
+  try { t = await api('/api/today'); } catch (e) { return; }
+  glanceDay = t.date;
+  box.classList.toggle('hidden', !allCams().length);
+  box.innerHTML = '<span class="glance-label">Today</span>';
+  for (const [f, key, label, tip, icon] of GLANCE) {
+    const off = f !== 'person' && t.on && t.on[f] === false && !t[key];
+    const b = document.createElement('button');
+    b.className = 'glance-item ' + f + (off ? ' off' : '') + (t[key] ? ' some' : '');
+    b.dataset.f = f;
+    b.title = off ? `${label} aren't being looked for. Tap to turn this on in the Smart tab.` : `${tip}. Tap to see them.`;
+    b.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>
+      <b>${off ? '–' : t[key]}</b><span>${label}<i class="g-today"> today</i></span>`;
+    b.addEventListener('click', () => {
+      if (off) { showTab('smart'); return; }
+      currentDay = t.date; pickedDay = true; camFilter = ''; $('#cam-filter').value = '';
+      setFilter(f); selected.clear();
+      showTab('recordings');
+      window.scrollPageTop();
+    });
+    box.appendChild(b);
+  }
+}
+// After midnight the counts start again.
+setInterval(() => {
+  const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (glanceDay && glanceDay !== today) loadGlance();
+}, 60000);
 
 // The first time a phone shows a camera that can turn, say that the picture can be swiped.
 function steerHint() {
@@ -1232,8 +1463,13 @@ function listen() {
   es.onopen = () => { if (pcOffline) refreshStatus(); };
   es.onmessage = (m) => {
     const e = JSON.parse(m.data);
-    if (e.type === 'clip_started') toast(`${e.camera_name}: ${e.person ? 'person seen' : 'movement'}, recording`);
-    if (e.type === 'person') toast(`${e.camera_name}: person seen`);
+    const watch = e.clip ? () => goToClipFromLive(e.clip) : null;
+    if (e.type === 'clip_started') toast(`${e.camera_name}: ${e.person ? 'person seen' : 'movement'}, recording${watch ? '. Tap to watch' : ''}`, watch);
+    if (e.type === 'person') toast(`${e.camera_name}: person seen${watch ? '. Tap to watch' : ''}`, watch);
+    if ((e.type === 'clip_saved' || e.type === 'clip_failed') && e.clip === pendingClip) {
+      if (e.type === 'clip_saved') checkPending();
+      else { $('#stage-msg').innerHTML = '<b>This recording couldn\'t be saved</b><span>Watch live to see what\'s happening now.</span>'; stopPending(); }
+    }
     if (e.type === 'backup') toast(e.ok ? e.message : 'Off-site backup problem: ' + e.message);
     if (e.type === 'clip_described') {
       const c = clipList.find(x => x.id === e.clip);
@@ -1246,6 +1482,7 @@ function listen() {
     }
     refreshStatus();
     if (e.type === 'clip_saved' || e.type === 'clip_started' || e.type === 'clip_described') refreshLatest(true);
+    if (e.type === 'clip_saved' || e.type === 'clip_failed' || e.type === 'vehicle' || e.type === 'parcel_arrived') refreshGlance(true);
     if (window.onAlertEvent) window.onAlertEvent(e);
     if (window.onSummaryEvent) window.onSummaryEvent(e);
     if (e.ring && window.onRingEvent) window.onRingEvent(e);
@@ -1260,9 +1497,11 @@ function listen() {
   buildLive();
   steerHint();
   loadLatest();
+  loadGlance();
   listen();
   setInterval(refreshStatus, 15000);
   setInterval(() => { if (pcOffline) renderOffline(); }, 30000);
+  setInterval(() => { if (!$('#tab-live').classList.contains('hidden')) loadGlance(); }, 300000);
   const m = location.hash.match(/clip=([\w-]+)/);
   if (m) await goToClipFromLive(m[1]);
 })();

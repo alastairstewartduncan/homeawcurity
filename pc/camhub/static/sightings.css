@@ -31,7 +31,8 @@
 .entry-info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .entry-name.link { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); }
 .entry-actions { display: flex; gap: 6px; align-items: center; flex: none; }
-.entry-actions .del { padding: 6px 9px; }
+.entry-actions .del, .entry-actions .ev { padding: 6px 9px; }
+.entry-actions .ev svg.i { width: 18px; height: 18px; display: block; }
 .log-settings summary { cursor: pointer; }
 .log-settings .warn-box { border: 1px solid var(--warn); color: var(--warn); border-radius: 8px; padding: 8px 12px; }
 .log-settings .small { font-size: 12px; }

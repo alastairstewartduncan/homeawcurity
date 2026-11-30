@@ -183,6 +183,7 @@
           <div class="group-actions">
             <button class="back">◀ Back</button>
             <button class="play-all primary">▶ Play their recordings</button>
+            <button class="evidence" title="Every sighting, their pictures and newest recordings, with a summary, as one zip for the police or your insurer">Export as evidence</button>
             ${g.family ? '' : `<button class="ren">${g.named ? 'Rename' : 'Give a name'}</button>`}
             <button class="danger forget">Delete all of ${g.kind === 'vehicle' ? 'this vehicle' : 'this person'}</button>
           </div>
@@ -196,6 +197,7 @@
     const play = q('.play-all', card);
     if (!clips.length) { play.disabled = true; play.title = 'Their recordings have been deleted'; }
     play.addEventListener('click', () => playClips(clips, clips[0].clip, g.name));
+    q('.evidence', card).addEventListener('click', () => window.exportEvidence(`/api/evidence/group/${encodeURIComponent(grp)}`));
     q('.back', card).addEventListener('click', () => { st.group = null; results(); });
     const ren = q('.ren', card);
     if (ren) ren.addEventListener('click', async () => {
@@ -221,8 +223,8 @@
       const d = e.time.slice(0, 10);
       if (d !== lastDay) { list.appendChild(h(`<h3 class="entry-day">${esc(fmtDay(d))}</h3>`)); lastDay = d; }
       const row = h(`<div class="entry">
-        ${e.pic ? `<img class="entry-pic" src="${pic(e.pic)}" alt="" loading="lazy">` : '<span class="entry-pic nopic">?</span>'}
-        ${e.plate_pic ? `<img class="entry-plate" src="${pic(e.plate_pic)}" alt="Number plate" loading="lazy">` : ''}
+        ${e.pic ? `<img class="entry-pic zoomable" src="${pic(e.pic)}" alt="" loading="lazy">` : '<span class="entry-pic nopic">?</span>'}
+        ${e.plate_pic ? `<img class="entry-plate zoomable" src="${pic(e.plate_pic)}" alt="Number plate" loading="lazy">` : ''}
         <div class="entry-info">
           ${showName ? `<b class="entry-name">${esc(e.name)}</b>` : ''}
           ${e.plate ? (e.plate !== e.name || !showName ? `<span class="plate">${esc(e.plate)}</span>` : '') : e.kind === 'vehicle' ? '<span class="muted small">Plate not readable</span>' : ''}
@@ -232,6 +234,7 @@
         <div class="entry-actions">
           ${e.clip ? (e.clip_exists ? '<button class="play primary">▶ Play</button>' : '<span class="muted small" title="Deleted by the recordings clean-up, or by hand">Recording deleted</span>')
             : '<span class="muted small">No recording</span>'}
+          <button class="ev" title="Export this sighting and its recording as evidence (zip)" aria-label="Export as evidence"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></button>
           <button class="del" title="Delete this sighting from the log" aria-label="Delete this sighting">🗑</button>
         </div>
       </div>`);
@@ -241,6 +244,7 @@
         const nm = q('.entry-name', row); nm.classList.add('link');
         nm.addEventListener('click', () => { st.group = e.group; results(); window.scrollPageTop(); });
       }
+      q('.ev', row).addEventListener('click', () => window.exportEvidence(`/api/evidence/sighting/${encodeURIComponent(e.id)}`));
       q('.del', row).addEventListener('click', async () => {
         if (!confirm('Delete this sighting from the log? The recording is kept.')) return;
         try { await api(`/api/smart/log/entries/${encodeURIComponent(e.id)}`, {method: 'DELETE'}); row.remove(); }

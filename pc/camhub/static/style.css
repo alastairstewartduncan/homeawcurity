@@ -149,7 +149,7 @@ main { padding: 20px; max-width: 1440px; margin: 0 auto; }
 .empty { padding: 40px; text-align: center; color: var(--muted); }
 
 .player { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.85); display: flex; flex-direction: column; }
-.player video { flex: 1; width: 100%; min-height: 0; background: #000; }
+.player .stage { flex: 1; width: 100%; min-height: 0; background: #000; }
 .player-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--panel); }
 .player-bar .title { flex: 1; min-width: 150px; }
 
@@ -600,7 +600,7 @@ h2.has-help { display: flex; align-items: center; gap: 6px; }
   .player { inset: 0 0 auto 0; height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); overflow-y: auto; }
   #player { overflow: hidden; }
   .player > .player-top, .player > .player-bar { flex: none; }
-  .player > video { flex: 1 1 0; min-height: 0; height: auto; width: 100%; object-fit: contain; }
+  .player > .stage { flex: 1 1 0; min-height: 0; height: auto; width: 100%; }
   #player .player-bar { flex-wrap: nowrap; }
   #player .player-bar button { min-width: 0; }
   .player-bar button span, .player-bar #describe { overflow: hidden; text-overflow: ellipsis; }
@@ -652,3 +652,74 @@ h2.has-help { display: flex; align-items: center; gap: 6px; }
 .offline-bar .ob-txt small { display: block; color: var(--muted); }
 .offline-bar .ob-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: ob-pulse 1.6s infinite; }
 @keyframes ob-pulse { 50% { opacity: .35; } }
+
+/* ---- Zooming into recordings and photos (zoom.js) ---- */
+.stage { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.stage > video, .stage > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+  background: #000; will-change: transform; -webkit-user-drag: none; }
+.stage.zoomed { cursor: grab; }
+.stage.zoomed:active { cursor: grabbing; }
+.zoom-tools { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; gap: 6px; align-items: center; }
+.zoom-tools button { display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; padding: 7px 12px;
+  background: rgba(8,12,24,.72); color: #fff; border: 1px solid rgba(255,255,255,.18);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.zoom-tools .icon-btn { padding: 7px; }
+.zoom-tools .p-play { display: none; }
+.zoom-tools .paused .p-play { display: inline; }
+.zoom-tools .paused .p-pause { display: none; }
+#zoom-play svg.i { fill: currentColor; }
+#zoom-play .p-pause { fill: none; stroke-width: 3; }
+.stage-msg { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 2;
+  max-width: min(92%, 460px); display: flex; flex-direction: column; gap: 4px; text-align: center;
+  padding: 12px 16px; border-radius: 14px; background: rgba(8,12,24,.8); color: #fff;
+  border: 1px solid rgba(255,255,255,.14); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.stage-msg span { font-size: 14px; color: #c9d3e6; }
+.stage-msg .rec-dot { align-self: center; width: 10px; height: 10px; border-radius: 50%; background: var(--rec);
+  animation: rec-blink 1.2s infinite; }
+@keyframes rec-blink { 50% { opacity: .25; } }
+#watch-live { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.photo-view { z-index: 26; }
+.photo-view .player-top a.icon-btn { display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+.photo-bar { gap: 14px; }
+.photo-bar button { flex: none !important; padding: 8px 12px !important; }
+.photo-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+img.zoomable { cursor: zoom-in; }
+.toast.tappable { cursor: pointer; }
+.toast.tappable:hover { border-color: var(--accent); }
+.clip .badge.parcel { left: auto; right: 6px; background: var(--ok); color: #03271a; }
+#live .cam.flash { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow .3s; }
+
+/* ---- Today at a glance (Live tab) ---- */
+.glance { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.glance-label { font-weight: 700; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
+.glance-item { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px; border-radius: 99px;
+  background: var(--panel); border: 1px solid var(--line); color: var(--text); box-shadow: var(--shadow); }
+.glance-item svg.i { width: 20px; height: 20px; padding: 5px; border-radius: 50%; box-sizing: content-box;
+  background: var(--panel-2); color: var(--muted); }
+.glance-item b { font-size: 18px; font-variant-numeric: tabular-nums; line-height: 1; }
+.glance-item span { color: var(--muted); font-size: 14px; }
+.glance-item:hover { border-color: var(--accent); }
+.glance-item.some.person svg.i { background: rgba(251,191,36,.18); color: var(--warn); }
+.glance-item.some.vehicle svg.i { background: var(--accent-soft); color: var(--accent); }
+.glance-item.some.parcel svg.i { background: rgba(52,211,153,.16); color: var(--ok); }
+.glance-item.off { opacity: .6; box-shadow: none; }
+.glance-item .g-today { display: none; font-style: normal; }
+@media (max-width: 760px) {
+  .glance { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .glance.hidden { display: none; }
+  .glance-label { display: none; }
+  .glance-item { flex-direction: column; gap: 2px; padding: 8px 4px; border-radius: 14px; min-width: 0; }
+  .glance-item svg.i { display: none; }
+  .glance-item b { font-size: 22px; }
+  .glance-item span { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .photo-hint { display: none; }
+  .glance-item .g-today { display: inline; }
+  /* All, People, Cars, Parcels: tighter, and scrolls sideways if it still doesn't fit. */
+  .rec-tools { min-width: 0; max-width: 100%; }
+  .rec-tools #filter { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .rec-tools #filter::-webkit-scrollbar { display: none; }
+  .rec-tools #filter button { padding: 6px 10px; flex: none; }
+  /* Newer and Older as arrows only, leaving room for Live (and Describe). */
+  #player .player-bar #prev, #player .player-bar #next { flex: none; padding: 8px 12px; }
+  #player .player-bar #prev span, #player .player-bar #next span { display: none; }
+}

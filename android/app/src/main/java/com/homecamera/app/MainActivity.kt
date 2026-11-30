@@ -109,9 +109,14 @@ class MainActivity : AppCompatActivity() {
                 val w = web
                 when {
                     fullView != null -> exitFullScreen()
-                    w != null && w.url?.contains("#clip=") == true ->
-                        w.evaluateJavascript("document.getElementById('close').click()", null)
-                    w != null && w.canGoBack() -> w.goBack()
+                    // The page closes what's open on top (a photo, a recording, picking several).
+                    w != null -> w.evaluateJavascript(
+                        "(function(){try{return !!(window.appBack&&window.appBack())}catch(e){return false}})()"
+                    ) { handled ->
+                        if (handled == "true") return@evaluateJavascript
+                        if (w.url?.contains("#clip=") == true) w.evaluateJavascript("document.getElementById('close').click()", null)
+                        else if (w.canGoBack()) w.goBack() else finish()
+                    }
                     else -> finish()
                 }
             }
@@ -133,7 +138,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val clip = intent.getStringExtra(MonitorService.EXTRA_CLIP) ?: return
-        if (web != null) web?.loadUrl(pageFor(clip)) else showWeb(clip)
+        val w = web
+        if (w == null) {
+            showWeb(clip)
+            return
+        }
+        // The page is already open: ask it to go straight to the recording (or summary), which
+        // also works when the same alert is tapped twice. An older page without that reloads.
+        val safe = clip.filter { it.isLetterOrDigit() || it in "_-=:" }
+        w.evaluateJavascript(
+            "(function(){try{return !!(window.openTarget&&window.openTarget('$safe'))}catch(e){return false}})()"
+        ) { ok -> if (ok != "true") w.loadUrl(pageFor(clip)) }
     }
 
     // ---- first run: where is the recorder? -----------------------------------
@@ -987,6 +1002,12 @@ class MainActivity : AppCompatActivity() {
                 val t = tv ?: TvCast(this@MainActivity).also { tv = it }
                 t.show(url, title, live)
             }
+        }
+
+        /** Export as evidence: fetch the zip the PC makes and open the share sheet with it. */
+        @JavascriptInterface
+        fun shareFile(url: String) {
+            Downloads.share(this@MainActivity, prefs, url)
         }
 
         @JavascriptInterface

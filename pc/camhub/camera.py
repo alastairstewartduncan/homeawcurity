@@ -1050,7 +1050,15 @@ class Camera:
                 self._hires_last = (time.monotonic(), sharpest, img)
             return img
 
-    def _make_hires(self, timeout, sharpest):
+    def hires_burst(self, timeout=10):
+        """The last few full quality pictures (up to five, a tenth of a second or so apart),
+        oldest first. In the dark these are averaged (nightvision.stack) to read the number
+        plate of a vehicle standing still: the grain differs from picture to picture, the
+        plate doesn't."""
+        with self._hires_lock:
+            return self._make_hires(timeout, False, burst=True) or []
+
+    def _make_hires(self, timeout, sharpest, burst=False):
         with self._lock:
             if not self.stream_online or not self.preroll.gops:
                 return None
@@ -1074,7 +1082,16 @@ class Camera:
             return None
         # Every third picture of the last second or so: the sharpest of up to five (someone
         # walking, or the camera still settling after a turn or zoom, blurs some of them).
-        pick = starts[-5:] if sharpest else starts[-1:]
+        pick = starts[-5:] if (sharpest or burst) else starts[-1:]
+        if burst:
+            masks = self.privacy_recent()
+            frames = []
+            for i, a in enumerate(pick):
+                b = pick[i + 1] if i + 1 < len(pick) else len(out)
+                cand = cv2.imdecode(np.frombuffer(out[a:b], np.uint8), cv2.IMREAD_COLOR)
+                if cand is not None and cand.size:
+                    frames.append(privacy.apply_to_frame(cand, masks))
+            return frames
         img, best = None, -1.0
         for i, a in enumerate(pick):
             b = pick[i + 1] if i + 1 < len(pick) else len(out)

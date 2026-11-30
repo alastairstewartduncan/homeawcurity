@@ -171,8 +171,8 @@ class SightingLog:
             fu = facemod.unit(face)
             for r in rows:
                 f = _vec(r["face"])
-                if f is None:
-                    continue
+                if f is None or len(f) != len(fu):
+                    continue    # no face, or one saved by the older face model
                 s = float(f @ fu)
                 if s < FACE_DIFFERENT:
                     face_vetoes.add(r["grp"])
@@ -464,7 +464,7 @@ class SightingLog:
             fu = facemod.unit(face)
             for r in rows:
                 f = _vec(r["face"])
-                if f is not None:
+                if f is not None and len(f) == len(fu):
                     s = float(f @ fu)
                     if s >= PHOTO_FACE:
                         scores[r["grp"]] = max(scores.get(r["grp"], 0.0), 1.0 + s)

@@ -180,6 +180,8 @@
       <p class="muted" style="margin-top:0">Add the people who live here or visit often. With face recognition on, you get
         a <b>stranger</b> alert instead of "person seen", and no alert at all for the people you've named.
         Faces are recognised on this PC. No pictures are sent anywhere.</p>
+      ${data.models && data.models.faces === 'ArcFace' ? `<p class="muted small" style="margin-top:0">Using the ArcFace face model,
+        which knows faces that are small, side-on or in the dark. Dark pictures are brightened before faces and plates are read.</p>` : ''}
       ${data.faces_available ? '' : `<p class="warn-box">Face recognition isn't installed on this PC yet. Install the newest
         HomeCameraSetup.exe and it will be added.</p>`}
       <div class="smart-opts">

@@ -1,8 +1,15 @@
 """Recognising family faces and your own cars, all on this PC.
 
-Faces: OpenCV's YuNet finds faces and SFace turns each one into 128 numbers. Two pictures of
-the same person give similar numbers, so a new face is compared with the faces you have named.
-Both models are small ONNX files kept in pc/models (downloaded by the installer).
+Faces: OpenCV's YuNet finds faces, then ArcFace (InsightFace's ResNet-50, trained on 600,000
+people, run with ONNX Runtime) turns each one into 512 numbers. Two pictures of the same person
+give similar numbers, so a new face is compared with the faces you have named. It is far better
+than the older SFace model at small, side-on, blurred and dark faces, as a doorway camera sees
+them. Each face is read twice, as it is and mirrored, and the two averaged: steadier still.
+If the ArcFace file is missing, SFace (128 numbers) is used as before. Faces saved with the
+other model are worked out again from their photos when the app starts (see
+KnownStore.upgrade_faces), so the family you've named are still known.
+All the models are ONNX files kept in pc/models (downloaded by the installer). The InsightFace
+model is for non-commercial use, which a home camera is.
 
 Cars: the colours of the car (hue and saturation by day, brightness at night, when the camera
 sees in black and white) are compared with the cars you have marked as yours. This is a good
@@ -22,15 +29,19 @@ import time
 import cv2
 import numpy as np
 
+from . import nightvision
 from .detector import MODEL_DIR
 
 log = logging.getLogger("camhub.faces")
 
 FACE_DETECT = os.path.join(MODEL_DIR, "face_detection_yunet_2023mar.onnx")
 FACE_RECOGNISE = os.path.join(MODEL_DIR, "face_recognition_sface_2021dec.onnx")
+FACE_ARCFACE = os.path.join(MODEL_DIR, "w600k_r50.onnx")
 
-# How alike two faces must be (cosine similarity of SFace features) to count as the same person.
-# OpenCV suggests 0.363; "strict" asks for more.
+# How alike two faces must be (cosine similarity of the features) to count as the same person.
+# OpenCV suggests 0.363 for SFace. ArcFace puts two different people nearer 0 (about 0.05, and
+# rarely over 0.3) and the same person higher than SFace does, so the same numbers are safe
+# for both and ArcFace simply clears them more often for the right person.
 FACE_MATCH = {"relaxed": 0.34, "normal": 0.40, "strict": 0.48}
 # How alike two cars' colours must be (0 to 1).
 CAR_MATCH = {"relaxed": 0.55, "normal": 0.65, "strict": 0.75}
@@ -68,31 +79,89 @@ def unit(v):
     return v / n if n > 0 else v
 
 
+def same_kind(feats, feature):
+    """The saved face features that can be compared with `feature`: made by the same model
+    (the same number of numbers). Faces saved by an older model are left out until they are
+    worked out again. Returns a 2D array (maybe with no rows)."""
+    n = len(feature)
+    rows = [f for f in feats if f is not None and len(f) == n]
+    return np.float32(rows).reshape(len(rows), n)
+
+
+def best_like(feats, feature, default=-1.0):
+    """The highest likeness between `feature` and any of feats of the same kind."""
+    arr = same_kind(feats, feature)
+    return float(np.max(arr @ unit(feature))) if len(arr) else default
+
+
+class ArcFace:
+    """InsightFace's ArcFace ResNet-50 (w600k_r50.onnx) on ONNX Runtime: 512 numbers per face
+    from the same 112 x 112 aligned face SFace uses."""
+
+    name = "ArcFace"
+    dim = 512
+
+    def __init__(self, path):
+        import onnxruntime as ort
+        opts = ort.SessionOptions()
+        # Half the PC's cores at most (2 to 4): quick enough, without starving recording.
+        opts.intra_op_num_threads = max(2, min(4, (os.cpu_count() or 4) // 2))
+        self.sess = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+        self.input = self.sess.get_inputs()[0].name
+
+    def feature(self, aligned, mirror=True):
+        """aligned: the 112 x 112 BGR face from FaceRecognizerSF.alignCrop. mirror: read it
+        mirrored too and average the two (steadier for small or side-on faces)."""
+        out = []
+        for img in ((aligned, aligned[:, ::-1]) if mirror else (aligned,)):
+            blob = ((img[:, :, ::-1].astype(np.float32) - 127.5) / 127.5).transpose(2, 0, 1)[None]
+            out.append(unit(self.sess.run(None, {self.input: np.ascontiguousarray(blob)})[0]))
+        return unit(sum(out))
+
+
 class FaceEngine:
     """Finds faces in a picture and works out their 128-number fingerprint."""
 
-    def __init__(self, detect_path=FACE_DETECT, recognise_path=FACE_RECOGNISE):
+    def __init__(self, detect_path=FACE_DETECT, recognise_path=FACE_RECOGNISE, arcface_path=FACE_ARCFACE):
         self._det = None
         self._rec = None
+        self._arc = None
+        self.name, self.dim = "SFace", 128
         self._lock = threading.Lock()
         if not (os.path.exists(detect_path) and os.path.exists(recognise_path)):
             log.warning("Face recognition models not found in %s, so faces can't be recognised", MODEL_DIR)
             return
         try:
             self._det = cv2.FaceDetectorYN.create(detect_path, "", (320, 320), 0.75, 0.3, 50)
+            # SFace's aligner lines each face up (eyes, nose, mouth) for whichever model reads it.
             self._rec = cv2.FaceRecognizerSF.create(recognise_path, "")
             log.info("Face recognition models loaded")
         except (cv2.error, AttributeError) as e:
             self._det = self._rec = None
             log.error("Could not load the face recognition models: %s", e)
+            return
+        if arcface_path and os.path.exists(arcface_path):
+            try:
+                self._arc = ArcFace(arcface_path)
+                self.name, self.dim = ArcFace.name, ArcFace.dim
+                log.info("Using the ArcFace face model")
+            except Exception as e:      # onnxruntime missing or the file damaged: SFace still works
+                self._arc = None
+                log.error("Could not load the ArcFace face model, so using SFace: %s", e)
 
     @property
     def available(self):
         return self._rec is not None
 
+    def _feature(self, aligned, size=0):
+        if self._arc is not None:
+            # A big clear face reads the same mirrored: once is enough, and twice as quick.
+            return self._arc.feature(aligned, mirror=size < GOOD_FACE_PX * 2)
+        return unit(self._rec.feature(aligned))
+
     def faces(self, img, max_side=960):
         """All faces in a picture: [{"box": (x, y, w, h) in pixels of img, "score", "size",
-        "feature": 128 numbers (unit length), "crop": small JPEG of the face}]."""
+        "feature": 512 numbers (128 with SFace), unit length, "crop": small JPEG of the face}]."""
         if not self.available or img is None or img.size == 0:
             return []
         h, w = img.shape[:2]
@@ -110,7 +179,7 @@ class FaceEngine:
                 if size < MIN_FACE_PX * 0.6:
                     continue
                 aligned = self._rec.alignCrop(img, row)
-                feature = unit(self._rec.feature(aligned))
+                feature = self._feature(aligned, size)
                 out.append({"box": (x, y, fw, fh), "score": float(row[14]), "size": size,
                             "feature": feature, "crop": face_crop(img, (x, y, fw, fh))})
         return out
@@ -140,8 +209,8 @@ def enhance(img, want=320):
     """Makes a small, dark or grainy picture of a head easier to recognise.
 
     - Enlarged (up to 4 times) with smooth resampling, so the face finder sees enough of it.
-    - At night (black and white infrared) or in the dark: the brightness is spread out locally
-      (CLAHE), and the grain the camera adds in the dark is smoothed away.
+    - At night (black and white infrared) or in the dark: brightened just enough, the
+      brightness spread out locally and the grain smoothed away (nightvision.brighten).
     - Sharpened a little (unsharp mask), to undo some of the blur from enlarging.
 
     Returns (picture, how much it was enlarged)."""
@@ -149,19 +218,9 @@ def enhance(img, want=320):
     scale = max(1.0, min(4.0, want / max(1, max(h, w))))
     out = cv2.resize(img, (int(round(w * scale)), int(round(h * scale))), interpolation=cv2.INTER_CUBIC) \
         if scale > 1.0 else img.copy()
-    night = is_night(img)
-    lab = cv2.cvtColor(out, cv2.COLOR_BGR2LAB)
-    light = lab[:, :, 0]
-    dark = float(light.mean()) < 90
-    if night or dark:
-        light = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(4, 4)).apply(light)
-        if float(light.mean()) < 70:
-            # Still dark: lift the shadows more than the highlights.
-            lut = np.uint8([min(255, int(255 * (i / 255) ** 0.7)) for i in range(256)])
-            light = cv2.LUT(light, lut)
-        lab[:, :, 0] = light
-        out = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
-        out = cv2.fastNlMeansDenoisingColored(out, None, 6, 6, 5, 15)
+    if is_night(img) or nightvision.is_dark(out):
+        # Shadows lifted by just enough, local contrast, grain smoothed, sharpened (nightvision).
+        return nightvision.brighten(out), scale
     blur = cv2.GaussianBlur(out, (0, 0), 1.2)
     out = cv2.addWeighted(out, 1.5, blur, -0.5, 0)
     return out, scale
@@ -323,6 +382,7 @@ class KnownStore:
             p.setdefault("bodies", [])
             p.setdefault("not_faces", [])
         self._body_cache = {}    # body picture id -> its numbers, unpacked
+        self.engine = None       # the face model, once upgrade_faces has run
 
     def _read(self, name, default):
         try:
@@ -476,6 +536,13 @@ class KnownStore:
         """auto: learnt by itself (learning.py). Those are the first to make room, and only
         AUTO_KEEP of them are kept, so the photos you chose stay."""
         from .learning import AUTO_KEEP
+        dim = getattr(self.engine, "dim", None)
+        if dim and len(feature) != dim:
+            # Saved by the older face model (a question asked before an update): work it out
+            # again from its photo, so it can be compared with the rest.
+            again = self._refeature(pic or crop_jpeg)
+            if again is not None:
+                feature = again
         with self._lock:
             p = self._find("people", person_id)
             if not p:
@@ -494,7 +561,8 @@ class KnownStore:
                 self._drop_pic(p["faces"].pop(0).get("pic"))
             # A face you've now said is them is no longer "not them".
             feat = unit(feature)
-            p["not_faces"] = [n for n in p.get("not_faces", []) if float(np.dot(np.float32(n), feat)) < 0.9]
+            p["not_faces"] = [n for n in p.get("not_faces", [])
+                              if len(n) != len(feat) or float(np.dot(np.float32(n), feat)) < 0.9]
             self.save()
             return f
 
@@ -532,10 +600,10 @@ class KnownStore:
             for p in self.known["people"]:
                 if not p["faces"]:
                     continue
-                feats = np.float32([f["feature"] for f in p["faces"]])
-                sim = float(np.max(feats @ feature))
-                nots = p.get("not_faces") or []
-                if nots and float(np.max(np.float32(nots) @ feature)) >= max(sim, 0.5):
+                sim = best_like([f["feature"] for f in p["faces"]], feature)
+                if sim <= -1.0:
+                    continue    # only faces saved by another model, not yet worked out again
+                if best_like(p.get("not_faces") or [], feature) >= max(sim, 0.5):
                     continue
                 if sim > best_sim:
                     best, best_sim = p, sim
@@ -601,7 +669,8 @@ class KnownStore:
         for b in p.get("bodies", []):
             f = self._body_feature(b)
             if f is not None:
-                out.append({"feature": f, "clothes": b.get("clothes"), "night": b.get("night")})
+                out.append({"feature": f, "clothes": b.get("clothes"), "night": b.get("night"),
+                            "time": b.get("time")})
         return out
 
     @staticmethod
@@ -629,6 +698,75 @@ class KnownStore:
         best, p = scores[0]
         second = scores[1][0] if len(scores) > 1 else 0.0
         return (p if best >= threshold else None), best, second
+
+    # ---- a newer face model ----
+
+    def _refeature(self, pic_or_jpeg):
+        """The face in a saved face photo (a file name in pics, or JPEG bytes), worked out by
+        the current face model. None if no face is found in it."""
+        if self.engine is None or not self.engine.available or not pic_or_jpeg:
+            return None
+        data = pic_or_jpeg
+        if isinstance(pic_or_jpeg, str):
+            path = self.pic_path(pic_or_jpeg)
+            if not path:
+                return None
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError:
+                return None
+        img = decode_image(data)
+        if img is None:
+            return None
+        found = self.engine.faces(img, max_side=max(img.shape[:2]))
+        if not found and hasattr(self.engine, "faces_sharpened"):
+            found = self.engine.faces_sharpened(img)
+        if not found:
+            return None
+        # The photo is centred on the face it was taken for.
+        H, W = img.shape[:2]
+        f = min(found, key=lambda f: abs(f["box"][0] + f["box"][2] / 2 - W / 2)
+                + abs(f["box"][1] + f["box"][3] / 2 - H / 2) - f["size"] * 0.5)
+        return unit(f["feature"])
+
+    def upgrade_faces(self, engine):
+        """Faces saved by another face model (after an update to a better one) are worked out
+        again from their photos, so the family are still known. Faces whose photo has gone,
+        or shows no face the new model can find, are kept but not used until they're replaced.
+        Faces you said weren't someone have no photo, so those saved by the old model are
+        dropped. Returns (worked out again, couldn't be)."""
+        self.engine = engine
+        dim = getattr(engine, "dim", None)
+        if not dim or not engine.available:
+            return 0, 0
+        done = failed = 0
+        with self._lock:
+            # (Faces already tried that had no face the new model could find aren't tried again.)
+            jobs = [(p, f) for p in self.known["people"] for f in p["faces"]
+                    if len(f["feature"]) != dim and not f.get("old_model")]
+            jobs += [(None, s) for s in self.seen if s.get("feature") is not None
+                     and len(s["feature"]) != dim and not s.get("old_model")]
+            nots = sum(1 for p in self.known["people"] for n in p.get("not_faces", []) if len(n) != dim)
+        if not jobs and not nots:
+            return 0, 0
+        log.info("Working out %d saved faces again with the %s model", len(jobs), engine.name)
+        for _, item in jobs:
+            feat = self._refeature(item.get("pic"))
+            with self._lock:
+                if feat is None:
+                    failed += 1
+                    item["old_model"] = True
+                    continue
+                item["feature"] = [round(float(v), 5) for v in feat]
+                item.pop("old_model", None)
+                done += 1
+        with self._lock:
+            for p in self.known["people"]:
+                p["not_faces"] = [n for n in p.get("not_faces", []) if len(n) == dim]
+            self.save()
+        log.info("Faces worked out again: %d; couldn't be: %d", done, failed)
+        return done, failed
 
     @property
     def has_bodies(self):

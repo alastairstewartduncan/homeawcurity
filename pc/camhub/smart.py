@@ -72,6 +72,7 @@ DEFAULT_SMART = {
         "strictness": "normal",       # relaxed, normal, strict
         "no_face": "alert",           # when no face can be seen: "alert" (person seen) or "quiet"
         "wait_seconds": 12,           # how long to look for a face before deciding
+        "only_unknown": True,         # lines and loitering stay quiet for family too
     },
     "vehicles": {
         "enabled": False,
@@ -198,6 +199,8 @@ def clean_settings(body, current):
             out["faces"]["no_face"] = f["no_face"]
         if "wait_seconds" in f:
             out["faces"]["wait_seconds"] = int(_num(f["wait_seconds"], 3, 60, 12, int))
+        if "only_unknown" in f:
+            out["faces"]["only_unknown"] = bool(f["only_unknown"])
     v = body.get("vehicles")
     if isinstance(v, dict):
         if "enabled" in v:
@@ -541,6 +544,10 @@ class CameraWatcher:
         self.last_people_boxes = []
         self.frame = None
         self.was_turning = False
+        # Line and loitering alerts about people, waiting to know who they are (only_unknown):
+        # {"tracks", "send", "until"}
+        self.held = []
+        self.now = 0.0
 
     @property
     def name(self):
@@ -573,6 +580,7 @@ class CameraWatcher:
         checked; lines, areas, parcels and cars wait until it's back where it was."""
         with self._lock:
             self.frame = frame
+            self.now = now
             if follow:
                 if objects is not None:
                     people = [o for o in objects if o["kind"] == "person"]
@@ -868,6 +876,7 @@ class CameraWatcher:
 
     def _check_visit(self, now):
         v = self.visit
+        self._release(now)
         if v is None:
             return
         if not v["decided"] and now >= v["deadline"]:
@@ -1028,7 +1037,7 @@ class CameraWatcher:
                              "Tap to see their visits.", picture, extra)
             return
         if confirmed:
-            title, msg = f"{self.name}: stranger", "Someone you haven't named is at the camera. Tap to watch."
+            title, msg = f"{self.name}: unknown visitor", "Someone it doesn't recognise is here. Tap to watch."
         else:
             title, msg = f"{self.name}: person seen", "Their face couldn't be seen, so it may be family. Tap to watch."
         self.cam.add_seen("Stranger" if confirmed else "Person")
@@ -1133,20 +1142,65 @@ class CameraWatcher:
     # ---- lines, areas and parcels ----
 
     def _line_event(self, ln, track, frame):
-        who = "Someone" if track["kind"] == "person" else "A vehicle"
+        person = track["kind"] == "person"
         self.cam.add_seen(f"Crossed {ln['name']}")
-        self.hub.publish_photo(self, "line_crossed", f"{self.name}: {ln['name']}",
-                               f"{who} crossed {ln['name']}.", frame, {"boxes": [track["box"]], "line": ln},
-                               {"rule": ln["name"], "what": track["kind"], "person": track["kind"] == "person"})
+
+        def send(family=None):
+            who = family_words(family) if family else "Someone" if person else "A vehicle"
+            extra = {"rule": ln["name"], "what": track["kind"], "person": person}
+            if family:
+                extra.update(alert=False, family=True, known_people=family)
+            self.hub.publish_photo(self, "line_crossed", f"{self.name}: {ln['name']}",
+                                   f"{who} crossed {ln['name']}.", frame, {"boxes": [track["box"]], "line": ln}, extra)
+        self._person_rule([track["id"]] if person else None, send)
 
     def _loiter_event(self, ar, objs, seconds, frame):
         kind = "person" if any(o["kind"] == "person" for o in objs) else "vehicle"
-        who = "Someone" if kind == "person" else "A vehicle"
         self.cam.add_seen(f"Loitering by {ar['name']}")
-        self.hub.publish_photo(self, "loitering", f"{self.name}: loitering by {ar['name']}",
-                               f"{who} has been by {ar['name']} for {fmt_secs(seconds)}.", frame,
-                               {"boxes": [o["box"] for o in objs], "area": ar["points"]},
-                               {"rule": ar["name"], "what": kind, "seconds": int(seconds), "person": kind == "person"})
+
+        def send(family=None):
+            who = family_words(family) if family else "Someone" if kind == "person" else "A vehicle"
+            extra = {"rule": ar["name"], "what": kind, "seconds": int(seconds), "person": kind == "person"}
+            if family:
+                extra.update(alert=False, family=True, known_people=family)
+            self.hub.publish_photo(self, "loitering", f"{self.name}: loitering by {ar['name']}",
+                                   f"{who} has been by {ar['name']} for {fmt_secs(seconds)}.", frame,
+                                   {"boxes": [o["box"] for o in objs], "area": ar["points"]}, extra)
+        tracks = None
+        if kind == "person" and all(o["kind"] == "person" for o in objs):
+            tracks = [t["id"] if t else None for t in (self.tracker.track_of(o["box"]) for o in objs)]
+        self._person_rule(tracks, send)
+
+    # ---- family stay quiet (faces.only_unknown) ----
+
+    def _person_rule(self, tracks, send):
+        """A line or loitering alert about people. With "only alert for people it doesn't
+        recognise" on, it waits for the face check: family is quiet, anyone else alerts."""
+        if not tracks or None in tracks or not self.hub.only_unknown():
+            send()
+            return
+        wait = self.hub.settings["faces"]["wait_seconds"] + 3
+        self.held.append({"tracks": tracks, "send": send, "until": self.now + wait})
+        self._release(self.now)
+
+    def _release(self, now):
+        """Sends the held line and loitering alerts whose people are known (quietly), or are
+        clearly not family, or have waited long enough."""
+        if not self.held:
+            return
+        v = self.visit
+        keep = []
+        for h in self.held:
+            trs = [v["tracks"].get(t) if v is not None else None for t in h["tracks"]]
+            names = [tr["known"] if tr else None for tr in trs]
+            if all(names):
+                h["send"](sorted(set(names)))
+            elif any(tr and tr["unknown_faces"] for tr in trs) or (v is not None and v["decided"]) \
+                    or now >= h["until"]:
+                h["send"]()
+            else:
+                keep.append(h)
+        self.held = keep
 
     def _parcel_event(self, result, frame, area):
         if result == "arrived":
@@ -1177,6 +1231,13 @@ class CameraWatcher:
     def clear_parcel(self):
         with self._lock:
             self.parcel.clear()
+
+
+def family_words(names):
+    names = list(names or [])
+    if not names:
+        return "Someone"
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def fmt_secs(s):
@@ -1316,6 +1377,26 @@ class SmartHub:
         """Knowing family by build, height and clothes. Builds on face recognition, which is
         how it learns who is who."""
         return self.faces_on() and bool(self.settings["bodies"]["enabled"]) and self.body_engine.available
+
+    def only_unknown(self):
+        """Line and loitering alerts about people wait for the face check, and stay quiet for
+        family, like the "person seen" alert does."""
+        return self.faces_on() and bool(self.settings["faces"].get("only_unknown", True)) \
+            and self.store.has_people
+
+    def family_in_picture(self, jpeg):
+        """The name of someone in the family whose face is clear in this picture, or None.
+        Used for the Ring doorbell's own motion alerts."""
+        if not jpeg or not self.only_unknown():
+            return None
+        img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return None
+        f = self.engine.largest_face(img)
+        if f is None or f["size"] < facemod.MIN_FACE_PX or f.get("score", 1) < 0.85:
+            return None
+        who, _ = self.store.match_face(f["feature"], facemod.FACE_MATCH[self.settings["faces"]["strictness"]])
+        return who["name"] if who else None
 
     def visitors_on(self):
         return self.faces_on() and bool(self.settings["visitors"]["enabled"])

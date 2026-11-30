@@ -30,12 +30,18 @@ function renderPresencePill(p) {
   pill.title = p.reason + (p.mode !== 'auto' ? ' (press to change)' : '. Press to change.');
 }
 
+// Tamper alerts carry a before and after picture.
+function problemPic(p) {
+  if (!p.picture || !String(p.picture).startsWith('/api/')) return '';
+  return ` <a class="problem-pic" href="${esc(p.picture)}" target="_blank" rel="noopener">See before and now</a>`;
+}
+
 function renderHealthBanner(problems) {
   const b = $('#health-banner');
   if (!b) return;
   b.classList.toggle('hidden', !problems || !problems.length);
   b.innerHTML = (problems || []).map(p =>
-    `<div><b>${esc(p.title)}</b> <span>${esc(p.message)}</span></div>`).join('');
+    `<div><b>${esc(p.title)}</b> <span>${esc(p.message)}</span>${problemPic(p)}</div>`).join('');
 }
 
 window.onAlertStatus = function (st) {
@@ -221,7 +227,7 @@ async function healthCard() {
   card.innerHTML = `<h2>Health alerts</h2>
     <p class="muted" style="margin-top:0">Your phone is told when something needs looking at, whether you're home or away.</p>
     <div class="problems">${h.problems.length ? h.problems.map(p =>
-      `<p class="warn-text"><b>${esc(p.title)}</b><br>${esc(p.message)}</p>`).join('') : '<p>Everything is working.</p>'}</div>
+      `<p class="warn-text"><b>${esc(p.title)}</b><br>${esc(p.message)}${problemPic(p)}</p>`).join('') : '<p>Everything is working.</p>'}</div>
     <div class="field"><label for="offline-min">Camera offline for (minutes)</label>
       <input type="number" id="offline-min" min="0" max="1440" value="${esc(s.camera_offline_minutes)}">
       <div class="hint">Alert when a camera has sent no video for this long. 0 turns it off.</div></div>
@@ -229,15 +235,28 @@ async function healthCard() {
       <input type="checkbox" id="disk-alerts" ${s.disk_alerts ? 'checked' : ''}></div>
     <div class="field"><label for="rec-alerts">A recording couldn't be saved</label>
       <input type="checkbox" id="rec-alerts" ${s.recording_alerts ? 'checked' : ''}></div>
+    <div class="field"><label for="tamper-alerts">Camera covered, blurred, blacked out or moved</label>
+      <input type="checkbox" id="tamper-alerts" ${s.tamper_alerts ? 'checked' : ''}>
+      <div class="hint">Alerts when a camera's picture suddenly goes black, is covered or smeared, or the
+        camera is knocked or turned, with a before and now picture. Slow changes (nightfall, fog, the
+        infrared switching on) and this PC turning the camera don't count.</div></div>
+    <div class="field"><label for="tamper-sens">How quickly</label>
+      <select id="tamper-sens">
+        <option value="low">Low: only after 45 seconds, big changes</option>
+        <option value="normal">Normal: after 20 seconds</option>
+        <option value="high">High: after 10 seconds, smaller changes</option>
+      </select></div>
     <p class="hint">The phone app also warns you itself if it can't reach this PC for 15 minutes,
       for example after a power cut. You can turn that off in the phone's notification settings
       ("Can't reach the PC").</p>
     <button class="primary save-health">Save</button>`;
+  $('#tamper-sens', card).value = s.tamper_sensitivity || 'normal';
   $('.save-health', card).addEventListener('click', async () => {
     try {
       await api('/api/health', {method: 'PUT', body: JSON.stringify({
         camera_offline_minutes: $('#offline-min', card).value,
-        disk_alerts: $('#disk-alerts', card).checked, recording_alerts: $('#rec-alerts', card).checked})});
+        disk_alerts: $('#disk-alerts', card).checked, recording_alerts: $('#rec-alerts', card).checked,
+        tamper_alerts: $('#tamper-alerts', card).checked, tamper_sensitivity: $('#tamper-sens', card).value})});
       toast('Health alert settings saved');
     } catch (e) { toast('Could not save: ' + e.message); }
   });

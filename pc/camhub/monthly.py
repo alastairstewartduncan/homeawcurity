@@ -53,7 +53,7 @@ ALERT_NAMES = {
     "ai_alert": "AI alerts", "tamper": "Camera tampering", "frost": "Frost",
     "problem:camera_offline": "Camera offline", "problem:disk_low": "Disk nearly full",
     "problem:disk_folder": "Recordings couldn't be saved", "problem:recording_failed": "Recording failed",
-    "problem:frost": "Frost warnings",
+    "problem:frost": "Frost warnings", "problem:camera_tamper": "Camera covered, blurred or moved",
 }
 # Listed one by one in the report (the rest are only counted).
 NOTABLE = ("stranger", "returning_stranger", "loitering", "line_crossed", "parcel_taken", "tamper",

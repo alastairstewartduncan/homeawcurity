@@ -1,0 +1,378 @@
+"""Sonoff switches, controlled on the home network only (no eWeLink cloud).
+
+Three ways a Sonoff can be talked to, all local:
+  lan      Normal eWeLink firmware with "LAN control" on. Commands go to port 8081, encrypted with
+           the switch's own device key (AES-128-CBC, key = MD5 of the device key). The switch
+           announces its state (on/off, temperature, humidity) over mDNS (_ewelink._tcp).
+  diy      Sonoff DIY mode: the same port 8081 API without encryption.
+  tasmota  Switches re-flashed with Tasmota: http://<ip>/cm?cmnd=Power%20On
+
+Finding switches uses mDNS on the local network; nothing leaves the house.
+"""
+import base64
+import hashlib
+import json
+import os
+import socket
+import struct
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+TIMEOUT = 6
+SERVICE = "_ewelink._tcp.local"
+
+
+class SonoffError(Exception):
+    pass
+
+
+# ---------- encryption (eWeLink LAN mode) ---------------------------------------------------
+
+def _cipher(device_key, iv):
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    key = hashlib.md5(str(device_key).encode()).digest()
+    return Cipher(algorithms.AES(key), modes.CBC(iv))
+
+
+def encrypt(device_key, payload, iv=None):
+    """Returns (data, iv), both base64 text, as the switch expects them."""
+    from cryptography.hazmat.primitives import padding
+
+    iv = iv or os.urandom(16)
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    p = padding.PKCS7(128).padder()
+    raw = p.update(raw) + p.finalize()
+    enc = _cipher(device_key, iv).encryptor()
+    data = enc.update(raw) + enc.finalize()
+    return base64.b64encode(data).decode(), base64.b64encode(iv).decode()
+
+
+def decrypt(device_key, data, iv):
+    from cryptography.hazmat.primitives import padding
+
+    try:
+        dec = _cipher(device_key, base64.b64decode(iv)).decryptor()
+        raw = dec.update(base64.b64decode(data)) + dec.finalize()
+        u = padding.PKCS7(128).unpadder()
+        return json.loads((u.update(raw) + u.finalize()).decode())
+    except Exception:
+        raise SonoffError("Couldn't read the switch's message. Check the device key.")
+
+
+# ---------- mDNS (finding switches and reading their state) ---------------------------------
+
+def _name(buf, i):
+    parts, jumped, end = [], False, None
+    for _ in range(64):
+        n = buf[i]
+        if n == 0:
+            i += 1
+            break
+        if n & 0xC0 == 0xC0:
+            if not jumped:
+                end = i + 2
+            i = ((n & 0x3F) << 8) | buf[i + 1]
+            jumped = True
+            continue
+        parts.append(buf[i + 1:i + 1 + n].decode(errors="replace"))
+        i += 1 + n
+    return ".".join(parts), (end if jumped else i)
+
+
+def parse_mdns(buf):
+    """Returns the records in an mDNS answer: [(name, type, value)]."""
+    out = []
+    try:
+        _, _, qd, an, ns, ar = struct.unpack("!6H", buf[:12])
+        i = 12
+        for _ in range(qd):
+            _, i = _name(buf, i)
+            i += 4
+        for _ in range(an + ns + ar):
+            name, i = _name(buf, i)
+            rtype, _, _, rdlen = struct.unpack("!HHIH", buf[i:i + 10])
+            i += 10
+            rd = buf[i:i + rdlen]
+            if rtype == 12:                      # PTR
+                val = _name(buf, i)[0]
+            elif rtype == 33:                    # SRV
+                val = (struct.unpack("!H", rd[4:6])[0], _name(buf, i + 6)[0])
+            elif rtype == 16:                    # TXT
+                val, j = {}, 0
+                while j < len(rd):
+                    n = rd[j]
+                    k, _, v = rd[j + 1:j + 1 + n].decode(errors="replace").partition("=")
+                    if k:
+                        val[k] = v
+                    j += 1 + n
+            elif rtype == 1 and rdlen == 4:      # A
+                val = socket.inet_ntoa(rd)
+            else:
+                val = None
+            out.append((name, rtype, val))
+            i += rdlen
+    except (struct.error, IndexError):
+        pass
+    return out
+
+
+def _query(name):
+    q = b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\x00"
+    return struct.pack("!6H", 0, 0, 1, 0, 0, 0) + q + struct.pack("!HH", 12, 1)
+
+
+_heard = {}            # device id -> {host, port, txt, time}: announcements picked up by listen()
+_sent = {}             # device id -> (on, time): the last command sent, while no announcement is newer
+_listening = threading.Lock()
+
+
+def _remember(buf, sender):
+    for rec in _devices_in(parse_mdns(buf), sender):
+        rec["time"] = time.time()
+        _heard[rec["id"]] = rec
+
+
+def listen():
+    """Keeps listening for switches announcing themselves (they do when they're switched, and every
+    so often). Some switches don't answer questions, so this is how their state is known."""
+    if not _listening.acquire(blocking=False):
+        return
+
+    def run():
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("", 5353))
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                         socket.inet_aton("224.0.0.251") + socket.inet_aton("0.0.0.0"))
+        except OSError:
+            return
+        while True:
+            try:
+                buf, addr = s.recvfrom(9000)
+                _remember(buf, addr[0])
+            except OSError:
+                time.sleep(5)
+            except Exception:
+                pass
+
+    threading.Thread(target=run, name="sonoff-mdns", daemon=True).start()
+
+
+def browse(wait=2.5, sock_factory=None):
+    """Asks the network for eWeLink switches. Returns {device id: {host, port, txt}}."""
+    s = (sock_factory or (lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM)))()
+    found = dict(_heard)
+    try:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        s.settimeout(0.3)
+        s.bind(("", 0))
+        for _ in range(2):
+            s.sendto(_query(SERVICE), ("224.0.0.251", 5353))
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            try:
+                buf, addr = s.recvfrom(9000)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            for rec in _devices_in(parse_mdns(buf), addr[0]):
+                rec["time"] = time.time()
+                found[rec["id"]] = rec
+    except OSError:
+        pass
+    finally:
+        s.close()
+    return found
+
+
+def _devices_in(records, sender):
+    txts = {n: v for n, t, v in records if t == 16 and isinstance(v, dict)}
+    srvs = {n: v for n, t, v in records if t == 33 and v}
+    addrs = {n: v for n, t, v in records if t == 1 and v}
+    for inst, txt in txts.items():
+        if SERVICE not in inst:
+            continue
+        dev_id = txt.get("id") or inst.split(".")[0].replace("eWeLink_", "")
+        port, target = srvs.get(inst, (8081, None))
+        yield {"id": dev_id, "host": addrs.get(target) or sender, "port": port or 8081, "txt": txt}
+
+
+def txt_state(txt, device_key=""):
+    """The switch's state from its mDNS announcement: {"switch": "on", ...}."""
+    data = "".join(txt.get(f"data{n}", "") for n in range(1, 5))
+    if not data:
+        return {}
+    if str(txt.get("encrypt", "")).lower() == "true":
+        if not device_key:
+            raise SonoffError("This switch needs its device key before it can be read.")
+        return decrypt(device_key, data, txt.get("iv", ""))
+    try:
+        return json.loads(data)
+    except ValueError:
+        return {}
+
+
+def find():
+    """Switches on the network, for the settings screen."""
+    out = []
+    for dev_id, rec in browse().items():
+        txt = rec["txt"]
+        enc = str(txt.get("encrypt", "")).lower() == "true"
+        out.append({"deviceid": dev_id, "host": rec["host"], "port": rec["port"],
+                    "type": txt.get("type") or "", "mode": "lan" if enc else "diy"})
+    return sorted(out, key=lambda d: d["host"])
+
+
+# ---------- commands --------------------------------------------------------------------------
+
+def _post(url, body):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            raw = r.read().decode() or "{}"
+    except urllib.error.HTTPError as err:
+        raise SonoffError(f"The switch answered with an error ({err.code}).")
+    except (urllib.error.URLError, socket.timeout, OSError) as err:
+        raise SonoffError(f"Couldn't reach the switch ({getattr(err, 'reason', err)}). "
+                          "Check its address and that it's powered.")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return {}
+
+
+def _get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
+            return json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as err:
+        if err.code == 401:
+            raise SonoffError("Tasmota refused the password.")
+        raise SonoffError(f"The switch answered with an error ({err.code}).")
+    except (urllib.error.URLError, socket.timeout, OSError) as err:
+        raise SonoffError(f"Couldn't reach the switch ({getattr(err, 'reason', err)}).")
+    except ValueError:
+        return {}
+
+
+ERRORS = {400: "The switch didn't understand the command.",
+          401: "The switch refused the command. Check the device key.",
+          403: "The switch refused the command (it may be busy). Try again.",
+          404: "The switch says that isn't its device ID.",
+          422: "The switch didn't accept that command."}
+
+
+def _check(res):
+    err = res.get("error", 0) if isinstance(res, dict) else 0
+    if err:
+        raise SonoffError(ERRORS.get(err, f"The switch reported error {err}."))
+    return res
+
+
+def _base(dev):
+    host = str(dev.get("host") or "").strip()
+    if not host:
+        raise SonoffError("Add the switch's address first (press Find).")
+    return host
+
+
+def _zeroconf(dev, path, data):
+    host = _base(dev)
+    port = int(dev.get("port") or 8081)
+    body = {"sequence": str(int(time.time() * 1000)), "deviceid": str(dev.get("deviceid") or ""),
+            "selfApikey": "123", "data": data}
+    if dev.get("mode", "lan") == "lan":
+        if not dev.get("device_key"):
+            raise SonoffError("Add the switch's device key first.")
+        body["data"], body["iv"] = encrypt(dev["device_key"], data)
+        body["encrypt"] = True
+    return _check(_post(f"http://{host}:{port}/zeroconf/{path}", body))
+
+
+def _tasmota(dev, cmd):
+    host = _base(dev)
+    q = {"cmnd": cmd}
+    if dev.get("username"):
+        q["user"] = dev["username"]
+        q["password"] = dev.get("device_key") or ""
+    return _get(f"http://{host}/cm?" + urllib.parse.urlencode(q))
+
+
+def switch(dev, on, outlet=""):
+    """Turns the switch (or one channel of a multi-channel switch) on or off."""
+    word = "on" if on else "off"
+    mode = dev.get("mode", "lan")
+    if mode == "tasmota":
+        n = str(int(outlet) + 1) if str(outlet).isdigit() else ""
+        _tasmota(dev, f"Power{n} {word.upper()}")
+    elif str(outlet).isdigit():
+        _zeroconf(dev, "switches", {"switches": [{"switch": word, "outlet": int(outlet)}]})
+    else:
+        _zeroconf(dev, "switch", {"switch": word})
+    if not str(outlet).isdigit():
+        _sent[str(dev.get("deviceid") or dev.get("host"))] = (on, time.time())
+    return f"{dev.get('name') or 'Sonoff'}: {word}"
+
+
+def state(dev, browse_fn=browse):
+    """{"on": bool or None, "channels": [bool], "temperature": float, "humidity": float}."""
+    mode = dev.get("mode", "lan")
+    out = {"on": None}
+    if mode == "tasmota":
+        res = _tasmota(dev, "Status 11").get("StatusSTS") or {}
+        powers = [k for k in sorted(res) if k.startswith("POWER")]
+        out["channels"] = [res[k] == "ON" for k in powers]
+        out["on"] = any(out["channels"]) if powers else None
+        for k, v in res.items():
+            if isinstance(v, dict):
+                if "Temperature" in v:
+                    out["temperature"] = v["Temperature"]
+                if "Humidity" in v:
+                    out["humidity"] = v["Humidity"]
+        return out
+    if mode == "diy":
+        try:
+            info = _zeroconf(dev, "info", {})
+            data = info.get("data")
+            data = json.loads(data) if isinstance(data, str) else (data or {})
+            return _from_params(data)
+        except SonoffError:
+            pass
+    rec = browse_fn().get(str(dev.get("deviceid") or ""))
+    sent = _sent.get(str(dev.get("deviceid") or dev.get("host")))
+    if rec is not None:
+        out = _from_params(txt_state(rec["txt"], dev.get("device_key")))
+        if sent and sent[1] > rec.get("time", 0) + 1:
+            out["on"] = sent[0]
+        return out
+    if sent:
+        return {"on": sent[0], "guessed": True}
+    raise SonoffError("The switch hasn't announced itself yet, so its state isn't known. "
+                      "Switching it once from here will show it.")
+
+
+def _from_params(p):
+    out = {"on": None}
+    if "switch" in p:
+        out["on"] = p["switch"] == "on"
+    if isinstance(p.get("switches"), list):
+        chans = sorted(p["switches"], key=lambda s: s.get("outlet", 0))
+        out["channels"] = [s.get("switch") == "on" for s in chans]
+        if out["on"] is None:
+            out["on"] = any(out["channels"])
+    for k, name in (("currentTemperature", "temperature"), ("temperature", "temperature"),
+                    ("currentHumidity", "humidity"), ("humidity", "humidity")):
+        v = p.get(k)
+        if v not in (None, "", "unavailable") and name not in out:
+            try:
+                out[name] = float(v)
+            except (TypeError, ValueError):
+                pass
+    return out

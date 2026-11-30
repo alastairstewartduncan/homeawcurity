@@ -1,0 +1,191 @@
+"""Sonoff switches on the home network, and rules that run at set times.  Run:  python -m pytest tests"""
+import datetime
+import http.server
+import json
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from camhub import homelinks, sonoff  # noqa: E402
+from camhub.homelinks import ActionError, run_action  # noqa: E402
+from test_homelinks import drain, rule, setup  # noqa: E402
+
+KEY = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+
+
+class FakeSonoff(http.server.BaseHTTPRequestHandler):
+    seen = []
+    answer = {"seq": 1, "error": 0}
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        FakeSonoff.seen.append((self.path, json.loads(self.rfile.read(n))))
+        self._send(FakeSonoff.answer)
+
+    def do_GET(self):
+        FakeSonoff.seen.append((self.path, None))
+        if "Status" in self.path:
+            self._send({"StatusSTS": {"POWER": "ON", "AM2301": {"Temperature": 9.5, "Humidity": 80}}})
+        else:
+            self._send({"POWER": "OFF"})
+
+    def _send(self, obj):
+        out = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+def fake():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeSonoff)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    FakeSonoff.seen = []
+    FakeSonoff.answer = {"seq": 1, "error": 0}
+    return srv, srv.server_address[1]
+
+
+def test_encrypt_round_trip():
+    data, iv = sonoff.encrypt(KEY, {"switch": "on"})
+    assert sonoff.decrypt(KEY, data, iv) == {"switch": "on"}
+    try:
+        sonoff.decrypt("wrong key", data, iv)
+        assert False
+    except sonoff.SonoffError:
+        pass
+
+
+def test_lan_mode_sends_encrypted_commands():
+    srv, port = fake()
+    try:
+        dev = {"kind": "sonoff", "name": "Garden", "host": "127.0.0.1", "port": port,
+               "deviceid": "100114a46d", "mode": "lan", "device_key": KEY}
+        assert run_action(dev, "on", "", {}) == "Garden: on"
+        path, body = FakeSonoff.seen[0]
+        assert path == "/zeroconf/switch" and body["encrypt"] is True and body["deviceid"] == "100114a46d"
+        assert sonoff.decrypt(KEY, body["data"], body["iv"]) == {"switch": "on"}
+        run_action(dev, "off", "1", {})
+        path, body = FakeSonoff.seen[1]
+        assert path == "/zeroconf/switches"
+        assert sonoff.decrypt(KEY, body["data"], body["iv"]) == {"switches": [{"switch": "off", "outlet": 1}]}
+        FakeSonoff.answer = {"seq": 2, "error": 401}
+        try:
+            run_action(dev, "on", "", {})
+            assert False
+        except ActionError as e:
+            assert "device key" in str(e)
+        try:
+            run_action(dict(dev, device_key=""), "on", "", {})
+            assert False
+        except ActionError as e:
+            assert "device key" in str(e)
+    finally:
+        srv.shutdown()
+
+
+def test_diy_and_tasmota():
+    srv, port = fake()
+    try:
+        diy = {"kind": "sonoff", "host": "127.0.0.1", "port": port, "deviceid": "x", "mode": "diy"}
+        run_action(diy, "on", "", {})
+        assert FakeSonoff.seen[0][1]["data"] == {"switch": "on"} and "encrypt" not in FakeSonoff.seen[0][1]
+        FakeSonoff.answer = {"seq": 3, "error": 0, "data": json.dumps({"switch": "off"})}
+        assert sonoff.state(diy) == {"on": False}
+
+        tas = {"kind": "sonoff", "host": f"127.0.0.1:{port}", "mode": "tasmota"}
+        run_action(tas, "on", "", {})
+        assert FakeSonoff.seen[-1][0] == "/cm?cmnd=Power+ON"
+        st = sonoff.state(tas)
+        assert st["on"] is True and st["temperature"] == 9.5 and st["humidity"] == 80
+    finally:
+        srv.shutdown()
+
+
+def test_flash_goes_on_off_on(monkeypatch):
+    calls = []
+    monkeypatch.setattr(sonoff, "switch", lambda dev, on, outlet="": calls.append(on))
+    monkeypatch.setattr(homelinks.time, "sleep", lambda s: None)
+    homelinks.sonoff_call({"kind": "sonoff"}, "flash", "")
+    assert calls == [True, False, True]
+
+
+def _label(name):
+    return b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\x00"
+
+
+def _rr(name, rtype, rdata):
+    return _label(name) + struct.pack("!HHIH", rtype, 0x8001, 120, len(rdata)) + rdata
+
+
+def test_mdns_answer_gives_state():
+    inst = "eWeLink_100114a46d._ewelink._tcp.local"
+    data, iv = sonoff.encrypt(KEY, {"switch": "on", "currentTemperature": "7.2", "currentHumidity": "88"})
+    txt = {"id": "100114a46d", "type": "th", "encrypt": "true", "iv": iv, "data1": data[:249],
+           "data2": data[249:]}
+    txt_raw = b"".join(bytes([len(f"{k}={v}")]) + f"{k}={v}".encode() for k, v in txt.items() if v)
+    host = "eWeLink_100114a46d.local"
+    pkt = (struct.pack("!6H", 0, 0x8400, 0, 3, 0, 1)
+           + _rr("_ewelink._tcp.local", 12, _label(inst))
+           + _rr(inst, 16, txt_raw)
+           + _rr(inst, 33, struct.pack("!HHH", 0, 0, 8081) + _label(host))
+           + _rr(host, 1, socket.inet_aton("192.168.0.77")))
+    recs = list(sonoff._devices_in(sonoff.parse_mdns(pkt), "192.168.0.1"))
+    assert len(recs) == 1 and recs[0]["host"] == "192.168.0.77" and recs[0]["id"] == "100114a46d"
+    dev = {"mode": "lan", "deviceid": "100114a46d", "device_key": KEY}
+    st = sonoff.state(dev, browse_fn=lambda: {r["id"]: r for r in recs})
+    assert st == {"on": True, "temperature": 7.2, "humidity": 88.0}
+    try:
+        sonoff.state(dict(dev, deviceid="other"), browse_fn=lambda: {})
+        assert False
+    except sonoff.SonoffError:
+        pass
+
+
+def test_clock_rules_run_once_at_their_time(tmp_path):
+    mon18 = datetime.datetime(2026, 11, 30, 18, 0, 5)   # a Monday
+    r = rule(events=["clock"], at=[{"days": [0], "time": "18:00"}],
+             actions=[{"device": "d1", "do": "run", "target": "", "for_minutes": 0}])
+    links, calls, _, _ = setup(tmp_path, [r])
+    assert links.data["rules"][0]["at"] == [{"days": [0], "time": "18:00"}]
+    assert links.tick(mon18.replace(minute=59, hour=17)) == []
+    assert links.tick(mon18) == ["r1"]
+    assert links.tick(mon18.replace(second=40)) == []        # same minute: not again
+    drain(links)
+    assert calls == [("d1", "run", "", "clock")]
+    assert links.tick(mon18 + datetime.timedelta(days=1)) == []   # Tuesday isn't chosen
+    # Clock rules aren't set off by camera events.
+    assert links.on_event({"type": "stranger"}) == []
+
+
+def test_clock_rule_settings_are_checked(tmp_path):
+    links, _, _, _ = setup(tmp_path)
+    out = links.update({"devices": [{"id": "s1", "kind": "sonoff", "name": "Garden", "host": "192.168.0.5",
+                                     "mode": "nonsense", "device_key": "K"}],
+                        "rules": [rule(events=["clock"], at=[{"days": [0, 9], "time": "7:5"},
+                                                             {"days": [], "time": "08:00"}, {"time": "25:00"}],
+                                       actions=[{"device": "s1", "do": "on", "for_minutes": 30}])]})
+    assert out["rules"][0]["at"] == [{"days": [0], "time": "07:05"}]
+    dev = out["devices"][0]
+    assert dev["mode"] == "lan" and dev["port"] == 8081 and dev["device_key"] == "" and dev["has_device_key"]
+
+
+def test_switch_goes_off_after_set_time(tmp_path):
+    dev = {"id": "s1", "kind": "sonoff", "name": "Garden", "host": "x", "mode": "lan", "device_key": "K"}
+    r = rule(events=["clock"], at=[{"days": list(range(7)), "time": "18:00"}],
+             actions=[{"device": "s1", "do": "on", "target": "", "for_minutes": 0.002}])
+    links, calls, _, _ = setup(tmp_path, [r], [dev])
+    links.tick(datetime.datetime(2026, 11, 30, 18, 0))
+    drain(links)
+    time.sleep(0.4)
+    drain(links)
+    assert calls == [("s1", "on", "", "clock"), ("s1", "off", "", "timer")]

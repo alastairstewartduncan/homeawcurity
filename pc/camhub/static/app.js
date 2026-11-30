@@ -937,6 +937,7 @@ async function buildSettings() {
   for (const c of status.cameras) {
     const s = await api(`/api/cameras/${c.id}/settings`);
     groups.cameras.push(settingsCard(c, s.motion));
+    if (window.nightCard) { const nc = await window.nightCard(c); if (nc) groups.cameras.push(nc); }
     if (window.privacyCard) groups.privacy.push(await window.privacyCard(c));
   }
   if (!status.cameras.length) groups.privacy.push(note('Set up a camera first, then cover parts of its picture here.'));
@@ -1002,7 +1003,7 @@ function note(text) {
 // The motion and alert-hours cards keep theirs too, because drawing an area or removing a
 // row of times isn't a change to a field.
 const AUTO_SAVE = [
-  ['.save-storage'], ['.save-health'], ['.ns-save'], ['.up-save'],
+  ['.save-storage'], ['.save-health'], ['.ns-save'], ['.up-save'], ['.nt-save'],
   ['.bk-save', {skip: (t) => t.id === 'bk-pick' && !t.value}],
   ['.save-presence', {keep: true}], ['.save-motion', {keep: true}],
 ];

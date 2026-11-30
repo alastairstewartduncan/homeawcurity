@@ -22,6 +22,7 @@ NS = {
     "tds": "http://www.onvif.org/ver10/device/wsdl",
     "trt": "http://www.onvif.org/ver10/media/wsdl",
     "tptz": "http://www.onvif.org/ver20/ptz/wsdl",
+    "timg": "http://www.onvif.org/ver20/imaging/wsdl",
     "tt": "http://www.onvif.org/ver10/schema",
 }
 
@@ -69,6 +70,8 @@ class OnvifPtz:
         self.device_url = f"http://{host}:{port}/onvif/device_service"
         self.media_url = None
         self.ptz_url = None
+        self.imaging_url = None      # picture settings (exposure), used by nightmode.py
+        self.video_source = None
         self.profile = None
         self.offset = datetime.timedelta(0)
         self.available = False
@@ -82,7 +85,7 @@ class OnvifPtz:
         env = (
             '<?xml version="1.0" encoding="UTF-8"?>'
             f'<s:Envelope xmlns:s="{NS["s"]}" xmlns:tds="{NS["tds"]}" xmlns:trt="{NS["trt"]}" '
-            f'xmlns:tptz="{NS["tptz"]}" xmlns:tt="{NS["tt"]}">'
+            f'xmlns:tptz="{NS["tptz"]}" xmlns:timg="{NS["timg"]}" xmlns:tt="{NS["tt"]}">'
             f"{header}<s:Body>{body}</s:Body></s:Envelope>"
         )
         req = urllib.request.Request(
@@ -130,6 +133,12 @@ class OnvifPtz:
             xml = self._call(self.device_url, '<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>')
             media = re.search(r"<(?:\w+:)?Media>.*?XAddr>(.*?)</", xml, re.S)
             ptz = re.search(r"<(?:\w+:)?PTZ>.*?XAddr>(.*?)</", xml, re.S)
+            imaging = re.search(r"<(?:\w+:)?Imaging>.*?XAddr>(.*?)</", xml, re.S)
+            if imaging:
+                self.imaging_url = self._fix_host(imaging.group(1).strip())
+            if media:
+                self.media_url = self._fix_host(media.group(1).strip())
+                self._find_video_source()
             if not media or not ptz:
                 self.error = "This camera does not offer pan and tilt over ONVIF"
                 return False
@@ -272,3 +281,76 @@ class OnvifPtz:
         )
         with self._lock:
             self._call(self.ptz_url, body)
+
+    # ---- picture settings (ONVIF Imaging), for sharper night pictures (nightmode.py) ----------
+
+    EXPOSURE_FIELDS = ("Mode", "Priority", "MinExposureTime", "MaxExposureTime", "MinGain", "MaxGain",
+                       "MinIris", "MaxIris", "ExposureTime", "Gain", "Iris")
+
+    def _find_video_source(self):
+        try:
+            xml = self._call(self.media_url, "<trt:GetVideoSources/>")
+        except Exception as e:
+            log.info("Couldn't list %s's video sources: %s", self.host, e)
+            return
+        m = re.search(r'<(?:\w+:)?VideoSources[^>]*token="([^"]+)"', xml)
+        self.video_source = m.group(1) if m else None
+
+    @property
+    def imaging(self):
+        """True if we can read and change the camera's exposure."""
+        return bool(self.imaging_url and self.video_source)
+
+    def get_exposure(self):
+        """The camera's exposure settings as {"Mode": "AUTO", "MaxExposureTime": 40000.0, ...}."""
+        body = (f"<timg:GetImagingSettings><timg:VideoSourceToken>{_esc(self.video_source)}"
+                "</timg:VideoSourceToken></timg:GetImagingSettings>")
+        with self._lock:
+            xml = self._call(self.imaging_url, body)
+        return parse_exposure(_find(xml, "Exposure") or "")
+
+    def exposure_limits(self):
+        """What the camera allows: {"MaxExposureTime": (min, max), "MaxGain": (min, max), "Priority": [...]}."""
+        body = (f"<timg:GetOptions><timg:VideoSourceToken>{_esc(self.video_source)}"
+                "</timg:VideoSourceToken></timg:GetOptions>")
+        with self._lock:
+            xml = self._call(self.imaging_url, body)
+        part = _find(xml, "Exposure") or ""
+        out = {"Priority": re.findall(r"<(?:\w+:)?Priority>(.*?)</", part),
+               "Mode": re.findall(r"<(?:\w+:)?Mode>(.*?)</", part)}
+        for k in ("MaxExposureTime", "MaxGain"):
+            sub = _find(part, k)
+            if sub:
+                try:
+                    out[k] = (float(_find(sub, "Min")), float(_find(sub, "Max")))
+                except (TypeError, ValueError):
+                    pass
+        return out
+
+    def set_exposure(self, exp):
+        """Changes the exposure. Only the parts in `exp` that automatic exposure uses are sent."""
+        parts = []
+        for k in ("Mode", "Priority", "MinExposureTime", "MaxExposureTime", "MinGain", "MaxGain"):
+            if exp.get(k) is not None and exp.get(k) != "":
+                v = exp[k]
+                v = f"{float(v):g}" if isinstance(v, (int, float)) else _esc(str(v))
+                parts.append(f"<tt:{k}>{v}</tt:{k}>")
+        body = (f"<timg:SetImagingSettings><timg:VideoSourceToken>{_esc(self.video_source)}</timg:VideoSourceToken>"
+                f"<timg:ImagingSettings><tt:Exposure>{''.join(parts)}</tt:Exposure></timg:ImagingSettings>"
+                "<timg:ForcePersistence>true</timg:ForcePersistence></timg:SetImagingSettings>")
+        with self._lock:
+            self._call(self.imaging_url, body)
+
+
+def parse_exposure(part):
+    out = {}
+    for k in OnvifPtz.EXPOSURE_FIELDS:
+        m = re.search(r"<(?:\w+:)?" + k + r">(.*?)</", part, re.S)
+        if not m:
+            continue
+        v = m.group(1).strip()
+        try:
+            out[k] = float(v)
+        except ValueError:
+            out[k] = v
+    return out

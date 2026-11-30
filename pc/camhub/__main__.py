@@ -96,6 +96,9 @@ class Hub:
         # Ring doorbell, through Ring's servers: off until you sign in (ring.py).
         from .ring import RingDoorbell
         self.ring = RingDoorbell(self)
+        # Sharper night pictures: a faster shutter at night, put back by day (nightmode.py).
+        from .nightmode import NightPictures
+        self.night = NightPictures(self)
         # Away-from-home access: an encrypted port for paired phones (remote.py).
         from .remote import RemoteAccess
         self.remote = RemoteAccess(config, self.events)
@@ -135,6 +138,7 @@ class Hub:
         self.updater.start()
         self.home_links.start()
         self.climate.start()
+        self.night.start()
         self.ring.start()
         for cam in self.cameras.values():
             cam.start()
@@ -146,6 +150,7 @@ class Hub:
         self.timelapse.stop()
         self.search.stop()
         self.stats.stop()
+        self.night.stop()
         self.tv.stop_all()
         self.updater.stop()
         self.home_links.stop()

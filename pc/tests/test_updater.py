@@ -176,3 +176,31 @@ def test_phone_routes(tmp_path):
     assert info["code"] == 50 and info["sha256"] == sha(APK)
     assert c.get("/api/updates/android/HomeCamera.apk").content == APK
     assert c.put("/api/updates", json={"token": "has space"}).status_code == 400
+
+
+def test_expired_key_falls_back_to_public(tmp_path):
+    class PublicRepo(FakeGitHub):
+        def __call__(self, url, token="", **kw):
+            if token:
+                self.calls.append((url, token))
+                raise GitHubError("key refused", auth=True)
+            return super().__call__(url, token, **kw)
+
+    gh = PublicRepo()
+    up, _ = make(tmp_path, gh)
+    up.update_settings({"token": "github_pat_expired"})
+    st = up.check()
+    assert st["state"] == "ready" and st["pc_ready"] == "1.0.50"
+    assert "isn't needed" in st["key_note"]
+    assert all(tok == "" for _, tok in gh.calls[1:])   # everything after the refusal went without the key
+
+
+def test_expired_key_on_private_repo_still_warns(tmp_path):
+    class PrivateRepo(FakeGitHub):
+        def __call__(self, url, token="", **kw):
+            raise GitHubError("key refused" if token else "needs a key", auth=True)
+
+    up, _ = make(tmp_path, PrivateRepo())
+    up.update_settings({"token": "github_pat_expired"})
+    st = up.check()
+    assert st["state"] == "error" and st["message"] == "key refused" and not st["key_note"]

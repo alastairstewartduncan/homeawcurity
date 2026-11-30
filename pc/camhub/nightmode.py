@@ -175,6 +175,12 @@ class NightPictures:
         return bw if now - last[1] >= SWITCH_AFTER else None
 
     def check(self, cam_id):
+        # One check at a time: update() starts one in the background, and two at once could
+        # each record a different look at the picture and undo the other's wait.
+        with self._lock:
+            self._check(cam_id)
+
+    def _check(self, cam_id):
         c = self._cam_cfg(cam_id)
         if c is None:
             return

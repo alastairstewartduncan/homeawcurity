@@ -18,7 +18,7 @@ window.nightCard = async function (c) {
     if (!n.supported) state = `<p class="warn-text">${esc(n.why_not)}</p>`;
     else if (n.applied) state = `<p><span class="pill ok">Night settings on</span> The camera's slowest shutter is now
         ${esc(shutterText(now && now.MaxExposureTime))}${n.trying ? `, for another ${Math.ceil(n.trying / 60)} min as a try` : ''}.</p>`;
-    else state = `<p><span class="pill off">Camera's own settings</span>${now && now.MaxExposureTime ?
+    else state = `<p><span class="pill off">Camera's own settings are on</span>${now && now.MaxExposureTime ?
         ` Slowest shutter ${esc(shutterText(now.MaxExposureTime))}.` : ''}
         ${n.night_vision === true ? ' Its night vision is on now.' : n.night_vision === false ? ' It\'s showing colour (daytime).' : ''}</p>`;
     card.innerHTML = `<h2>Sharper night pictures: ${esc(c.name)}</h2>
@@ -41,7 +41,7 @@ window.nightCard = async function (c) {
         <span><input type="time" class="nt-from" value="${esc(n.from)}"> to <input type="time" class="nt-to" value="${esc(n.to)}"></span></div>
       <div class="toolbar">
         <button class="nt-try" ${n.supported ? '' : 'disabled'}>Try for 5 minutes</button>
-        <button class="nt-back" ${n.supported && (n.applied || day) ? '' : 'disabled'}>Put the camera's own settings back</button>
+        ${n.applied ? `<button class="nt-back" ${n.supported ? '' : 'disabled'}>Put the camera's own settings back</button>` : ''}
         <button class="primary nt-save">Save</button></div>
       ${day && day.MaxExposureTime ? `<p class="hint">Camera's own settings (put back by day): slowest shutter
         ${esc(shutterText(day.MaxExposureTime))}, ${esc(String(day.Priority || 'auto').replace('LowNoise', 'low noise first').replace('FrameRate', 'frame rate first'))}.</p>` : ''}
@@ -66,7 +66,7 @@ window.nightCard = async function (c) {
       catch (e) { toast(e.message); }
       draw();
     });
-    $('.nt-back', card).addEventListener('click', async (ev) => {
+    if ($('.nt-back', card)) $('.nt-back', card).addEventListener('click', async (ev) => {
       ev.target.disabled = true;
       try { n = await api(`/api/cameras/${c.id}/night/revert`, {method: 'POST'}); toast("Camera's own settings are back"); }
       catch (e) { toast(e.message); }

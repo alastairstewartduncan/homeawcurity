@@ -20,6 +20,18 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install -r pc/requirements.txt pytest httpx
+      - uses: actions/cache@v4
+        with:
+          path: pc/models/clip
+          key: clip-vit-b32-quantized-v1
+      - name: Download the search model
+        run: |
+          mkdir -p pc/models/clip && cd pc/models/clip
+          hf=https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main
+          for f in onnx/vision_model_quantized.onnx onnx/text_model_quantized.onnx tokenizer.json; do
+            [ -s "$(basename $f)" ] || curl -fsSL --retry 3 -o "$(basename $f)" "$hf/$f"
+          done
+          ls -l
       - run: python -m pytest -q pc/tests
 
   android-apk:
@@ -108,6 +120,16 @@ jobs:
           Invoke-WebRequest "$zoo/text_recognition_crnn/text_recognition_CRNN_EN_2022oct_int8.onnx" -OutFile models/text_recognition_CRNN_EN_2022oct_int8.onnx
           Get-ChildItem models
 
+      - name: Download the search model
+        run: |
+          # Search recordings by description: OpenAI's CLIP ViT-B/32 as int8 ONNX, run on the PC.
+          New-Item -ItemType Directory -Force models/clip | Out-Null
+          $hf = "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main"
+          Invoke-WebRequest "$hf/onnx/vision_model_quantized.onnx" -OutFile models/clip/vision_model_quantized.onnx
+          Invoke-WebRequest "$hf/onnx/text_model_quantized.onnx" -OutFile models/clip/text_model_quantized.onnx
+          Invoke-WebRequest "$hf/tokenizer.json" -OutFile models/clip/tokenizer.json
+          Get-ChildItem models/clip
+
       - name: Stamp the version
         run: |
           $built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
@@ -194,6 +216,9 @@ jobs:
               if (-not $smart.bodies_available) { throw "body recognition model did not load in camhub.exe" }
               "Number plate reading ready: $($smart.plates_available)"
               if (-not $smart.plates_available) { throw "number plate models did not load in camhub.exe" }
+              # The search model made it into camhub.exe and runs (a search loads it).
+              $found = Invoke-RestMethod "http://localhost:8080/api/search?q=a%20red%20car" -Headers $h -TimeoutSec 120
+              "Search by description ready: $($found.indexed) recordings indexed"
             }
           } finally {
             Stop-Process $p -Force

@@ -76,6 +76,11 @@ class Hub:
         from .summaries import NightSummaries
         from .tv import TV
         self.summaries = NightSummaries(self)
+        # Day timelapses (timelapse.py) and search by description (search.py), both on this PC.
+        from .search import ClipSearch
+        from .timelapse import Timelapses
+        self.timelapse = Timelapses(self)
+        self.search = ClipSearch(self)
         self.tv = TV(self)
         from .updater import Updater
         self.updater = Updater(config, os.path.dirname(config.path), hub=self)
@@ -124,6 +129,8 @@ class Hub:
         self.backup.start()
         self.agents.start()
         self.summaries.start()
+        self.timelapse.start()
+        self.search.start()
         self.stats.start()
         self.updater.start()
         self.home_links.start()
@@ -136,6 +143,8 @@ class Hub:
         self.health.stop()
         self.agents.stop()
         self.summaries.stop()
+        self.timelapse.stop()
+        self.search.stop()
         self.stats.stop()
         self.tv.stop_all()
         self.updater.stop()

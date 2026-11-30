@@ -946,6 +946,8 @@ async function buildSettings() {
   groups.storage.push(storageCard());
   if (window.backupCard) groups.storage.push(await backupCard());
   if (window.summaryCard) groups.storage.push(await window.summaryCard());
+  if (window.timelapseCard) groups.storage.push(await window.timelapseCard());
+  if (window.searchCard) groups.storage.push(await window.searchCard());
   if (window.remoteCard) groups.away.push(await window.remoteCard());
   if (window.tvCard) groups.away.push(window.tvCard());
   if (window.updatesCard) groups.app.push(await window.updatesCard());

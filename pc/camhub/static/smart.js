@@ -796,7 +796,8 @@
         ${a.picture ? `<img class="zoomable" src="${esc(a.picture)}" alt="${esc(a.title)}" loading="lazy">` : '<span class="noimg"></span>'}
         <div><b>${esc(a.title)}</b><div class="muted">${esc(a.message || '')}</div>
         <div class="muted small">${esc(when(a.time))}${a.alert === false ? ' · no alert sent' : ''}</div></div>
-        ${a.clip ? '<button class="watch">Watch</button>' : ''}</div>`);
+        <div class="act-btns">${a.clip ? '<button class="watch">Watch</button>' : ''}${window.rateButtons ? window.rateButtons() : ''}</div></div>`);
+      if (window.wireRateButtons) window.wireRateButtons(row, a);
       const w = q('.watch', row);
       if (w) w.addEventListener('click', () => goToClipFromLive(a.clip));
       list.appendChild(row);

@@ -63,7 +63,16 @@ class Hub:
         # Smart alerts: strangers and family, your cars, parcels, lines and loitering.
         from .smart import SmartHub
         self.smart = SmartHub(self)
-        self.events.enrich = lambda e: self.presence.tag_event(self.smart.tag_event(e))
+        # Thumbs up/down on alerts (feedback.py) holds back the ones marked "not useful".
+        from .feedback import Feedback
+        self.feedback = Feedback(self)
+        self.events.enrich = lambda e: self.presence.tag_event(self.feedback.tag_event(self.smart.tag_event(e)))
+        # Learns what's normal and alerts on what isn't (routine.py), and responds by itself
+        # when it's sure something's wrong while you're away (autoresponse.py).
+        from .autoresponse import AutoResponse
+        from .routine import Routine
+        self.routine = Routine(self)
+        self.response = AutoResponse(self)
         # Stats: activity, visitors, hot spots, system health and the weekly report.
         from .stats import Stats
         self.stats = Stats(self)
@@ -140,6 +149,8 @@ class Hub:
         self.stats.start()
         self.updater.start()
         self.home_links.start()
+        self.routine.start()
+        self.response.start()
         self.climate.start()
         self.night.start()
         self.doors.start()
@@ -158,6 +169,8 @@ class Hub:
         self.tv.stop_all()
         self.updater.stop()
         self.home_links.stop()
+        self.routine.stop()
+        self.response.stop()
         self.climate.stop()
         self.doors.stop()
         self.ring.stop()

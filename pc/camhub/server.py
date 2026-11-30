@@ -595,6 +595,12 @@ def create_app(hub):
     if getattr(hub, "summaries", None):
         from .summaries import add_routes as add_summary_routes
         add_summary_routes(app, hub)
+    if getattr(hub, "timelapse", None):
+        from .timelapse import add_routes as add_timelapse_routes
+        add_timelapse_routes(app, hub)
+    if getattr(hub, "search", None):
+        from .search import add_routes as add_search_routes
+        add_search_routes(app, hub)
     if getattr(hub, "stats", None):
         from .stats import add_routes as add_stats_routes
         add_stats_routes(app, hub)

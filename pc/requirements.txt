@@ -6,3 +6,5 @@ opencv-python-headless>=4.11,<5
 numpy>=1.26
 # Away-from-home access: makes this PC's own certificate (nothing is sent anywhere).
 cryptography>=42
+# Search recordings by description: runs the CLIP model on this PC (nothing is sent anywhere).
+onnxruntime>=1.17

@@ -15,6 +15,14 @@ Windows recorder and an Android app.
   earlier days.
 - **Night summary** each morning: one short sped-up video of everything recorded overnight, from
   every camera, with the time on the picture. Your phone gets a notification when it's ready.
+- **Find recordings by description**: type "man in red coat", "white van", "dog" or "person with a
+  bag" at the top of the Recordings tab and see the recordings that look like it, with the close-up
+  that matched. A picture-and-words model (CLIP) runs on the PC itself: nothing is sent anywhere.
+  New recordings are looked through as they're saved, and the last 30 days' in the background.
+- **Day timelapse**: each camera's whole day as a 30-second video, made just after midnight, with
+  the time on the picture and a red mark while something was being recorded. Watch or download it
+  from the Recordings tab, or make today's so far. The pictures are kept in memory during the day,
+  so the disk is still only written to when something happens.
 - **Camera grid** for two or more cameras, with one combined timeline: drag back and every camera
   plays from that moment together.
 - **Watch on TV**: show the cameras live on a Chromecast, Google TV or a smart TV's web browser.

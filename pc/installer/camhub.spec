@@ -2,7 +2,7 @@
 #     pyinstaller --noconfirm installer/camhub.spec
 import os
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 pc = os.path.abspath(".")
 datas = [(os.path.join(pc, "camhub", "static"), os.path.join("camhub", "static"))]
@@ -13,7 +13,9 @@ a = Analysis(
     [os.path.join(pc, "installer", "camhub_entry.py")],
     pathex=[pc],
     datas=datas,
-    hiddenimports=collect_submodules("uvicorn") + collect_submodules("camhub"),
+    # ONNX Runtime runs the search model; make sure its DLLs come along.
+    binaries=collect_dynamic_libs("onnxruntime"),
+    hiddenimports=collect_submodules("uvicorn") + collect_submodules("camhub") + ["onnxruntime"],
     excludes=["tkinter", "matplotlib", "PyQt5", "PySide6", "IPython", "pytest"],
 )
 pyz = PYZ(a.pure)

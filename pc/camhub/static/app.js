@@ -68,18 +68,32 @@ function showTab(name) {
   if (name === 'stats' && window.loadStats) window.loadStats();
 }
 $$('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
-// On phones the tab bar is moved out of the top bar to sit directly in the page. Inside the
-// top bar (which sticks to the top) Android's web view could let it slide away, or only show it
-// at the very end of the page; on its own it stays pinned to the bottom of the screen.
+// On phones the tab bar is moved out of the top bar to sit directly in the page, below the
+// scrolling middle (see the end of style.css). The frame is sized to the screen area that is
+// actually visible, measured here, so the tabs and the player's buttons are always on screen.
 (function pinTabBar() {
   const bar = $('nav'), header = $('header'), phone = matchMedia('(max-width: 760px)');
   const place = () => {
-    if (phone.matches) { if (bar.parentElement !== document.body) header.after(bar); }
+    if (phone.matches) { if (bar.parentElement !== document.body) $('main').after(bar); }
     else if (bar.parentElement !== header) $('.header-right', header).before(bar);
+    fit();
+  };
+  const fit = () => {
+    const vv = window.visualViewport;
+    // While pinch-zoomed the visible area is smaller than the page, so keep the last size then.
+    if (vv && vv.scale > 1.01) return;
+    const h = Math.round(vv ? Math.min(vv.height, window.innerHeight) : window.innerHeight);
+    if (h > 0) document.documentElement.style.setProperty('--app-h', h + 'px');
   };
   place();
   if (phone.addEventListener) phone.addEventListener('change', place); else phone.addListener(place);
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => setTimeout(fit, 250));
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', fit);
+  window.addEventListener('pageshow', fit);
 })();
+// The page scrolls inside <main> on phones and as a whole on PCs: go back to the top of either.
+window.scrollPageTop = function () { window.scrollTo({top: 0}); const m = $('main'); if (m) m.scrollTop = 0; };
 $('#logout').addEventListener('click', async () => {
   // A phone set up for away access forgets its key, and the PC forgets the phone.
   const rm = window.HomeCamera && window.HomeCamera.remoteInfo ? JSON.parse(window.HomeCamera.remoteInfo()) : null;
@@ -797,7 +811,7 @@ function showSettingsSection(key, user) {
     if (on && user) b.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
   });
   $$('#settings .settings-pane').forEach(p => p.classList.toggle('hidden', p.dataset.sec !== key));
-  if (user) window.scrollTo({top: 0});
+  if (user) window.scrollPageTop();
 }
 // Brings a settings card into view, switching to its section first.
 window.revealSettingsCard = function (card) {

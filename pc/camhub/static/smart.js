@@ -190,6 +190,10 @@
           <select class="f-strict"><option value="relaxed">Relaxed</option><option value="normal">Normal</option><option value="strict">Strict</option></select></label>
       </div>
       <div class="smart-opts">
+        <label class="check"><input type="checkbox" class="f-only" ${f.only_unknown !== false ? 'checked' : ''}>
+          Only alert for people it doesn't recognise: lines, loitering and the Ring doorbell stay quiet for family too</label>
+      </div>
+      <div class="smart-opts">
         <label class="check"><input type="checkbox" class="b-on" ${data.settings.bodies.enabled ? 'checked' : ''} ${data.bodies_available ? '' : 'disabled'}>
           Also know them from behind or in the dark, by build, height, clothes and walk</label>
         <label class="check">Matching
@@ -227,13 +231,14 @@
     const save = async () => {
       try {
         await send('/api/smart/settings', 'PUT', {faces: {enabled: q('.f-on', card).checked,
-          no_face: q('.f-noface', card).value, strictness: q('.f-strict', card).value},
+          no_face: q('.f-noface', card).value, strictness: q('.f-strict', card).value,
+          only_unknown: q('.f-only', card).checked},
           bodies: {enabled: q('.b-on', card).checked, strictness: q('.b-strict', card).value},
           learn: {ask: q('.l-ask', card).checked, auto: q('.l-auto', card).checked}});
         toast('Saved');
       } catch (e) { toast('Could not save: ' + e.message); }
     };
-    qa('.f-on, .f-noface, .f-strict, .b-on, .b-strict, .l-ask, .l-auto', card).forEach(i => i.addEventListener('change', save));
+    qa('.f-on, .f-only, .f-noface, .f-strict, .b-on, .b-strict, .l-ask, .l-auto', card).forEach(i => i.addEventListener('change', save));
 
     const people = q('.people', card);
     if (!data.people.length) people.innerHTML = '<p class="muted">Nobody yet.</p>';

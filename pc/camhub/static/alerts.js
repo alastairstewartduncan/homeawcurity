@@ -27,7 +27,14 @@ function renderPresencePill(p) {
   pill.classList.remove('hidden');
   pill.classList.toggle('home', p.where === 'home');
   pill.textContent = `${p.where === 'home' ? 'Home' : 'Away'} · ${alertsText(p)}`;
-  pill.title = p.reason + (p.mode !== 'auto' ? ' (press to change)' : '. Press to change.');
+  pill.title = p.reason + '. Tap to switch between Home, Away and Automatic.';
+  pill.setAttribute('aria-haspopup', 'menu');
+}
+
+// Tamper alerts carry a before and after picture.
+function problemPic(p) {
+  if (!p.picture || !String(p.picture).startsWith('/api/')) return '';
+  return ` <a class="problem-pic" href="${esc(p.picture)}" target="_blank" rel="noopener">See before and now</a>`;
 }
 
 function renderHealthBanner(problems) {
@@ -35,7 +42,7 @@ function renderHealthBanner(problems) {
   if (!b) return;
   b.classList.toggle('hidden', !problems || !problems.length);
   b.innerHTML = (problems || []).map(p =>
-    `<div><b>${esc(p.title)}</b> <span>${esc(p.message)}</span></div>`).join('');
+    `<div><b>${esc(p.title)}</b> <span>${esc(p.message)}</span>${problemPic(p)}</div>`).join('');
 }
 
 window.onAlertStatus = function (st) {
@@ -50,11 +57,13 @@ window.onAlertEvent = function (e) {
     toast(`${e.where === 'home' ? 'Home' : 'Away'}: ${alertsText(e)}`);
     const card = $('#presence-card');
     if (card && document.body.contains(card)) refreshPresenceCard(card);
+    const m = $('#presence-quick');
+    if (m) api('/api/presence').then(p => { status.presence = p; if (document.body.contains(m)) renderQuickPresence(m, p); }).catch(() => {});
   }
 };
 
-const pill = $('#presence-pill');
-if (pill) pill.addEventListener('click', async () => {
+// Opens Settings at the Home and away card.
+async function openPresenceSettings() {
   showTab('settings');
   // Settings are rebuilt when the tab opens; wait for the card, then bring it into view.
   for (let i = 0; i < 30; i++) {
@@ -62,7 +71,91 @@ if (pill) pill.addEventListener('click', async () => {
     if (card) { if (window.revealSettingsCard) window.revealSettingsCard(card); else card.scrollIntoView({behavior: 'smooth', block: 'start'}); break; }
     await new Promise(r => setTimeout(r, 100));
   }
-});
+}
+
+// ---------- quick home/away: tap the pill ----------
+// A small menu under the pill: Home, Away or Automatic in one tap, without going to Settings.
+function closeQuickPresence() {
+  const m = $('#presence-quick');
+  if (m) m.parentNode.removeChild(m);
+  document.removeEventListener('pointerdown', quickOutside, true);
+}
+function quickOutside(e) {
+  const m = $('#presence-quick');
+  const p = $('#presence-pill');
+  if (m && !m.contains(e.target) && !(p && p.contains(e.target))) closeQuickPresence();
+}
+
+function autoText(p) {
+  const active = (p.phones || []).filter(x => !x.stale);
+  if (!active.length) return 'No phone is sharing its location yet, so Automatic keeps alerts on.';
+  const home = active.filter(x => x.home).map(x => x.name);
+  return home.length ? `Follows your phones: ${home.join(', ')} ${home.length === 1 ? 'is' : 'are'} home.`
+    : 'Follows your phones: everyone is out.';
+}
+
+function renderQuickPresence(m, p) {
+  const opt = (mode, title, sub) =>
+    `<button class="pq-opt ${p.mode === mode ? 'active' : ''}" data-mode="${mode}" role="menuitemradio" aria-checked="${p.mode === mode}">
+      <span class="pq-dot ${mode}"></span><span class="pq-txt"><b>${title}</b><small>${esc(sub)}</small></span></button>`;
+  let setup = '';
+  if (phone) {
+    let info = {};
+    try { info = JSON.parse(phone.locationInfo()); } catch (e) {}
+    if (info.available && !(info.on && info.homeSet)) {
+      setup = `<button class="link pq-setup">Switch by itself when this phone comes and goes ›</button>`;
+    } else if (info.on && info.homeSet && info.permission !== 'always') {
+      setup = `<p class="warn-text pq-note">This phone can't switch by itself until location is allowed "all the time".</p>
+        <button class="link pq-setup">Fix in Settings ›</button>`;
+    }
+  }
+  m.innerHTML = `<div class="pq-now"><b>${p.where === 'home' ? 'Home' : 'Away'}</b>, ${esc(alertsText(p))}
+      <small>${esc(p.reason)}.</small></div>
+    ${opt('auto', 'Automatic', autoText(p))}
+    ${opt('home', 'Home', 'Alerts paused' + (p.home_alerts === 'people' ? ', except for people,' : '') + ' until a phone leaves.')}
+    ${opt('away', 'Away', 'All alerts on until a phone comes home.')}
+    ${setup}
+    <button class="link pq-more">Phones, alert hours and more ›</button>`;
+  $$('.pq-opt', m).forEach(b => b.addEventListener('click', async () => {
+    if (window.HomeCamera && window.HomeCamera.haptic) { try { window.HomeCamera.haptic('tick'); } catch (e) {} }
+    $$('.pq-opt', m).forEach(x => { x.disabled = true; });
+    try {
+      const np = await api('/api/presence', {method: 'PUT', body: JSON.stringify({mode: b.dataset.mode})});
+      status.presence = np; renderPresencePill(np);
+      closeQuickPresence();
+    } catch (e) {
+      toast('Could not change: ' + e.message);
+      $$('.pq-opt', m).forEach(x => { x.disabled = false; });
+    }
+  }));
+  $('.pq-more', m).addEventListener('click', () => { closeQuickPresence(); openPresenceSettings(); });
+  const s = $('.pq-setup', m);
+  if (s) s.addEventListener('click', () => { closeQuickPresence(); openPresenceSettings(); });
+}
+
+async function openQuickPresence() {
+  if ($('#presence-quick')) { closeQuickPresence(); return; }
+  const pill = $('#presence-pill');
+  const m = document.createElement('div');
+  m.id = 'presence-quick'; m.className = 'presence-quick'; m.setAttribute('role', 'menu');
+  const r = pill.getBoundingClientRect();
+  m.style.top = `${Math.round(r.bottom + 8)}px`;
+  m.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+  document.body.appendChild(m);
+  if (status.presence) renderQuickPresence(m, status.presence);
+  else m.innerHTML = '<div class="pq-now muted">Loading…</div>';
+  document.addEventListener('pointerdown', quickOutside, true);
+  try {
+    const p = await api('/api/presence');
+    status.presence = p; renderPresencePill(p);
+    if (document.body.contains(m)) renderQuickPresence(m, p);
+  } catch (e) {}
+}
+
+const pill = $('#presence-pill');
+if (pill) pill.addEventListener('click', openQuickPresence);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeQuickPresence(); });
+window.addEventListener('resize', closeQuickPresence);
 
 // ---------- Settings: Home and away ----------
 function scheduleRow(r) {
@@ -221,7 +314,7 @@ async function healthCard() {
   card.innerHTML = `<h2>Health alerts</h2>
     <p class="muted" style="margin-top:0">Your phone is told when something needs looking at, whether you're home or away.</p>
     <div class="problems">${h.problems.length ? h.problems.map(p =>
-      `<p class="warn-text"><b>${esc(p.title)}</b><br>${esc(p.message)}</p>`).join('') : '<p>Everything is working.</p>'}</div>
+      `<p class="warn-text"><b>${esc(p.title)}</b><br>${esc(p.message)}${problemPic(p)}</p>`).join('') : '<p>Everything is working.</p>'}</div>
     <div class="field"><label for="offline-min">Camera offline for (minutes)</label>
       <input type="number" id="offline-min" min="0" max="1440" value="${esc(s.camera_offline_minutes)}">
       <div class="hint">Alert when a camera has sent no video for this long. 0 turns it off.</div></div>
@@ -229,15 +322,28 @@ async function healthCard() {
       <input type="checkbox" id="disk-alerts" ${s.disk_alerts ? 'checked' : ''}></div>
     <div class="field"><label for="rec-alerts">A recording couldn't be saved</label>
       <input type="checkbox" id="rec-alerts" ${s.recording_alerts ? 'checked' : ''}></div>
+    <div class="field"><label for="tamper-alerts">Camera covered, blurred, blacked out or moved</label>
+      <input type="checkbox" id="tamper-alerts" ${s.tamper_alerts ? 'checked' : ''}>
+      <div class="hint">Alerts when a camera's picture suddenly goes black, is covered or smeared, or the
+        camera is knocked or turned, with a before and now picture. Slow changes (nightfall, fog, the
+        infrared switching on) and this PC turning the camera don't count.</div></div>
+    <div class="field"><label for="tamper-sens">How quickly</label>
+      <select id="tamper-sens">
+        <option value="low">Low: only after 45 seconds, big changes</option>
+        <option value="normal">Normal: after 20 seconds</option>
+        <option value="high">High: after 10 seconds, smaller changes</option>
+      </select></div>
     <p class="hint">The phone app also warns you itself if it can't reach this PC for 15 minutes,
       for example after a power cut. You can turn that off in the phone's notification settings
       ("Can't reach the PC").</p>
     <button class="primary save-health">Save</button>`;
+  $('#tamper-sens', card).value = s.tamper_sensitivity || 'normal';
   $('.save-health', card).addEventListener('click', async () => {
     try {
       await api('/api/health', {method: 'PUT', body: JSON.stringify({
         camera_offline_minutes: $('#offline-min', card).value,
-        disk_alerts: $('#disk-alerts', card).checked, recording_alerts: $('#rec-alerts', card).checked})});
+        disk_alerts: $('#disk-alerts', card).checked, recording_alerts: $('#rec-alerts', card).checked,
+        tamper_alerts: $('#tamper-alerts', card).checked, tamper_sensitivity: $('#tamper-sens', card).value})});
       toast('Health alert settings saved');
     } catch (e) { toast('Could not save: ' + e.message); }
   });

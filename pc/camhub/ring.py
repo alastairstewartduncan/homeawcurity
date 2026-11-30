@@ -696,9 +696,20 @@ class RingDoorbell:
                 presence = getattr(self.hub, "presence", None)
                 alert = presence.should_alert({"type": "clip_started", "person": person}) \
                     if presence is not None else True
+        family = None
+        if not ding and person:
+            # Family at the door stays quiet when "only alert for people it doesn't recognise" is on.
+            smart = getattr(self.hub, "smart", None)
+            try:
+                family = smart.family_in_picture(jpeg) if smart is not None else None
+            except Exception:
+                log.exception("Couldn't check the doorbell picture for family")
+            if family:
+                title, message, alert = f"{name}: {family}", f"{family} at the door at {when:%H:%M}.", False
         event = {"type": "doorbell" if ding else "doorbell_motion", "smart": True, "ring": True,
                  "camera": cam, "camera_name": name, "time": when.isoformat(), "title": title,
                  "message": message, "person": person, "alert": alert, "ring_event": str(r["id"]),
+                 **({"family": True, "known_people": [family]} if family else {}),
                  "picture": f"/api/ring/pics/{pic}" if pic else None}
         log.info("[%s] %s", cam, title)
         self.events.publish(event)

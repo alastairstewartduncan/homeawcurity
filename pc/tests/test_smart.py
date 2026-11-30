@@ -646,3 +646,45 @@ def test_alert_picture_gets_a_close_up_in_the_corner():
     assert out.shape[:2] == (900, 1600)
     assert out[100:300, 1300:1500].mean() > 200 and out[600:800, 100:300].mean() < 60
     assert smart.with_inset(big, None) is big
+
+
+def test_lines_stay_quiet_for_family_but_alert_for_unknown_visitors(tmp_path):
+    hub, w, q, engine, _ = make(tmp_path)
+    alice = np.zeros(128, np.float32)
+    alice[0] = 1
+    stranger = np.zeros(128, np.float32)
+    stranger[1] = 1
+    p = hub.smart.store.add_person("Alice")
+    hub.smart.store.add_face(p["id"], alice, facemod.jpeg(np.zeros((8, 8, 3), np.uint8)))
+    hub.smart.update_settings({"faces": {"enabled": True, "wait_seconds": 10}})
+    assert hub.smart.settings["faces"]["only_unknown"] is True
+    hub.smart.update_camera("front", {"lines": [
+        {"id": "drive", "name": "the drive", "a": [0.5, 0.0], "b": [0.5, 1.0]}]})
+
+    # Alice walks across: the line alert waits for her face, then goes quietly.
+    engine.next = [[face(alice + 0.05)]]
+    for i, x in enumerate([0.3, 0.45, 0.6]):
+        w.on_frame(FRAME, 100 + i, True, [person(x, 0.8)], False)
+        look(hub, w)
+    w.on_frame(FRAME, 104, True, [person(0.65, 0.8)], False)
+    got = drain(q, "line_crossed")
+    assert len(got) == 1 and got[0]["alert"] is False and got[0]["family"] is True
+    assert got[0]["message"] == "Alice crossed the drive."
+
+    # Someone it doesn't know: the alert goes once their face is seen to be a stranger's.
+    engine.next = [[face(stranger)], [face(stranger)], [face(stranger)]]
+    for i, x in enumerate([0.3, 0.45, 0.6]):
+        w.on_frame(FRAME, 500 + 2 * i, True, [person(x, 0.8)], False)
+        look(hub, w)
+    w.on_frame(FRAME, 507, True, [person(0.65, 0.8)], False)
+    got = drain(q)
+    line = [e for e in got if e["type"] == "line_crossed"]
+    assert len(line) == 1 and "alert" not in line[0] and line[0]["message"] == "Someone crossed the drive."
+    st = [e for e in got if e["type"] == "stranger"]
+    assert st and "unknown visitor" in st[0]["title"]
+
+    # Turned off: lines alert straight away, as before.
+    hub.smart.update_settings({"faces": {"only_unknown": False}})
+    for i, x in enumerate([0.3, 0.45, 0.6]):
+        w.on_frame(FRAME, 900 + i, True, [person(x, 0.8)], False)
+    assert len(drain(q, "line_crossed")) == 1

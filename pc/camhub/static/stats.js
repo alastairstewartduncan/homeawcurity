@@ -51,7 +51,7 @@
 
   function render() {
     wrap.innerHTML = '';
-    wrap.append(toolbar(), tiles(), ...gardenCards(), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard());
+    wrap.append(toolbar(), tiles(), ...gardenCards(), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard(), monthlyCard());
   }
 
   let resizeTimer = null;
@@ -471,6 +471,55 @@
     return card;
   }
 
+  // ---------- monthly report (PDF) ----------
+  const pdfUrl = (month) => `/api/stats/monthly/${encodeURIComponent(month)}.pdf`;
+  // A plain link to the PDF: the PC sends it as a download (the phone app saves it to Downloads).
+  function download(month) {
+    const a = document.createElement('a'); a.href = pdfUrl(month); a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function monthlyCard() {
+    const s = data.settings;
+    const card = h(`<div class="card wide"><h2>Monthly report</h2>
+      <p class="muted">A PDF of the month: visitors, unknown visitors with their pictures, vehicles and number plates,
+        parcels, alerts, how the cameras did, the garden temperature and hot spots. Made on this PC on the 1st of
+        each month, and your phone is told when it's ready.</p>
+      <div class="st-row">
+        <label class="check"><input type="checkbox" class="mr-on"> Make it on the 1st of each month</label>
+        <label class="check">at <input type="time" class="mr-time" value="${esc(s.monthly_time || '08:00')}"></label>
+      </div>
+      <div class="st-row"><select class="mr-month" aria-label="Month"></select>
+        <button class="mr-get">Download PDF</button><button class="mr-send ghost">Send to my phone now</button></div>
+      <div class="mr-made"></div>
+    </div>`);
+    const on = q('.mr-on', card), time = q('.mr-time', card), pick = q('.mr-month', card);
+    on.checked = s.monthly_report !== false;
+    const save = async () => {
+      try { data.settings = await api('/api/stats/settings', {method: 'PUT', body: JSON.stringify({monthly_report: on.checked, monthly_time: time.value})}); toast('Saved'); }
+      catch (e) { toast(e.message); }
+    };
+    on.addEventListener('change', save); time.addEventListener('change', save);
+    q('.mr-get', card).addEventListener('click', () => { if (pick.value) { download(pick.value); toast('Making the report…'); } });
+    q('.mr-send', card).addEventListener('click', async (e) => {
+      if (!pick.value) return;
+      e.target.disabled = true;
+      try { await api(`/api/stats/monthly/${encodeURIComponent(pick.value)}/send`, {method: 'POST'}); toast('Sent to your phones'); }
+      catch (err) { toast(err.message); }
+      e.target.disabled = false;
+    });
+    api('/api/stats/monthly').then((m) => {
+      // Last month first: it's the one most often wanted.
+      const months = m.months.slice(1).concat(m.months.slice(0, 1));
+      pick.innerHTML = months.map(x => `<option value="${esc(x.month)}">${esc(x.name)}${x.partial ? ' (so far)' : ''}</option>`).join('');
+      const made = m.made.filter(r => r.ready);
+      q('.mr-made', card).innerHTML = made.length ? `<h3>Made</h3><ul class="wr-list">${made.map(r =>
+        `<li><span class="muted">${esc(new Date(r.month + '-15T12:00:00').toLocaleDateString([], {month: 'long', year: 'numeric'}))}</span>
+          <b>${esc(r.title)}</b><span>${esc(r.text)}</span>
+          <a class="mr-dl" href="${pdfUrl(r.month)}">Download PDF</a></li>`).join('')}</ul>` : '';
+    }).catch((e) => { q('.mr-made', card).textContent = e.message; });
+    return card;
+  }
+
   // ---------- Who's been | Stats switch (phones) ----------
   function addSwitch(section, active) {
     const s = h(`<div class="seg st-switch" role="group" aria-label="Show"><button data-t="seen">Who's been</button><button data-t="stats">Stats</button></div>`);
@@ -483,8 +532,14 @@
   addSwitch($('#tab-seen'), 'seen');
   addSwitch($('#tab-stats'), 'stats');
 
-  // A tap on the weekly report notification opens #stats.
-  const fromHash = () => { if (/^#stats\b/.test(location.hash)) { showTab('stats'); history.replaceState(null, '', location.pathname); } };
+  // A tap on the weekly report notification opens #stats; the monthly one's Download button
+  // opens #report=2026-11, which opens Stats and downloads that month's PDF.
+  const fromHash = () => {
+    const m = location.hash.match(/^#report=(\d{4}-\d{2})$/);
+    if (!/^#stats\b/.test(location.hash) && !m) return;
+    showTab('stats'); history.replaceState(null, '', location.pathname);
+    if (m) download(m[1]);
+  };
   addEventListener('hashchange', fromHash);
   setTimeout(fromHash, 0);
 })();

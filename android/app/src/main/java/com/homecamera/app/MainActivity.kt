@@ -636,7 +636,8 @@ class MainActivity : AppCompatActivity() {
     /** A notification opens a recording, (for "summary=<date>") a night summary, (for "stats") the
      * Stats tab, or (for "smart=questions") the "Is this ...?" questions in the Smart tab. */
     private fun pageFor(target: String) =
-        if (target.startsWith("summary=") || target == "stats" || target.startsWith("smart=")) "${prefs.serverUrl}/#$target"
+        if (target.startsWith("summary=") || target == "stats" || target.startsWith("smart=") ||
+            target.startsWith("report=")) "${prefs.serverUrl}/#$target"
         else "${prefs.serverUrl}/#clip=$target"
 
     private fun exitFullScreen() {

@@ -116,8 +116,8 @@ def alert_of(event):
     if not (event.get("smart") or t in ("doorbell", "ai_alert", "tamper")
             or (t == "health" and event.get("state") == "problem")):
         return None
-    if event.get("test"):
-        return None
+    if event.get("test") or t in ("story", "evening_summary"):
+        return None     # a story retells alerts already listed; the evening summary isn't one
     if t == "health":
         t = "problem:" + str(event.get("kind") or "other")
     return {"time": str(event.get("time") or datetime.datetime.now().isoformat(timespec="seconds"))[:19],

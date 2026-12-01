@@ -6,14 +6,14 @@ never to go slower than, say, 1/100 s, and to keep the frame rate up rather than
 picture is a little darker and grainier, but faces and number plates are sharp. When day comes
 we put back exactly what the camera had before.
 
-Night is when the camera's own night vision is on (its picture turns black and white), or
-between two set times. Everything is changed over ONVIF Imaging, so it works with any camera
+Night is when the camera's own night vision is on (its picture turns black and white), between
+two set times, or from dusk to dawn worked out from your postcode (area.py). Everything is changed over ONVIF Imaging, so it works with any camera
 that offers it; others show "not supported".
 
 Settings, per camera (config.json "cameras"[n]["night"]):
   enabled      bool, off by default
   shutter      slowest shutter allowed at night, in microseconds (10000 = 1/100 s)
-  when         "auto" (camera's night vision) or "times"
+  when         "auto" (camera's night vision), "times" or "sun" (dusk to dawn)
   from, to     "HH:MM" for "times"
   day          the camera's own exposure settings, saved when night settings went on
   applied      True while our night settings are on the camera
@@ -168,7 +168,7 @@ class NightPictures:
             merged.update({k: v for k, v in cur.items() if k in DEFAULT_NIGHT})
         if int(merged.get("shutter") or 0) not in SHUTTERS:
             merged["shutter"] = 10000
-        if merged["when"] not in ("auto", "times"):
+        if merged["when"] not in ("auto", "times", "sun"):
             merged["when"] = "auto"
         if merged.get("contrast") not in CONTRASTS:
             merged["contrast"] = 75
@@ -211,6 +211,12 @@ class NightPictures:
             return True
         if cfg["when"] == "times":
             return in_window(self.now(), cfg["from"], cfg["to"])
+        if cfg["when"] == "sun":
+            # Dusk to dawn at home; until a postcode is set, the camera's own night vision decides.
+            area = getattr(self.hub, "area", None)
+            dark = area.is_dark(self.now()) if area is not None else None
+            if dark is not None:
+                return dark
         cam = self.hub.cameras.get(cam_id)
         if cam is None or not cam.status().get("online"):
             return None
@@ -375,6 +381,11 @@ class NightPictures:
             "shutters": [{"value": k, "label": v} for k, v in SHUTTERS.items()],
             "contrasts": [{"value": k, "label": v} for k, v in CONTRASTS.items()],
         })
+        area = getattr(self.hub, "area", None)
+        try:
+            out["sun"] = area.sun() if area is not None else None
+        except Exception:
+            out["sun"] = None
         try:
             out["camera_now"] = ptz.get_exposure() if ptz is not None else None
             out["picture_flat"] = bool(out["camera_now"]) and picture_flattened(out["camera_now"])
@@ -413,8 +424,8 @@ class NightPictures:
         if "clearer" in body:
             cfg["clearer"] = bool(body["clearer"])
         if "when" in body:
-            if body["when"] not in ("auto", "times"):
-                raise ValueError("Choose automatic or set times")
+            if body["when"] not in ("auto", "times", "sun"):
+                raise ValueError("Choose automatic, dusk to dawn or set times")
             cfg["when"] = body["when"]
         for k in ("from", "to"):
             if k in body:

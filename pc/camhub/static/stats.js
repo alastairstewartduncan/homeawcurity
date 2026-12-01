@@ -8,7 +8,7 @@
   const qa = (s, el) => [...el.querySelectorAll(s)];
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const st = {days: 7, camera: '', heat: 'people', climateHours: 24};
-  let data = null, health = null, wrap = null, climate = null;
+  let data = null, health = null, wrap = null, climate = null, area = null;
 
   const hourName = (hr) => `${String(hr).padStart(2, '0')}:00`;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
@@ -40,10 +40,11 @@
     wrap = $('#stats'); if (!wrap) return;
     if (!wrap.children.length) wrap.innerHTML = '<div class="card wide muted">Working out the stats…</div>';
     try {
-      [data, health, climate] = await Promise.all([
+      [data, health, climate, area] = await Promise.all([
         api(`/api/stats?${new URLSearchParams({days: st.days, camera: st.camera})}`),
         api('/api/stats/health'),
-        api(`/api/climate?hours=${st.climateHours}`).catch(() => null)]);
+        api(`/api/climate?hours=${st.climateHours}`).catch(() => null),
+        api('/api/area').catch(() => null)]);
     } catch (e) { wrap.innerHTML = `<div class="card wide">${esc(e.message)}</div>`; return; }
     render();
   }
@@ -51,7 +52,8 @@
 
   function render() {
     wrap.innerHTML = '';
-    wrap.append(toolbar(), tiles(), ...gardenCards(), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard(), monthlyCard());
+    const areaCard = window.areaStatsCard ? window.areaStatsCard(area) : null;
+    wrap.append(toolbar(), tiles(), ...gardenCards(), ...(areaCard ? [areaCard] : []), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard(), monthlyCard());
   }
 
   let resizeTimer = null;

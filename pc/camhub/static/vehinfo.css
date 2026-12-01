@@ -1,0 +1,31 @@
+/* Car tax and MOT (vehinfo.js) */
+.vi-box { border: 1px solid var(--line); border-radius: var(--radius-sm, 10px); padding: 12px 14px; margin: 12px 0; background: var(--panel-2); }
+.vi-box h3 { margin: 0 0 8px; font-size: 14px; }
+.vi-name { font-size: 15px; margin-bottom: 2px; }
+.vi-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.vi-badge { display: inline-block; border-radius: 99px; padding: 2px 10px; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--line); background: var(--panel); }
+.vi-badge.ok { color: var(--ok); border-color: var(--ok); }
+.vi-badge.bad { color: var(--rec); border-color: var(--rec); }
+.vi-history { margin: 6px 0; font-size: 14px; }
+.vi-history summary { cursor: pointer; font-weight: 600; }
+.vi-history > ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.vi-defects { margin: 4px 0 0 18px; padding: 0; font-size: 13px; color: var(--muted); }
+.vi-defects li.bad { color: var(--rec); }
+.vi-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 4px; font-size: 14px; }
+.vi-links a { color: var(--accent); }
+.vi-steps { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 4px; }
+.vi-settings h3 { font-size: 14px; margin: 16px 0 6px; }
+.vi-mot summary { cursor: pointer; margin: 14px 0 6px; }
+.vi-try { display: flex; gap: 8px; }
+.vi-try input { flex: 1; min-width: 0; text-transform: uppercase; }
+.vi-settings .field input[type=password], .vi-settings .field input[type=text] { grid-column: 1 / -1; width: 100%; }
+#car-info.warn { border-color: var(--rec); color: var(--rec); }
+.vi-sheet { position: absolute; inset: 0; z-index: 5; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+.vi-sheet-inner { background: var(--panel); width: min(560px, 100%); max-height: 80%; overflow: auto; border-radius: 16px 16px 0 0;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); }
+.vi-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+@media (min-width: 700px) { .vi-sheet { align-items: center; } .vi-sheet-inner { border-radius: 16px; } }
+.vi-status { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.vi-status.ok-box { border-color: var(--ok); color: var(--ok); }
+.vi-status.warn-box { border-color: var(--warn); color: var(--warn); }

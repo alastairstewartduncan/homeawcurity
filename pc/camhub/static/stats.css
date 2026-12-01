@@ -3,10 +3,7 @@
   --s1: #338ced; --s2: #e76624; --s3: #00a888;              /* series: people/family, vehicles/strangers, parcels */
   --st-ok: #0aac23; --st-warn: #fbb315; --st-bad: #dc3c3d; --st-none: #2a3550;
 }
-:root[data-theme="light"] { --s1: #257de0; --s2: #f47230; --s3: #00b894; --st-none: #dfe5ef; }
-@media (prefers-color-scheme: light) {
-  :root[data-theme="auto"] { --s1: #257de0; --s2: #f47230; --s3: #00b894; --st-none: #dfe5ef; }
-}
+:root[data-look="light"] { --s1: #257de0; --s2: #f47230; --s3: #00b894; --st-none: #dfe5ef; }
 
 /* Phones: Who's been | Stats switch at the top of both. Wide screens have a Stats tab instead. */
 .st-switch { display: none; margin: 0 0 12px; }

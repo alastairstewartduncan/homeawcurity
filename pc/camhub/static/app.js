@@ -963,6 +963,7 @@ async function buildSettings() {
   if (window.tvCard) groups.away.push(window.tvCard());
   if (window.updatesCard) groups.app.push(await window.updatesCard());
   if (window.appearanceCard) groups.app.push(window.appearanceCard());
+  if (window.tourCard) groups.app.push(window.tourCard());
   groups.app.push(aboutCard());
 
   const wrap = $('#settings'), nav = $('#settings-nav');
@@ -985,6 +986,7 @@ async function buildSettings() {
   setupAutoSave(wrap);
   tuckHelp(wrap);
   showSettingsSection(settingsSection);
+  if (window.tidySettings) window.tidySettings(wrap);
 }
 
 function showSettingsSection(key, user) {
@@ -999,8 +1001,10 @@ function showSettingsSection(key, user) {
 }
 // Brings a settings card into view, switching to its section first.
 window.revealSettingsCard = function (card) {
+  if (window.clearSettingsSearch) window.clearSettingsSearch();
   const pane = card.closest('.settings-pane');
   if (pane) showSettingsSection(pane.dataset.sec);
+  for (let d = card.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
   card.scrollIntoView({behavior: 'smooth', block: 'start'});
 };
 

@@ -69,7 +69,7 @@ function showTab(name) {
   });
   if (name !== 'live') $$('#live .cam').forEach(c => c.stopListening && c.stopListening());
   if (name === 'recordings') loadDays();
-  if (name === 'live') loadGlance();
+  if (name === 'live') { loadGlance(); if (window.loadHome) window.loadHome(); }
   if (name === 'settings') loadSettings();
   if (name === 'ai' && window.loadAi) window.loadAi();
   if (name === 'smart' && window.loadSmart) window.loadSmart();
@@ -528,13 +528,13 @@ async function loadClips() {
 
 // The filters: All, People, Cars ("vehicle") and Parcels; the last two only show on days that have them.
 function visibleClips() { return clipList.filter(c => filter === 'all' || c[filter]); }
-const FILTER_EMPTY = {person: 'people', vehicle: 'cars', parcel: 'parcels'};
+const FILTER_EMPTY = {person: 'people', vehicle: 'cars', parcel: 'parcels', animal: 'animals'};
 function setFilter(f) {
   filter = FILTER_EMPTY[f] ? f : 'all';
   $$('#filter button').forEach(x => x.classList.toggle('active', x.dataset.f === filter));
 }
 function showFilterButtons() {
-  for (const f of ['vehicle', 'parcel']) {
+  for (const f of ['vehicle', 'parcel', 'animal']) {
     const b = $(`#filter button[data-f="${f}"]`);
     if (b) b.classList.toggle('hidden', filter !== f && !clipList.some(c => c[f]));
   }
@@ -1292,6 +1292,10 @@ function refreshLatest(soon) {
   latestTimer = setTimeout(loadLatest, soon ? 1500 : 0);
 }
 async function loadLatest() {
+  // The home screen (home.js) shows today's events here, with the status above the picture.
+  // It's loaded after this file, so wait for the whole page before deciding.
+  if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, {once: true}));
+  if (window.loadHome) { window.loadHome(); return; }
   const box = $('#live-events'); if (!box) return;
   let clips = [];
   try {
@@ -1356,6 +1360,8 @@ const GLANCE = [
     '<path d="M4 16.5V12l2-5h12l2 5v4.5M4 16.5h16M4 12h16"/><circle cx="7.5" cy="16.5" r="1.8"/><circle cx="16.5" cy="16.5" r="1.8"/>'],
   ['parcel', 'parcels', 'Parcels', 'Parcels left on the doorstep today',
     '<path d="M12 3l8 4v10l-8 4-8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10M8 5l8 4"/>'],
+  ['animal', 'animals', 'Animals', 'Recordings today with an animal in them',
+    '<circle cx="7" cy="9" r="1.8"/><circle cx="11" cy="5.8" r="1.8"/><circle cx="16" cy="6.5" r="1.8"/><circle cx="18.5" cy="11" r="1.8"/><path d="M8 17c0-3 2-5.5 4.5-5.5S17 14 17 17c0 2-1.6 3-3 3-1 0-1.5-.6-2-.6s-1 .6-2 .6c-1.3 0-2-1.2-2-3z"/>'],
 ];
 let glanceTimer = null, glanceDay = null;
 function refreshGlance(soon) { clearTimeout(glanceTimer); glanceTimer = setTimeout(loadGlance, soon ? 2000 : 0); }
@@ -1367,6 +1373,7 @@ async function loadGlance() {
   box.classList.toggle('hidden', !allCams().length);
   box.innerHTML = '<span class="glance-label">Today</span>';
   for (const [f, key, label, tip, icon] of GLANCE) {
+    if (f === 'animal' && !t[key]) continue;   // shown once an animal has been seen today
     const off = f !== 'person' && t.on && t.on[f] === false && !t[key];
     const b = document.createElement('button');
     b.className = 'glance-item ' + f + (off ? ' off' : '') + (t[key] ? ' some' : '');

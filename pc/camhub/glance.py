@@ -5,8 +5,8 @@
   names noted on the recording while it was made ("Unknown vehicle", one of your cars,
   "Parcel"), and from the smart alerts of that day: a parcel is usually spotted just after the
   person who left it has gone, so an alert a little after a recording ended still counts for it.
-- Today at a glance (top of the Live tab): how many recordings today had people, cars and
-  parcels in them. Tapping one opens Recordings for today, showing just those.
+- Today at a glance (top of the Live tab): how many recordings today had people, cars,
+  parcels and animals in them. Tapping one opens Recordings for today, showing just those.
 
 Cars and parcels need the smart features for them on (Smart tab), so the counts say whether
 they are.
@@ -15,6 +15,9 @@ import datetime
 
 VEHICLE_WORDS = {"unknown vehicle", "vehicle", "parked vehicle"}
 PARCEL_WORDS = {"parcel"}
+# Animal names written on a recording by the wildlife log (wildlife.SPECIES), plus the model's own words.
+ANIMAL_WORDS = {"fox", "cat", "dog", "bird", "badger", "hedgehog", "deer", "squirrel", "rabbit",
+                "horse", "sheep", "cow", "other animal", "animal", "some birds"}
 EVENT_KINDS = {"vehicle": "vehicle", "parcel_arrived": "parcel"}
 AFTER_SECONDS = 180     # an alert this long after a recording ended still belongs to it
 
@@ -70,6 +73,17 @@ def _clip_for(event, clips, by_id):
     return best
 
 
+def _animal_clips(hub, day):
+    """Recordings the wildlife log saw an animal in, that day."""
+    wl = getattr(hub, "wildlife", None)
+    try:
+        entries = list(wl.entries)
+    except (AttributeError, TypeError):
+        return set()
+    return {e.get("clip") for e in entries if isinstance(e, dict) and e.get("clip")
+            and str(e.get("time") or "").startswith(day)}
+
+
 def annotate(hub, day, clips):
     """Adds "vehicle" and "parcel" to each recording of one day (a list from Storage.clips).
     Returns the alerts that matched no recording, as {"vehicle": n, "parcel": n}."""
@@ -79,6 +93,10 @@ def annotate(hub, day, clips):
         labels = {str(x).strip().lower() for x in c.get("seen") or []}
         c["vehicle"] = bool(labels & VEHICLE_WORDS or labels & cars)
         c["parcel"] = bool(labels & PARCEL_WORDS)
+        c["animal"] = bool(labels & ANIMAL_WORDS) or c.get("trigger") == "animal"
+    for cid in _animal_clips(hub, day):
+        if cid in by_id:
+            by_id[cid]["animal"] = True
     unmatched = {"vehicle": 0, "parcel": 0}
     for e in _events(hub, day):
         kind = EVENT_KINDS[e["type"]]
@@ -117,6 +135,7 @@ def today(hub, day=None):
         "people": sum(1 for c in firsts if c.get("person")),
         "vehicles": sum(1 for c in firsts if c.get("vehicle")) + unmatched["vehicle"],
         "parcels": sum(1 for c in firsts if c.get("parcel")) + unmatched["parcel"],
+        "animals": sum(1 for c in firsts if c.get("animal")),
         "recordings": len(firsts),
         "on": features_on(hub),
         "parcel_hint": _parcel_hint(hub),

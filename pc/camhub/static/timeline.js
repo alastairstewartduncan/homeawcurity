@@ -16,6 +16,13 @@
   const camStatus = (id) => ((typeof status === 'object' && status && status.cameras) || []).find(c => c.id === id) || {};
   const dayLabel = (day) => (typeof fmtDay === 'function' ? fmtDay(day) : day);
   const all = [];
+  // Each recording's colour: what it shows, matching the home screen (home.js, home.css).
+  const KIND_ORDER = ['person', 'vehicle', 'parcel', 'animal', 'motion'];
+  const KIND_NAMES = {person: 'People', vehicle: 'Cars', parcel: 'Parcels', animal: 'Animals', motion: 'Other movement'};
+  const KIND_ONE = {person: 'Person', vehicle: 'Car', parcel: 'Parcel', animal: 'Animal', motion: 'Movement'};
+  const kindOf = (c) => (c.parcel ? 'parcel' : c.person ? 'person' : c.vehicle ? 'vehicle' : c.animal ? 'animal' : 'motion');
+  const kindsOf = (c) => ['person', 'vehicle', 'parcel', 'animal'].filter(k => c[k]);
+  window.clipKind = kindOf;
 
   function idTime(clipId) {
     // "<camera>_<YYYYMMDD>_<HHMMSS>" → time in ms
@@ -54,7 +61,8 @@
         <div class="tl-head hidden"></div>
         <div class="tl-bubble hidden"><div class="tl-thumb"></div><span></span></div>
       </div>
-      <div class="tl-ticks"></div>`;
+      <div class="tl-ticks"></div>
+      <div class="tl-legend" role="group" aria-label="Jump to the latest of each kind"></div>`;
     player.after(box);
 
     const s = {
@@ -159,7 +167,7 @@
     for (const c of s.clips) {
       if (c.end < a || c.t > b) continue;
       const left = Math.max(a, c.t), right = Math.min(b, c.end);
-      parts.push(`<div class="tl-mark${c.person ? ' person' : ''}${s.playing && s.playing.id === c.id ? ' current' : ''}"
+      parts.push(`<div class="tl-mark k-${kindOf(c)}${s.playing && s.playing.id === c.id ? ' current' : ''}"
         style="left:${pct(left)};width:${(100 * (right - left) / span).toFixed(3)}%"></div>`);
     }
     const st = camStatus(s.camId);
@@ -192,11 +200,32 @@
     }
     ticks.innerHTML = out.join('');
 
+    legend(s);
     drawHead(s);
     if (!s.playing) {
       const n = s.clips.length;
       info(s, n ? `${n} recording${n === 1 ? '' : 's'}` : (isToday ? 'Nothing recorded yet today' : 'No recordings'));
     }
+  }
+
+  // The colours, with how many of each that day. Tapping one plays the latest of that kind
+  // (or the one before the recording playing now, to step back through them).
+  function legend(s) {
+    const box = q('.tl-legend', s.box);
+    const counts = {};
+    for (const c of s.clips) if (c.trigger !== 'continued') counts[kindOf(c)] = (counts[kindOf(c)] || 0) + 1;
+    const key = JSON.stringify(counts);
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.innerHTML = KIND_ORDER.filter(k => counts[k]).map(k =>
+      `<button class="k-${k}" data-k="${k}" title="Play the latest: ${KIND_NAMES[k].toLowerCase()}"><i></i>${KIND_NAMES[k]} <b>${counts[k]}</b></button>`).join('');
+    box.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      const k = b.dataset.k;
+      const before = s.playing && kindOf(s.playing) === k ? s.playing.t : Infinity;
+      const list = s.clips.filter(c => kindOf(c) === k);
+      const c = [...list].reverse().find(x => x.t < before) || list[list.length - 1];
+      if (c) play(s, c, 0, `${KIND_ONE[k]} at ${hm(c.t)}`);
+    }));
   }
 
   function drawHead(s) {
@@ -228,8 +257,13 @@
       const thumb = q('.tl-thumb', bubble);
       thumb.style.backgroundImage = next ? `url('/api/clips/${next.id}/thumb?w=640')` : 'none';
       thumb.classList.toggle('hidden', !next);
-      q('span', bubble).textContent = c ? `${hms(t)}${c.person ? ' · Person' : ''}`
+      q('span', bubble).textContent = c ? `${hms(t)} · ${(c.caption || (c.seen || []).join(', ') || KIND_ONE[kindOf(c)]).slice(0, 60)}`
         : next ? `${hm(t)} · nothing recorded, next at ${hm(next.t)}` : `${hm(t)} · nothing recorded`;
+      let kinds = q('.tl-kinds', bubble);
+      if (!kinds) { kinds = document.createElement('div'); kinds.className = 'tl-kinds'; bubble.appendChild(kinds); }
+      const ks = c ? kindsOf(c) : [];
+      kinds.innerHTML = ks.map(k => `<i class="k-${k}">${KIND_ONE[k]}</i>`).join('');
+      kinds.classList.toggle('hidden', !ks.length);
       bubble.style.left = `${x}px`;
       bubble.classList.toggle('flip', x > r.width - 90);
       bubble.classList.toggle('flop', x < 90);
@@ -333,7 +367,7 @@
     const c = s.playing;
     if (!c) return;
     q('.tl-label', s.player).textContent =
-      `${dayLabel(s.day)} ${hms(s.head != null ? s.head : c.t)} · ${c.person ? 'Person' : 'Motion'}`;
+      `${dayLabel(s.day)} ${hms(s.head != null ? s.head : c.t)} · ${(kindsOf(c).map(k => KIND_ONE[k]).join(', ')) || 'Movement'}`;
   }
 
   function setupVideo(s) {

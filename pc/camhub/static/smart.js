@@ -337,7 +337,7 @@
       <h2>Visitors</h2>
       <p class="muted" style="margin-top:0">The PC remembers people it doesn't know: their face if it was seen, otherwise their
         build, height and clothes. Someone who keeps coming back is flagged as a <b>returning stranger</b>, with their visits
-        side by side. Only people standing on your property are remembered (draw it on each camera below), never anyone in a
+        side by side. The same visitor is followed from camera to camera, the Ring doorbell included. Only people standing on your property are remembered (draw it on each camera below), never anyone in a
         privacy area, and visitors are forgotten after a while. Nothing leaves this PC.</p>
       <div class="smart-opts">
         <label class="check"><input type="checkbox" class="vi-on" ${vs.enabled ? 'checked' : ''}> Remember visitors and flag returning strangers</label>
@@ -373,12 +373,13 @@
             ${v.regular ? '<span class="badge">Regular, no alerts</span>' : ''}
             <div class="muted small">${v.recent} visit${v.recent === 1 ? '' : 's'} in the last ${vs.days} days · ${v.total} in all ·
               last seen ${esc(when(v.last))} · ${v.face ? 'face seen' : 'known by build and clothes only'}</div>
+            ${(v.cameras || []).length > 1 ? `<div class="muted small">Seen on ${esc(v.cameras.join(', '))}</div>` : ''}
           </div>
         </div>
         <div class="visit-strip">${v.visits.map(x => `<div class="visit-tile">
           <img src="${x.clip ? `/api/clips/${encodeURIComponent(x.clip)}/thumb?w=480` : (x.pic ? pic(x.pic) : '')}" alt="" loading="lazy"
             ${x.pic ? `data-fallback="${esc(pic(x.pic))}"` : ''}>
-          <div class="muted small">${esc(when(x.time))} · ${esc(x.camera_name || x.camera || '')}</div>
+          <div class="muted small">${esc(when(x.time))} · ${esc([x.camera_name || x.camera || ''].concat(x.also || []).join(' then '))}</div>
           ${x.clip ? `<button class="watch" data-clip="${esc(x.clip)}">Watch</button>` : ''}</div>`).join('')}</div>
         <div class="visitor-actions">
           <input class="vi-label" value="${esc(v.label)}" placeholder="A note, e.g. Postman" maxlength="40" aria-label="Note">

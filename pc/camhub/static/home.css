@@ -118,3 +118,4 @@
   .tv-clock { font-size: 22px; }
   .tv-date { display: none; }
 }
+.hs-checks .swipe-wrap { border-radius: 12px; list-style: none; }

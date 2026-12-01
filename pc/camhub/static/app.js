@@ -69,7 +69,7 @@ function showTab(name) {
   });
   if (name !== 'live') $$('#live .cam').forEach(c => c.stopListening && c.stopListening());
   if (name === 'recordings') loadDays();
-  if (name === 'live') loadGlance();
+  if (name === 'live') { loadGlance(); if (window.loadHome) window.loadHome(); }
   if (name === 'settings') loadSettings();
   if (name === 'ai' && window.loadAi) window.loadAi();
   if (name === 'smart' && window.loadSmart) window.loadSmart();

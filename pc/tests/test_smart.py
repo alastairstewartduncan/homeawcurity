@@ -688,3 +688,22 @@ def test_lines_stay_quiet_for_family_but_alert_for_unknown_visitors(tmp_path):
     for i, x in enumerate([0.3, 0.45, 0.6]):
         w.on_frame(FRAME, 900 + i, True, [person(x, 0.8)], False)
     assert len(drain(q, "line_crossed")) == 1
+
+
+def test_swiping_away_an_alert_hides_it_and_survives_a_restart(tmp_path):
+    hub, w, q, engine, path = make(tmp_path)
+    s = hub.smart
+    s.remember({"type": "line", "camera": "front", "time": "2026-12-01T10:00:00", "title": "Person crossed"})
+    s.remember({"type": "line", "camera": "front", "time": "2026-12-01T10:05:00", "title": "Car stopped"})
+    assert [a["title"] for a in s.state()["activity"]] == ["Car stopped", "Person crossed"]
+    assert s.dismiss_activity("2026-12-01T10:00:00", "front", "Person crossed") == 1
+    assert [a["title"] for a in s.state()["activity"]] == ["Car stopped"]
+    with pytest.raises(KeyError):
+        s.dismiss_activity("2026-12-01T09:00:00", "front", "Nope")
+    # Kept after a restart, and Undo brings it back.
+    again = smart.SmartHub(hub, engine=engine, start_worker=False)
+    assert [a["title"] for a in again.state()["activity"]] == ["Car stopped"]
+    again.dismiss_activity("2026-12-01T10:00:00", "front", "Person crossed", undo=True)
+    assert len(again.state()["activity"]) == 2
+    assert again.dismiss_all_activity() == 2
+    assert again.state()["activity"] == []

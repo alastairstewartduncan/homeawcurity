@@ -107,6 +107,13 @@
       const ok = $('.hs-ok', li);
       if (ok) ok.addEventListener('click', () => seen(c.key, li));
       list.appendChild(li);
+      // On phones, swipe an alert sideways to mark it as seen (touch.js).
+      if (c.dismiss && window.makeSwipeable) {
+        window.makeSwipeable(li, {
+          left: {label: 'Seen', cls: 'hide', away: true, run: () => seen(c.key)},
+          right: {label: 'Seen', cls: 'good', away: true, run: () => seen(c.key)},
+        });
+      }
     }
   }
 

@@ -27,6 +27,15 @@ def add_smart_routes(app, hub):
     def get_smart():
         return smart.state()
 
+    @app.post("/api/smart/activity/dismiss")
+    async def dismiss_activity(request: Request):
+        body = await body_of(request)
+        if body.get("all"):
+            return {"dismissed": smart.dismiss_all_activity()}
+        n = run(smart.dismiss_activity, str(body.get("time") or ""), body.get("camera"),
+                str(body.get("title") or ""), bool(body.get("undo")))
+        return {"dismissed": n}
+
     @app.put("/api/smart/settings")
     async def put_settings(request: Request):
         smart.update_settings(await body_of(request))

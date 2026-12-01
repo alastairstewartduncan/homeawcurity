@@ -391,3 +391,20 @@ function pcLine(pc) {
 window.alertCards = async function () {
   return [await presenceCard(), await healthCard()];
 };
+
+// ---------- "#presence=away" (the phone app's shortcuts: press and hold its icon) ----------
+(function presenceFromLink() {
+  const NAMES = {home: 'Home', away: 'Away', auto: 'Automatic'};
+  async function go() {
+    const m = location.hash.match(/^#presence=(home|away|auto)$/);
+    if (!m) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const np = await api('/api/presence', {method: 'PUT', body: JSON.stringify({mode: m[1]})});
+      status.presence = np; renderPresencePill(np);
+      toast(`Set to ${NAMES[m[1]]}: ${alertsText(np)}`);
+    } catch (e) { toast('Could not change home or away: ' + e.message); }
+  }
+  window.addEventListener('hashchange', go);
+  go();
+})();

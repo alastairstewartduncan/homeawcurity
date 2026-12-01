@@ -1590,9 +1590,15 @@ class CameraWatcher:
                 parcel.save(path)
 
             parcel.save(path)
+            message, extra = "Something was left on the doorstep. Tap to see.", {}
+            # Which order it probably is, from your delivery emails (mailorders.py), when turned on.
+            orders = getattr(getattr(self.hub, "hub", None), "mail_orders", None)
+            guess = orders.for_alert() if orders is not None else None
+            if guess:
+                message = f"{guess['text']} Tap to see."
+                extra = {"order": guess, "order_text": guess["text"]}
             self.hub.publish_photo(self, "parcel_arrived", f"{self.name}: parcel delivered",
-                                   "Something was left on the doorstep. Tap to see.", frame, {"area": area}, {},
-                                   on_done=saved)
+                                   message, frame, {"area": area}, extra, on_done=saved)
             return
         ParcelWatch.forget(self._parcel_path)
         ps = self.hub.settings["parcels"]

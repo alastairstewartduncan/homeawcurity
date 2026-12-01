@@ -55,7 +55,7 @@ TOPIC_WORDS = {
                  "motorcycle", "taxi", "drive", "driveway"},
     "parcels": {"parcel", "parcels", "package", "packages", "delivery", "deliveries", "delivered", "courier",
                 "couriers", "amazon", "dpd", "evri", "hermes", "ups", "fedex", "dhl", "yodel", "post", "letter",
-                "letters", "mail", "postman"},
+                "letters", "mail", "postman", "order", "orders"},
     "doorbell": {"doorbell", "bell", "rang", "rung", "ring", "ringing", "buzzed"},
     "doors": {"opened", "open", "window", "windows", "gate", "letterbox"},
     "summary": {"happened", "happening", "anything", "summary", "summarise", "summarize", "recap", "busy",
@@ -817,11 +817,28 @@ def _delivery_patterns(hub, ask, now):
             or ask["names"] or ask["plates"] or ask["stranger"]:
         return None
     if not (words & {"usually", "normally", "typically", "usual", "normal", "expect", "expected", "expecting",
-                     "likely", "predict", "prediction", "often"}):
+                     "likely", "predict", "prediction", "often", "coming", "due", "way", "order", "orders"}):
         return None
     from . import deliveries as delmod
     p = delmod.patterns(d.records, now)
     text = p["text"]
+    mail = getattr(d, "mail", None)
+    if mail is not None and mail.settings.get("enabled") and not (words & {"usually", "normally", "typically",
+                                                                          "usual", "normal", "often"}):
+        # "What parcels am I expecting?" from your delivery emails (mailorders.py).
+        coming = mail.expected(now)
+        if coming:
+            bits = []
+            for o in coming[:5]:
+                b = o["label"][0].upper() + o["label"][1:]
+                b += f", {o['stage_text']}" if o.get("stage_text") else ""
+                b += f", due {o['when']}" if o.get("when") else ""
+                bits.append(b)
+            more = f" and {len(coming) - 5} more" if len(coming) > 5 else ""
+            text = (f"From your delivery emails, {len(coming)} on the way: " + "; ".join(bits) + more + ". "
+                    + ("" if p["learning"] else p["text"]))
+        else:
+            text = "Nothing on the way in your delivery emails. " + ("" if p["learning"] else p["text"])
     if not p["learning"] and p.get("today", {}).get("text"):
         text += " " + p["today"]["text"]
     for w, st in d.waiting():

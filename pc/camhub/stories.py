@@ -46,7 +46,8 @@ PICTURE_ORDER = ("parcel_taken", "parcel_arrived", "returning_stranger", "strang
                  "path_person", "doorbell_motion", "person", "door_opened", "post_arrived", "clip_started")
 PART_KEYS = ("type", "time", "camera", "camera_name", "title", "message", "clip", "picture", "alert",
              "person", "person_name", "known", "vehicle", "plate", "watch_name", "rule", "what", "taken_by",
-             "sensor_name", "role", "known_people", "stranger", "unconfirmed", "returning", "minutes", "family")
+             "sensor_name", "role", "known_people", "stranger", "unconfirmed", "returning", "minutes", "family",
+             "order_text", "order")
 
 
 def clean_settings(body, current=None):
@@ -102,7 +103,7 @@ def facts(parts):
     f = {"names": [], "stranger": False, "returning": False, "person": False, "vehicles": [],
          "unknown_vehicle": False, "plates": [], "watch": [], "parcel": False, "parcel_taken": False,
          "taken_by": None, "doorbell": False, "doors": [], "post": False, "parked": False,
-         "loiter": [], "lines": [], "cameras": [], "clips": []}
+         "loiter": [], "lines": [], "cameras": [], "clips": [], "order": None}
 
     def add(lst, v):
         if v and v not in lst:
@@ -135,6 +136,8 @@ def facts(parts):
             add(f["plates"], p.get("plate"))
         elif t == "parcel_arrived":
             f["parcel"] = True
+            if isinstance(p.get("order"), dict) and p["order"].get("confidence") == "probably":
+                f["order"] = p["order"]
         elif t == "parcel_taken":
             f["parcel_taken"] = True
             f["taken_by"] = p.get("taken_by") or f["taken_by"]
@@ -163,7 +166,9 @@ def narrate(parts, final=False):
     elif f["watch"]:
         subject = _join(f["watch"])
     elif courier:
-        subject = "A courier"
+        # "A DPD courier" when the delivery email says who brought it.
+        c = (f["order"] or {}).get("courier")
+        subject = f"A {c} courier" if c and c != "Amazon" else "An Amazon driver" if c else "A courier"
     elif f["returning"]:
         subject = "A returning visitor"
     elif f["stranger"]:
@@ -190,7 +195,11 @@ def narrate(parts, final=False):
     if f["doorbell"]:
         clauses.append("rang the doorbell")
     if f["parcel"]:
-        clauses.append("left a parcel")
+        if f["order"]:
+            from .mailorders import label
+            clauses.append(f"left a parcel ({label(f['order'], short=True)})")
+        else:
+            clauses.append("left a parcel")
     if f["parcel_taken"]:
         clauses.append("took the parcel in" if f["taken_by"] else "took the parcel")
     for r in f["loiter"]:

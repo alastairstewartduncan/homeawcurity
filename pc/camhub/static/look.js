@@ -47,12 +47,14 @@
   // ---------- Settings > Appearance ----------
   window.appearanceCard = function () {
     const card = document.createElement('div'); card.className = 'card';
-    const cur = window.asdTheme ? window.asdTheme.get() : 'dark';
+    const cur = window.asdTheme ? window.asdTheme.get() : 'auto';
+    const dev = app ? 'phone' : 'device';
     card.innerHTML = `<h2>Appearance</h2>
       <div class="seg theme-seg" role="radiogroup" aria-label="Appearance">
-        <button data-t="dark">Dark</button><button data-t="light">Light</button><button data-t="auto">Match device</button>
+        <button data-t="auto" role="radio">Match ${dev}</button><button data-t="light" role="radio">Light</button><button data-t="dark" role="radio">Dark</button>
       </div>
-      <p class="muted small" style="margin-bottom:0">Only changes this ${app ? 'phone' : 'browser'}.</p>`;
+      <p class="muted small" style="margin-bottom:0">Match ${dev} goes light or dark with your ${app ? 'phone' : 'computer'}'s own setting.
+        Only changes this ${app ? 'phone' : 'browser'}.</p>`;
     const mark = t => card.querySelectorAll('.theme-seg button').forEach(b => {
       b.classList.toggle('active', b.dataset.t === t); b.setAttribute('aria-checked', b.dataset.t === t);
     });

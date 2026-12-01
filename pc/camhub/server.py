@@ -594,6 +594,9 @@ def create_app(hub):
     if getattr(hub, "smart", None) is not None:
         from .smart_api import add_smart_routes
         add_smart_routes(app, hub)
+        if getattr(hub.smart, "vehicle_info", None) is not None:
+            from .vehicleinfo import add_routes as add_vehicle_info_routes
+            add_vehicle_info_routes(app, hub)
 
     # Night summaries and watching on TV.
     if getattr(hub, "summaries", None):

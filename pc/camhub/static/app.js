@@ -924,7 +924,7 @@ const SETTINGS_SECTIONS = [
   ['ring', 'Ring doorbell', '<rect x="7" y="3" width="10" height="18" rx="3"/><circle cx="12" cy="9" r="2.2"/><circle cx="12" cy="16" r="1.6"/>'],
   ['guard', 'Smart protection', '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M12 8v4l2.5 1.5"/>'],
   ['area', 'Your area', '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>'],
-  ['vehicles', 'Car tax and MOT', '<path d="M5 16V11.5L7 7h10l2 4.5V16M4 16h16v2.5H4zM5 11.5h14"/>'],
+  ['vehicles', 'Cars and vans', '<path d="M5 16V11.5L7 7h10l2 4.5V16M4 16h16v2.5H4zM5 11.5h14"/>'],
   ['smarthome', 'Smart home', '<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/><path d="M10 19v-4h4v4"/>'],
   ['storage', 'Recordings and backup', '<ellipse cx="12" cy="6" rx="7.5" ry="2.5"/><path d="M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>'],
   ['away', 'Away from home and TV', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>'],
@@ -955,6 +955,7 @@ async function buildSettings() {
   if (window.homeLinksCard) groups.smarthome.push(await window.homeLinksCard());
   if (window.areaSettingsCard) { try { groups.area.push(await window.areaSettingsCard()); } catch (e) { /* older PC */ } }
   if (window.vehicleInfoCard) { try { groups.vehicles.push(await window.vehicleInfoCard()); } catch (e) { /* older PC */ } }
+  if (window.companyCard) { try { groups.vehicles.push(await window.companyCard()); } catch (e) { /* older PC */ } }
   if (window.guardCards) for (const card of await window.guardCards()) groups.guard.push(card);
   groups.storage.push(storageCard());
   if (window.backupCard) groups.storage.push(await backupCard());

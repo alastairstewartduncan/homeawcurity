@@ -13,6 +13,10 @@ been log and on the recording:
   ID, client secret, API key and token URL (Microsoft Entra, client credentials).
   GET https://history.mot.api.gov.uk/v1/trade/vehicles/registration/AB12CDE
 
+Safety recalls (recalls.py): the MOT history API says whether this exact vehicle has a recall
+that hasn't been fixed, and the DVSA's open list of every recall (downloaded weekly, matched on
+this PC) gives the recalls for that make and model built around that year.
+
 Only the number plate is sent, nothing else (no pictures, no times, nothing about you). Answers
 are kept for 24 hours per plate (smart/vehicle-info.json), so a car parked all day is looked up
 once. Nothing happens until a key is entered in Settings > Car tax and MOT; "pretend" makes up
@@ -34,6 +38,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import recalls as recallmod
+
 log = logging.getLogger("camhub.vehicleinfo")
 
 DVLA_URL = "https://driver-vehicle-licensing.api.gov.uk/vehicle-enquiry/v1/vehicles"
@@ -48,7 +54,7 @@ DVLA_REGISTER = "https://register-for-ves.driver-vehicle-licensing.api.gov.uk/"
 MOT_REGISTER = "https://documentation.history.mot.api.gov.uk/mot-history-api/register"
 
 SECRETS = ("dvla_key", "mot_client_id", "mot_client_secret", "mot_api_key")
-DEFAULTS = {"enabled": True, "pretend": False, "cache_hours": 24, "dvla_key": "",
+DEFAULTS = {"enabled": True, "pretend": False, "cache_hours": 24, "recall_list": True, "dvla_key": "",
             "mot_client_id": "", "mot_client_secret": "", "mot_api_key": "", "mot_token_url": ""}
 
 
@@ -59,7 +65,7 @@ def clean_plate(plate):
 def clean_settings(body, current=None):
     out = dict(DEFAULTS)
     out.update({k: v for k, v in (current or {}).items() if k in DEFAULTS})
-    for k in ("enabled", "pretend"):
+    for k in ("enabled", "pretend", "recall_list"):
         if k in body:
             out[k] = bool(body[k])
     if "cache_hours" in body:
@@ -166,8 +172,7 @@ def finish(info):
         warn.append("SORN (declared off the road)")
     if mot.lower() == "not valid":
         warn.append("No valid MOT")
-    h = info.get("history") or {}
-    if h.get("recall") in (True, "Yes", "YES", "yes"):
+    if info.get("recall") == "yes":
         warn.append("Outstanding safety recall")
     if info.get("export"):
         warn.append("Marked for export")
@@ -206,8 +211,12 @@ def summary(info):
     miles = (info.get("history") or {}).get("miles")
     if miles:
         parts.append(f"{miles:,} miles at last MOT.")
-    if (info.get("history") or {}).get("recall") in (True, "Yes", "YES"):
-        parts.append("Has an outstanding recall.")
+    if info.get("recall") == "yes":
+        parts.append("Has a safety recall that hasn't been fixed.")
+    elif info.get("recalls"):
+        n = len(info["recalls"])
+        parts.append(f"{n} safety recall{'s' if n != 1 else ''} for this model"
+                     f"{' (this one is fixed or not affected)' if info.get('recall') == 'no' else ''}.")
     text = " ".join(parts)
     return ("Pretend: " + text) if info.get("pretend") else text
 
@@ -221,6 +230,7 @@ def compact(info):
             "colour": info.get("colour") or h.get("colour"), "year": info.get("year"),
             "tax": info.get("tax"), "tax_due": info.get("tax_due"), "mot": info.get("mot"),
             "mot_expiry": info.get("mot_expiry"), "miles": h.get("miles"),
+            "recall": info.get("recall"), "recalls": len(info.get("recalls") or []),
             "warnings": info.get("warnings") or [], "summary": info.get("summary"),
             "pretend": bool(info.get("pretend"))}
 
@@ -229,6 +239,7 @@ def links(plate):
     p = clean_plate(plate)
     return {"tax": "https://vehicleenquiry.service.gov.uk/",
             "mot": f"https://www.check-mot.service.gov.uk/results?registration={urllib.parse.quote(p)}",
+            "recalls": recallmod.CHECK_URL,
             "value": "https://www.parkers.co.uk/pricing/"}
 
 
@@ -285,6 +296,10 @@ def pretend(plate, today=None):
             "history": {"make": make.upper(), "model": model, "colour": None, "fuel": fuel, "recall": n % 13 == 0,
                         "tests": tests, "miles": tests[0]["miles"] if tests else None},
             "checked": datetime.datetime.now().isoformat(timespec="seconds"), "sources": ["pretend"]}
+    info["recall"] = "yes" if n % 13 == 0 else "unknown" if n % 5 == 0 else "no"
+    info["recalls"] = [r for r in recallmod.PRETEND if r["from"] - 1 <= year <= r["to"] + 1] if n % 3 == 0 else []
+    if info["recall"] == "yes" and not info["recalls"]:
+        info["recalls"] = recallmod.PRETEND[:1]
     return finish(info)
 
 
@@ -317,6 +332,8 @@ class VehicleInfo:
         except (OSError, ValueError):
             pass
         self.config.data["vehicle_info"] = clean_settings({}, self.config.data.get("vehicle_info"))
+        # The DVSA's list of recalls, downloaded weekly once lookups are on (recalls.py).
+        self.recalls = recallmod.RecallList(folder, threaded=threaded)
 
     # ---- settings ----
 
@@ -338,6 +355,7 @@ class VehicleInfo:
     def public(self):
         s = self.settings
         return {"enabled": s["enabled"], "pretend": s["pretend"], "cache_hours": s["cache_hours"],
+                "recall_list": s["recall_list"], "recall_status": self.recalls.status(),
                 "on": self.on(), "dvla": self.has_dvla(), "mot": self.has_mot(),
                 "mot_token_url": s["mot_token_url"],
                 "saved": {k: bool(s[k]) for k in SECRETS}, "last_error": self.last_error,
@@ -462,6 +480,8 @@ class VehicleInfo:
                             info["mot"] = "Not valid"
             except LookupFailed as e:
                 errors.append(f"MOT history: {e}")
+        if info["found"]:
+            self._add_recalls(info)
         if errors and not info["found"]:
             info["error"] = " ".join(errors)
             self.last_error = info["error"]
@@ -470,6 +490,22 @@ class VehicleInfo:
         finish(info)
         self._keep(p, info)
         return info
+
+    def _add_recalls(self, info):
+        """Whether this vehicle has a recall not yet fixed (MOT history), and the recalls for its
+        make and model around its year (the DVSA list; needs the model, which only the MOT
+        history gives)."""
+        h = info.get("history") or {}
+        info["recall"] = recallmod.recall_state(h.get("recall"))
+        info["recalls"] = []
+        if not self.settings["recall_list"]:
+            return
+        make, model = info.get("make") or h.get("make"), h.get("model")
+        if make and model:
+            try:
+                info["recalls"] = self.recalls.find(make, model, info.get("year"))
+            except Exception:
+                log.exception("Couldn't match the recalls list")
 
     def lookup_async(self, plate, done=None):
         """Looks the plate up in the background, then calls done(info). Several asks for the same

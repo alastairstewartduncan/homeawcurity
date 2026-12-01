@@ -111,6 +111,10 @@ class Hub:
         # Garden temperature and humidity from Sonoff sensors, and frost alerts (climate.py).
         from .climate import Climate
         self.climate = Climate(self)
+        # Your area: local crime, Met Office warnings and wind, sunrise and sunset, flood warnings
+        # (area.py). Off until a postcode is set.
+        from .area import Area
+        self.area = Area(self)
         # Door and window sensors, through a Zigbee USB stick on this PC (doors.py, zigbee.py).
         from .doors import Doors
         self.doors = Doors(self)
@@ -127,7 +131,8 @@ class Hub:
         self.stories = StoryTeller(self)
         self.evening = EveningSummary(self)
         enrich = self.events.enrich
-        self.events.enrich = lambda e: self.stories.tag(enrich(e) or e)
+        # Motion recordings that start in strong wind are marked (and maybe held back) first.
+        self.events.enrich = lambda e: self.stories.tag(enrich(self.area.tag_event(e)) or e)
         # Away-from-home access: an encrypted port for paired phones (remote.py).
         from .remote import RemoteAccess
         self.remote = RemoteAccess(config, self.events)
@@ -173,6 +178,7 @@ class Hub:
         self.routine.start()
         self.response.start()
         self.climate.start()
+        self.area.start()
         self.night.start()
         self.doors.start()
         self.ring.start()
@@ -197,6 +203,7 @@ class Hub:
         self.routine.stop()
         self.response.stop()
         self.climate.stop()
+        self.area.stop()
         self.doors.stop()
         self.ring.stop()
         self.stories.stop()

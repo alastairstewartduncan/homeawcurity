@@ -53,6 +53,7 @@ window.onAlertStatus = function (st) {
 window.onAlertEvent = function (e) {
   if (e.type === 'health' && e.state === 'problem') toast(`${e.title}. ${e.message}`);
   if (e.type === 'health' && e.state === 'ok') toast(e.title);
+  if (e.type === 'area_note') toast(`${e.title}. ${e.message}`);
   if (e.type === 'presence') {
     toast(`${e.where === 'home' ? 'Home' : 'Away'}: ${alertsText(e)}`);
     const card = $('#presence-card');

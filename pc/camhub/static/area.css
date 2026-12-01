@@ -1,0 +1,34 @@
+/* Your area (area.js) */
+.ar-settings h3 { font-size: 14px; margin: 18px 0 6px; }
+.ar-settings .ar-key summary { cursor: pointer; margin: 12px 0 6px; }
+.ar-settings .field > span { display: flex; gap: 8px; flex-wrap: wrap; }
+.ar-settings .ar-pc { max-width: 11em; text-transform: uppercase; }
+.ar-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.ar-head h2 { margin-bottom: 2px; }
+.ar-sun { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 4px; font-size: 14px; color: var(--muted); }
+.ar-sun b { color: var(--text); }
+.ar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px; margin-top: 8px; }
+.ar-grid section { min-width: 0; }
+.ar-grid h3 { font-size: 14px; margin: 10px 0 6px; }
+.ar-crime-sec { grid-column: 1 / -1; }
+.ar-list { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 8px; }
+.ar-list li { border-left: 4px solid var(--line); padding: 4px 0 4px 10px; display: grid; gap: 2px; }
+.ar-warn.yellow { border-color: #eab308; }
+.ar-warn.amber { border-color: #f97316; }
+.ar-warn.red, .ar-flood.l1 { border-color: var(--rec); }
+.ar-flood.l2 { border-color: #f97316; }
+.ar-flood.l3 { border-color: #eab308; }
+.ar-list summary { cursor: pointer; }
+.ar-tag { display: inline-block; border-radius: 99px; padding: 0 8px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
+.ar-tag.warn { color: var(--warn); border-color: var(--warn); }
+.ar-tag.ok { color: var(--ok); border-color: var(--ok); }
+.ar-tag.cold { color: var(--accent-2); border-color: var(--accent-2); }
+.ar-bars { display: flex; align-items: flex-end; gap: 6px; height: 90px; margin: 8px 0 22px; max-width: 520px; }
+.ar-bar { flex: 1; position: relative; height: 100%; display: flex; align-items: flex-end; }
+.ar-bar span, .ar-bar i { position: absolute; bottom: 0; left: 0; right: 0; border-radius: 4px 4px 0 0; }
+.ar-bar span { background: var(--accent-soft); border: 1px solid var(--accent); border-bottom: 0; }
+.ar-bar i { background: var(--accent); }
+.ar-bar small { position: absolute; top: 100%; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--muted); padding-top: 3px; }
+.ar-table { border-collapse: collapse; font-size: 14px; margin: 4px 0 8px; }
+.ar-table td { padding: 3px 14px 3px 0; }
+.ar-table tr.watched td:first-child { font-weight: 600; }

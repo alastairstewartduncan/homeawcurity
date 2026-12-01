@@ -1,0 +1,85 @@
+/* Settings search, Advanced groups and the welcome tour. */
+
+/* ---- Search box: top of the side menu on a PC, under the section buttons on a phone ---- */
+.settings-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+@media (min-width: 761px) {
+  .settings-side { position: sticky; top: calc(var(--header-h) + 20px); }
+  .settings-side .settings-nav { position: static; }
+}
+@media (max-width: 760px) {
+  .settings-side { display: contents; }
+  .settings-find { order: 1; }
+  .settings-panes { order: 2; }
+}
+.settings-find { position: relative; display: flex; align-items: center; }
+.settings-find > svg.i { position: absolute; left: 12px; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.settings-find input { width: 100%; min-height: 44px; padding: 10px 40px 10px 38px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text); -webkit-appearance: none; appearance: none; }
+.settings-find input::-webkit-search-cancel-button { display: none; }
+.settings-find input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.settings-find .find-clear { position: absolute; right: 4px; border: none; background: none; padding: 8px;
+  color: var(--muted); display: inline-flex; min-height: 36px; }
+.settings-find .find-clear.hidden { display: none; }
+.settings-find .find-clear svg.i { width: 16px; height: 16px; }
+
+/* While searching: every section that has a match, each with its title. */
+.settings-shell.searching .find-miss { display: none !important; }
+.settings-shell.searching .pane-title { display: block; }
+.settings-shell.searching .settings-panes { display: flex; flex-direction: column; gap: 18px; }
+.settings-shell.searching .settings-pane.find-top { order: -1; }
+.find-empty { text-align: center; padding: 28px 16px; order: -2; }
+
+/* ---- Advanced: the less-used cards at the bottom of a section ---- */
+details.adv-group { grid-column: 1 / -1; border: 1px dashed var(--line); border-radius: var(--radius); padding: 0; }
+details.adv-group > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px;
+  flex-wrap: wrap; padding: 14px 16px; min-height: 48px; border-radius: var(--radius); }
+details.adv-group > summary::-webkit-details-marker { display: none; }
+details.adv-group > summary::before { content: ''; width: 8px; height: 8px; flex: none; align-self: center;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+details.adv-group[open] > summary::before { transform: rotate(45deg); }
+details.adv-group > summary:hover { background: var(--panel-2); }
+.adv-title { font-weight: 600; }
+.adv-list { min-width: 0; }
+details.adv-group[open] { border-style: solid; background: color-mix(in srgb, var(--panel) 40%, transparent); }
+details.adv-group .adv-cards { padding: 0 12px 12px; }
+
+/* "More options" inside a card. */
+details.adv-fields { margin: 4px 0 14px; }
+details.adv-fields > summary { cursor: pointer; color: var(--accent-2); font-weight: 500; padding: 8px 0; min-height: 40px;
+  list-style: none; display: flex; align-items: center; gap: 8px; }
+details.adv-fields > summary::-webkit-details-marker { display: none; }
+details.adv-fields > summary::after { content: ''; width: 7px; height: 7px; border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .15s; }
+details.adv-fields[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+details.adv-fields[open] { padding-left: 12px; border-left: 3px solid var(--line); }
+
+/* ---- Welcome tour ---- */
+.tour { position: fixed; inset: 0; z-index: 1000; }
+.tour-shade { position: absolute; inset: 0; background: rgba(5, 8, 16, .62); }
+.tour.has-spot .tour-shade { background: none; }
+.tour-spot { position: absolute; border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 4px var(--accent), 0 0 0 9999px rgba(5, 8, 16, .62); transition: all .25s ease; }
+.tour-card { position: absolute; width: min(380px, calc(100vw - 24px)); background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 18px; padding: 18px 18px 14px; box-shadow: 0 24px 60px -16px rgba(0,0,0,.6);
+  transition: top .25s ease, left .25s ease; }
+.tour-card.center { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.tour-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-2);
+  display: grid; place-items: center; margin-bottom: 10px; }
+.tour-icon svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tour-card h2 { margin: 0 0 6px; font-size: 18px; }
+.tour-card p { margin: 0 0 8px; line-height: 1.5; }
+.tour-card .tour-where { color: var(--muted); font-size: 13px; }
+.tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.tour-dots { display: flex; gap: 5px; margin-right: auto; }
+.tour-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.tour-dots i.on { background: var(--accent); width: 18px; border-radius: 4px; }
+.tour-foot button { min-height: 44px; padding: 8px 16px; }
+.tour-skip { position: absolute; top: 10px; right: 10px; border: none; background: none; color: var(--muted);
+  padding: 8px 10px; font-size: 14px; }
+@media (max-width: 760px) {
+  /* On a phone the card sits along the bottom, above the tab bar, wherever the highlight is. */
+  .tour-card, .tour-card.center { left: 12px !important; right: 12px; width: auto; top: auto !important; transform: none;
+    bottom: calc(var(--tabbar-h, 72px) + 12px + env(safe-area-inset-bottom)); }
+  .tour-card.low { bottom: auto; top: calc(var(--header-h, 56px) + 12px) !important; }
+}
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card { transition: none; } }

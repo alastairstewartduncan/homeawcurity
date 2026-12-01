@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -84,7 +85,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0B1020")) }
+        root = FrameLayout(this)
         setContentView(root)
         WindowCompat.setDecorFitsSystemWindows(window, true)
         // Android 15 draws apps under the status bar and the gesture bar whatever we ask, so keep
@@ -98,11 +99,8 @@ class MainActivity : AppCompatActivity() {
             // them twice (a gap above the header, and the tab labels cut off at the bottom).
             WindowInsetsCompat.CONSUMED
         }
-        // Light status bar and gesture bar icons on the dark background.
-        WindowInsetsControllerCompat(window, root).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
+        // Until the page says which look it shows, match the phone's own light or dark setting.
+        applyBars(!systemDark())
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -530,7 +528,7 @@ class MainActivity : AppCompatActivity() {
         // The app already keeps the page clear of the system bars (see onCreate).
         ViewCompat.setOnApplyWindowInsetsListener(w) { _, _ -> WindowInsetsCompat.CONSUMED }
         web = w
-        w.setBackgroundColor(Color.parseColor("#0B1020"))
+        w.setBackgroundColor(Color.parseColor(if (lightLook) "#F3F6FB" else "#0B1020"))
         w.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -639,6 +637,24 @@ class MainActivity : AppCompatActivity() {
         if (target.startsWith("summary=") || target == "stats" || target.startsWith("smart=") ||
             target.startsWith("report=") || target.startsWith("presence=")) "${prefs.serverUrl}/#$target"
         else "${prefs.serverUrl}/#clip=$target"
+
+    private var lightLook = false
+
+    private fun systemDark() =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** Colours the status and gesture bars to match the page: the page's light or dark look. */
+    private fun applyBars(light: Boolean) {
+        lightLook = light
+        val bg = Color.parseColor(if (light) "#F3F6FB" else "#0B1020")
+        root.setBackgroundColor(bg)
+        web?.setBackgroundColor(bg)
+        WindowInsetsControllerCompat(window, root).apply {
+            // Dark icons on the light background, light icons on the dark one.
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
 
     private fun exitFullScreen() {
         val v = fullView ?: return
@@ -865,6 +881,12 @@ class MainActivity : AppCompatActivity() {
 
     /** Called from the recorder's pages (login.html and app.js). */
     inner class Bridge {
+        /** theme.js: the page has switched between its light and dark look. */
+        @JavascriptInterface
+        fun setBars(light: Boolean) {
+            runOnUiThread { if (fullView == null) applyBars(light) }
+        }
+
         @JavascriptInterface
         fun setToken(token: String) {
             prefs.token = token

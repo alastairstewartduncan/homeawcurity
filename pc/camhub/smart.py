@@ -24,6 +24,10 @@ Everything runs on this PC, on the pictures the recorder already looks at.
   ever stands in for "person seen, face not visible": a clear face it doesn't know still alerts.
 - Visitor memory (visitors.py): someone you haven't named who keeps coming back (3 visits in 7
   days, unless you choose otherwise) is a "returning stranger", with their visits side by side.
+- Same person across cameras: someone seen on one camera and then, a few minutes later, on
+  another (the drive, then the Ring doorbell) is matched more loosely, since the timing fits,
+  and counted as one visit. Stranger alerts say how often they've been this week and where
+  else they were just seen (seen_before, seen_text), from visitor memory or the Who's been log.
 - Your property: draw it per camera, and bodies and visitors are only learnt from people
   standing on it. People in privacy areas or ignore zones are never used.
 - Sightings log (sightings.py): every person and number plate (plates.py) seen on your
@@ -1039,7 +1043,7 @@ class CameraWatcher:
             out.append({"track": tid, "faces": list(tr["faces"]), "bodies": bodies,
                         "face_crop": tr["face"]["crop"] if tr["face"] else None,
                         "body_crop": big.get("crop") if big else None, "head_crop": head,
-                        "camera": self.id, "camera_name": self.name, "clip": v["clip"]})
+                        "camera": self.id, "camera_name": self.name, "clip": v["clip"], "time": v["when"]})
         return out
 
     def _returning(self, v):
@@ -1051,15 +1055,26 @@ class CameraWatcher:
         vs = self.hub.settings["visitors"]
         best = None
         for s in self._sightings(v):
-            vis = self.hub.visitors.match(s, vs["strictness"])
+            vis = self.hub.visitors.match(s, vs["strictness"], v["when"])
             if vis is None or vis.get("regular"):
                 continue
             n = self.hub.visitors.visits_within(vis, vs["days"])
-            if not (vis.get("visits") and vis["visits"][-1].get("key") == v["key"]):
+            if not _same_visit(vis, v["key"], self.id, v["when"]):
                 n += 1
             if n >= vs["visits"] and (best is None or n > best[1]):
                 best = (vis, n)
         v["returning"] = best
+        return best
+
+    def _seen_before(self, v):
+        """What's known of an unrecognised person in this visit from other visits: {"times":
+        visits this week counting this one, "cameras": where else they've been seen, "elsewhere":
+        (camera name, minutes ago) when they were just on another camera, "label"}, or None."""
+        best = None
+        for s in self._sightings(v):
+            info = self.hub.seen_before(s, v["key"])
+            if info and (best is None or info["times"] > best["times"]):
+                best = info
         return best
 
     def _end_visit(self):
@@ -1071,7 +1086,7 @@ class CameraWatcher:
             vs = self.hub.settings["visitors"]
             for s in self._sightings(v):
                 try:
-                    vis, _ = self.hub.visitors.record(s, vs["strictness"], v["key"])
+                    vis, _ = self.hub.visitors.record(s, vs["strictness"], v["key"], v["when"])
                     visitors[s["track"]] = vis
                 except OSError:
                     log.exception("Could not remember a visitor")
@@ -1146,6 +1161,18 @@ class CameraWatcher:
             title, msg = f"{self.name}: unknown visitor", "Someone it doesn't recognise is here. Tap to watch."
         else:
             title, msg = f"{self.name}: person seen", "Their face couldn't be seen, so it may be family. Tap to watch."
+        try:
+            seen = self._seen_before(v)
+        except Exception:
+            log.exception("Couldn't check whether this person has been before")
+            seen = None
+        if seen:
+            msg = f"{msg[:-len(' Tap to watch.')]} {seen_text(seen)} Tap to watch."
+            extra.update(seen_times=seen["times"], seen_cameras=seen["cameras"])
+            if seen.get("visitor"):
+                extra["visitor"] = seen["visitor"]
+            if seen.get("group"):
+                extra["log_group"] = seen["group"]
         self.cam.add_seen("Stranger" if confirmed else "Person")
         self.hub.publish(self, "stranger", title, msg, picture, extra)
 
@@ -1546,6 +1573,36 @@ def family_words(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _same_visit(vis, key, camera, when):
+    """True when this visitor's latest visit already includes this one: the same visit key, or
+    the same walk just seen on another camera (which will be added to it, not counted again)."""
+    return visitmod.one_walk(vis["visits"][-1] if vis.get("visits") else None, key, camera, when)
+
+
+def seen_text(seen):
+    """'Seen 3 times this week, also on Front Door.' for an alert."""
+    if not seen:
+        return ""
+    n = seen.get("times") or 0
+    who = seen.get("label")
+    parts = []
+    if n >= 2:
+        parts.append(f"{who + ' has been' if who else 'Seen'} {'twice' if n == 2 else f'{n} times'} this week")
+    elif who:
+        parts.append(f"Looks like {who}")
+    el = seen.get("elsewhere")
+    if el:
+        cam, mins = el
+        parts.append(f"{'also ' if parts else 'Also '}on {cam} {'just now' if mins < 1 else f'{mins} min ago'}")
+    else:
+        others = [c for c in seen.get("cameras") or [] if c != seen.get("here")]
+        if others and n >= 2:
+            parts.append(f"also seen on {', '.join(others[:2])}")
+    if not parts:
+        return ""
+    return ", ".join(parts) + "."
+
+
 def fmt_secs(s):
     s = int(s)
     if s < 90:
@@ -1720,6 +1777,89 @@ class SmartHub:
             return None
         who, _ = self.store.match_face(f["feature"], facemod.FACE_MATCH[self.settings["faces"]["strictness"]])
         return who["name"] if who else None
+
+    def seen_before(self, sighting, key=None):
+        """Has this unrecognised person been before? Uses visitor memory when it's on, otherwise
+        the Who's been log. sighting: {"faces", "bodies", "camera", "camera_name", "time"}.
+        Returns {"times" (this week, counting this visit), "cameras", "elsewhere", "label",
+        "visitor" or "group", "here"} when they have been seen before, else None."""
+        when = sighting.get("time") or datetime.datetime.now().isoformat(timespec="seconds")
+        cam = sighting.get("camera")
+        if self.visitors_on():
+            vis = self.visitors.match(sighting, self.settings["visitors"]["strictness"], when)
+            if vis is None or not vis.get("visits"):
+                return None
+            n = self.visitors.visits_within(vis, 7)
+            if not _same_visit(vis, key, cam, when):
+                n += 1
+            return {"times": n, "cameras": self.visitors.cameras(vis), "label": vis.get("label") or None,
+                    "elsewhere": self.visitors.seen_elsewhere(vis, cam, when), "visitor": vis["id"],
+                    "here": sighting.get("camera_name")}
+        if self.log_people_on():
+            face = (sighting.get("faces") or [None])[0]
+            b = next((x for x in sighting.get("bodies") or [] if x.get("feature") is not None), None)
+            grp = self.log.find_person(face, b["feature"] if b else None, b.get("clothes") if b else None,
+                                       bool(b.get("night")) if b else False, when, cam)
+            if not grp:
+                return None
+            n, cams = self.log.seen_lately(grp, 7)
+            last = self.log.search(group=grp, limit=1)
+            elsewhere = None
+            if last and bodymod.handover(last[0]["time"], last[0]["camera"], when, cam):
+                a = datetime.datetime.fromisoformat(last[0]["time"])
+                b2 = datetime.datetime.fromisoformat(when)
+                elsewhere = (last[0]["camera_name"] or "another camera", max(0, round((b2 - a).total_seconds() / 60)))
+            else:
+                n += 1      # this visit isn't in the log yet
+            name = self.log.who_name(grp)
+            return {"times": n, "cameras": cams, "label": name, "elsewhere": elsewhere, "group": grp,
+                    "here": sighting.get("camera_name")}
+        return None
+
+    def ring_look(self, jpeg, camera, camera_name, when, key):
+        """Who is in a Ring doorbell picture: {"family": name} for family (by face), or for anyone
+        else {"sighting": what was seen, "seen": seen_before(...), "visitor": remembered visitor}.
+        Someone not recognised is remembered as a visitor (when visitor memory is on), so the same
+        stranger is matched between the doorbell and the other cameras, and across days.
+        None when nobody can be made out, or faces are off."""
+        if not jpeg or not self.faces_on():
+            return None
+        img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            return None
+        when = when.isoformat(timespec="seconds") if hasattr(when, "isoformat") else str(when)
+        s = {"faces": [], "bodies": [], "camera": camera, "camera_name": camera_name, "time": when, "clip": None}
+        f = self.engine.largest_face(img) if self.engine.available else None
+        if f is not None and f["size"] >= facemod.MIN_FACE_PX * 0.8:
+            strict = self.settings["faces"]["strictness"]
+            who, _ = self.store.match_face(f["feature"], facemod.FACE_MATCH[strict])
+            if who is not None:
+                return {"family": who.get("name"), "person_id": who["id"], "face": f}
+            s["faces"].append(f["feature"])
+            s["face_crop"] = f["crop"]
+        box = None
+        detector = getattr(self.hub, "detector", None)
+        if self.body_engine.available and getattr(detector, "available", False):
+            people = [o for o in detector.detect_objects(img, 0.5, 0.35) if o[0] == "person"]
+            if people:
+                _, _, box = max(people, key=lambda o: (o[2][2] - o[2][0]) * (o[2][3] - o[2][1]))
+                obs = self.body_engine.describe(img, box)
+                if obs is not None:
+                    s["bodies"].append({"feature": obs["feature"], "clothes": obs.get("clothes"),
+                                        "night": bool(obs.get("night"))})
+                    s["body_crop"] = obs.get("crop")
+                    s["head_crop"] = obs.get("head")
+        if not s["faces"] and not s["bodies"]:
+            return None
+        out = {"sighting": s, "face": f, "box": box, "seen": None, "visitor": None}
+        try:
+            out["seen"] = self.seen_before(s, key)
+            if self.visitors_on():
+                vis, _ = self.visitors.record(s, self.settings["visitors"]["strictness"], key, when)
+                out["visitor"] = vis
+        except Exception:
+            log.exception("Couldn't match the doorbell visitor with earlier visits")
+        return out
 
     def visitors_on(self):
         return self.faces_on() and bool(self.settings["visitors"]["enabled"])

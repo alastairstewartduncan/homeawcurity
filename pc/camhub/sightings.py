@@ -161,11 +161,13 @@ class SightingLog:
         elif label and grp.startswith(("p:", "car:")) and r["label"] != label:
             self.db.execute("UPDATE groups SET label = ? WHERE grp = ?", (label, grp))  # family renamed
 
-    def _person_group(self, face, body, clothes, night):
-        """The earlier unknown person this one is, going by face (or build and clothes)."""
+    def _person_group(self, face, body, clothes, night, when=None, camera=None):
+        """The earlier unknown person this one is, going by face (or build and clothes).
+        Someone seen on another camera a few minutes before `when` (the same walk, most
+        likely) only needs a looser build and clothes match."""
         best, best_score = None, 0.0
-        rows = self.db.execute("SELECT grp, face, body, clothes, night FROM sightings WHERE kind = 'person' "
-                               "AND (grp LIKE 'u:%' OR grp LIKE 'v:%')").fetchall()
+        rows = self.db.execute("SELECT grp, face, body, clothes, night, time, camera FROM sightings "
+                               "WHERE kind = 'person' AND (grp LIKE 'u:%' OR grp LIKE 'v:%')").fetchall()
         face_vetoes = set()
         if face is not None:
             fu = facemod.unit(face)
@@ -188,7 +190,10 @@ class SightingLog:
             if b is None or r["grp"] in face_vetoes:
                 continue
             s = bodymod.likeness(obs, [{"feature": b, "clothes": _clothes(r["clothes"]), "night": bool(r["night"])}])
-            if s >= GROUP_BODY and s > best_score:
+            need = GROUP_BODY
+            if when and bodymod.handover(r["time"], r["camera"], when, camera):
+                need -= bodymod.HANDOVER_EASE
+            if s >= need and s > best_score:
                 best, best_score = r["grp"], s
         return best
 
@@ -204,7 +209,8 @@ class SightingLog:
             elif s.get("visitor_id"):
                 grp, kind, label, known = f"v:{s['visitor_id']}", "person", s.get("visitor_label"), 0
             else:
-                grp = self._person_group(s.get("face"), s.get("body"), s.get("clothes"), s.get("night"))
+                grp = self._person_group(s.get("face"), s.get("body"), s.get("clothes"), s.get("night"),
+                                         s.get("time"), s.get("camera"))
                 grp = grp or f"u:{facemod.new_id('')}"
                 kind, label, known = "person", None, 0
             self._ensure_group(grp, kind, label)
@@ -418,6 +424,44 @@ class SightingLog:
                 return True
         return False
 
+    def _walks(self, grp=None, days=7, now=None):
+        """How many separate times each group was here in the last `days` days. Sightings on
+        different cameras a few minutes apart are one walk past (the drive, then the door)."""
+        since = ((now or _now()) - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+        sql, args = "SELECT grp, time, camera FROM sightings WHERE grp IS NOT NULL AND time >= ?", [since]
+        if grp:
+            sql += " AND grp = ?"
+            args.append(grp)
+        with self._lock:
+            rows = self.db.execute(sql + " ORDER BY grp, time", args).fetchall()
+        out, last = {}, {}
+        for r in rows:
+            prev = last.get(r["grp"])
+            if prev is None or _minutes(prev["time"], r["time"]) > bodymod.HANDOVER_MINUTES:
+                out[r["grp"]] = out.get(r["grp"], 0) + 1
+            last[r["grp"]] = r
+        return out
+
+    def seen_lately(self, grp, days=7):
+        """(times here in the last `days` days, camera names) for one group."""
+        n = self._walks(grp, days).get(grp, 0)
+        with self._lock:
+            cams = [r[0] for r in self.db.execute(
+                "SELECT camera_name FROM sightings WHERE grp = ? AND camera_name IS NOT NULL "
+                "GROUP BY camera_name ORDER BY COUNT(*) DESC", (grp,))]
+        return n, cams
+
+    def who_name(self, grp):
+        """The name given to a group, or None if it hasn't been named."""
+        with self._lock:
+            r = self.db.execute("SELECT label FROM groups WHERE grp = ?", (grp,)).fetchone()
+        return (r["label"] or None) if r else None
+
+    def find_person(self, face=None, body=None, clothes=None, night=False, when=None, camera=None):
+        """The group of an unknown person already in the log who looks like this, or None."""
+        with self._lock:
+            return self._person_group(face, body, clothes, night, when, camera)
+
     def who(self, kind=None, q=None):
         """Everyone (and every vehicle) in the log: how often, first and last time, and the
         best picture. Newest first."""
@@ -435,6 +479,11 @@ class SightingLog:
                 "ORDER BY quality ASC, time ASC")}   # the last one written per group wins: best, then newest
             plates = {r["grp"]: r["plate"] for r in self.db.execute(
                 "SELECT grp, plate FROM sightings WHERE plate IS NOT NULL ORDER BY plate_sure ASC")}
+            cams = {}
+            for r in self.db.execute("SELECT grp, camera_name, COUNT(*) n FROM sightings WHERE grp IS NOT NULL "
+                                     "AND camera_name IS NOT NULL GROUP BY grp, camera_name ORDER BY n DESC"):
+                cams.setdefault(r["grp"], []).append(r["camera_name"])
+        week = self._walks(days=7)
         q = " ".join(str(q or "").split()).lower()
         out = []
         for r in rows:
@@ -444,7 +493,8 @@ class SightingLog:
                     "days": r["days"], "first": r["first"], "last": r["last"],
                     "pic": best[r["grp"]]["pic"] if r["grp"] in best else None,
                     "plate": platemod.pretty(plates[r["grp"]]) if r["grp"] in plates else None,
-                    "family": r["grp"].startswith("p:"), "visitor": r["grp"].startswith("v:")}
+                    "family": r["grp"].startswith("p:"), "visitor": r["grp"].startswith("v:"),
+                    "week": week.get(r["grp"], 0), "cameras": cams.get(r["grp"], [])}
             if q:
                 hay = (item["name"] + " " + (item["plate"] or "")).lower()
                 pq = platemod.clean(q)
@@ -486,6 +536,16 @@ class SightingLog:
                                 "MIN(time) oldest FROM sightings").fetchone()
         return {"entries": r["n"] or 0, "people": r["people"] or 0, "vehicles": r["vehicles"] or 0,
                 "oldest": r["oldest"]}
+
+
+def _minutes(a, b):
+    """Minutes from time a to time b (ISO text), or a large number when either can't be read."""
+    try:
+        ta = datetime.datetime.fromisoformat(str(a)).replace(tzinfo=None)
+        tb = datetime.datetime.fromisoformat(str(b)).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return 1e9
+    return abs((tb - ta).total_seconds()) / 60
 
 
 def _clothes_text(c):

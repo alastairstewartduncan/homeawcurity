@@ -15,7 +15,9 @@ API or its servers are down, only the Ring alerts stop.
 - Events: the doorbell's history is checked every few seconds (Ring has no local push), so an
   alert comes a few seconds after the press. Each press or movement gets a picture from the
   doorbell, goes to the phone as an alert (movement follows home/away), can switch on smart
-  home links, and adds the person to Who's been when the Who's been log is on.
+  home links, and adds the person to Who's been when the Who's been log is on. Someone at the
+  door who isn't family is matched with visitors seen by the other cameras and on other days
+  (smart.ring_look), and the alert says so: "Seen 3 times this week, also on Drive 2 min ago."
 - Recordings: with a Ring Protect plan, Ring's video of each event is downloaded into the
   Recordings list (as the camera "ring-<id>") a minute or two after it ends.
 - Live view: Ring's live video needs WebRTC through Ring's servers, which isn't built in.
@@ -706,10 +708,31 @@ class RingDoorbell:
                 log.exception("Couldn't check the doorbell picture for family")
             if family:
                 title, message, alert = f"{name}: {family}", f"{family} at the door at {when:%H:%M}.", False
+        look, seen_extra = None, {}
+        if person and not family:
+            # The same stranger on the doorbell and the other cameras, and on other days.
+            smart = getattr(self.hub, "smart", None)
+            try:
+                look = smart.ring_look(jpeg, cam, name, when, f"ring-{r['id']}") if smart is not None else None
+            except Exception:
+                log.exception("Couldn't match the doorbell visitor with earlier visits")
+            seen = (look or {}).get("seen")
+            if seen:
+                from .smart import seen_text
+                message = f"{message} {seen_text(seen)}".strip()
+                seen_extra = {"seen_times": seen["times"], "seen_cameras": seen["cameras"],
+                              **({"visitor": seen["visitor"]} if seen.get("visitor") else {}),
+                              **({"log_group": seen["group"]} if seen.get("group") else {})}
+                vs = smart.settings.get("visitors") or {}
+                vis = look.get("visitor")
+                if not ding and vis and not vis.get("regular") and smart.visitors_on() and \
+                        smart.visitors.visits_within(vis, vs.get("days", 7)) >= vs.get("visits", 3):
+                    title = f"{name}: returning stranger"
+                    seen_extra.update(returning=True, visits=smart.visitors.visits_within(vis, vs.get("days", 7)))
         event = {"type": "doorbell" if ding else "doorbell_motion", "smart": True, "ring": True,
                  "camera": cam, "camera_name": name, "time": when.isoformat(), "title": title,
                  "message": message, "person": person, "alert": alert, "ring_event": str(r["id"]),
-                 **({"family": True, "known_people": [family]} if family else {}),
+                 **({"family": True, "known_people": [family]} if family else {}), **seen_extra,
                  "picture": f"/api/ring/pics/{pic}" if pic else None}
         log.info("[%s] %s", cam, title)
         self.events.publish(event)
@@ -720,7 +743,8 @@ class RingDoorbell:
             self.recent.appendleft(rec)
         self._save_recent()
         want_clip = bool(s.get("record", True)) and (r.get("recording") or {}).get("status") != "deleted"
-        job = {"dev": dev, "row": r, "when": when, "person": person, "jpeg": jpeg, "rec": rec}
+        job = {"dev": dev, "row": r, "when": when, "person": person, "jpeg": jpeg, "rec": rec,
+               "visitor": (look or {}).get("visitor")}
         if want_clip:
             with self._lock:
                 first = self.clock() + 40
@@ -743,8 +767,14 @@ class RingDoorbell:
             img = cv2.imdecode(np.frombuffer(job["jpeg"], np.uint8), cv2.IMREAD_COLOR)
             if img is None:
                 return
+            key = f"ring-{job['row']['id']}"
+            vis = job.get("visitor")
+            if vis is not None and clip_id:
+                smart.visitors.set_clip(key, clip_id)
             entry = {"time": job["when"].isoformat(), "camera": cam_id_of(job["dev"]["id"]),
-                     "camera_name": job["dev"]["name"], "clip": clip_id, "visit": f"ring-{job['row']['id']}"}
+                     "camera_name": job["dev"]["name"], "clip": clip_id, "visit": key,
+                     "visitor_id": vis["id"] if vis else None,
+                     "visitor_label": (vis.get("label") or None) if vis else None}
             from . import faces as facemod
             face = smart.engine.largest_face(img) if smart.engine.available else None
             if face is not None and face["size"] >= facemod.MIN_FACE_PX * 0.8:

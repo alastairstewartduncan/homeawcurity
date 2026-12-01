@@ -124,6 +124,8 @@
       <b>${esc(g.name)}</b>
       ${g.kind === 'vehicle' && g.plate && g.plate !== g.name ? `<span class="plate">${esc(g.plate)}</span>` : ''}
       <span class="muted small">Seen ${times(g.count)}${g.days > 1 ? ` on ${g.days} days` : ''}</span>
+      ${g.kind === 'person' && !g.family && g.week > 1 ? `<span class="muted small"><b>${times(g.week)} this week</b></span>` : ''}
+      ${g.kind === 'person' && (g.cameras || []).length > 1 ? `<span class="muted small">On ${esc(g.cameras.join(' and '))}</span>` : ''}
       <span class="muted small">Last ${esc(day(g.last))} ${esc(when(g.last, false))}</span>
       <span class="tags">${g.family ? '<span class="badge">Family</span>' : ''}${g.known && !g.family ? '<span class="badge">Ours</span>' : ''}
         ${g.visitor ? '<span class="badge">Visitor</span>' : ''}${!g.known && g.count > 1 ? '<span class="badge warn">Been before</span>' : ''}${extra}</span>
@@ -183,7 +185,7 @@
         ${g.pic ? `<img class="group-pic" src="${pic(g.pic)}" alt="">` : '<span class="group-pic nopic">?</span>'}
         <div class="group-info">
           <h2 style="margin:0">${esc(g.name)}${g.kind === 'vehicle' && g.plate && g.plate !== g.name ? ` <span class="plate">${esc(g.plate)}</span>` : ''}</h2>
-          <div class="muted">Seen ${times(g.count)}${g.days > 1 ? ` on ${g.days} days` : ''}. First ${esc(day(g.first))} ${esc(when(g.first, false))},
+          <div class="muted">Seen ${times(g.count)}${g.days > 1 ? ` on ${g.days} days` : ''}${g.week ? `, ${times(g.week)} this week` : ''}${(g.cameras || []).length > 1 ? `, on ${esc(g.cameras.join(' and '))}` : ''}. First ${esc(day(g.first))} ${esc(when(g.first, false))},
             last ${esc(day(g.last))} ${esc(when(g.last, false))}.</div>
           <div class="group-actions">
             <button class="back">◀ Back</button>

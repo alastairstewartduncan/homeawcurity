@@ -95,6 +95,20 @@
   padding: 3px 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; width: auto; }
 #gr-light-target { padding: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
 
+/* Deliveries card (deliveries.js) */
+.deliveries-card .dl-today { margin: 6px 0; }
+.deliveries-card .dl-waiting { border: 1px solid var(--warn); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.dl-hours { max-width: 560px; display: flex; align-items: flex-end; gap: 3px; height: 90px; padding-bottom: 16px; position: relative; }
+.dl-bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; position: relative; min-width: 0; }
+.dl-bar i { display: block; background: var(--accent, #4a7bd0); opacity: .55; border-radius: 3px 3px 0 0; min-height: 1px; }
+.dl-bar.peak i { opacity: 1; }
+.dl-bar span { position: absolute; bottom: -16px; left: 0; font-size: 11px; color: var(--muted); }
+.dl-days { display: grid; gap: 4px; max-width: 420px; }
+.dl-day { display: grid; grid-template-columns: 40px 44px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.dl-day i { display: block; height: 8px; border-radius: 4px; background: var(--accent, #4a7bd0); min-width: 2px; }
+.dl-day b { text-align: right; font-weight: 600; }
+.dl-recent { display: grid; gap: 4px; font-size: 13px; }
+.dl-time { width: auto; margin-left: 6px; }
 /* Doors, windows and car spots; suspicious behaviour and the wildlife log (behaviour.js) */
 .smart-tools { flex-wrap: wrap; }
 .smart-card .b-opts { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0 4px; }

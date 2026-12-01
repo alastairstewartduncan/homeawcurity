@@ -119,4 +119,14 @@ def today(hub, day=None):
         "parcels": sum(1 for c in firsts if c.get("parcel")) + unmatched["parcel"],
         "recordings": len(firsts),
         "on": features_on(hub),
+        "parcel_hint": _parcel_hint(hub),
     }
+
+
+def _parcel_hint(hub):
+    """When a parcel is likely today, from the delivery log (deliveries.py)."""
+    d = getattr(hub, "deliveries", None)
+    try:
+        return d.hint() if d is not None else ""
+    except Exception:
+        return ""

@@ -559,7 +559,8 @@ function renderClips() {
         ${c.parcel ? '<span class="badge parcel">Parcel</span>' : ''}</div>
       <div class="meta"><span class="when">${hhmm(t)}${multi ? ' · ' + esc(camName(c.camera)) : ''}</span>
       <span class="muted">${fmtDur(c.duration)}</span></div>
-      ${c.summary ? `<div class="ai-summary" title="Described by AI">${esc(c.summary)}</div>` : ''}
+      ${c.summary ? `<div class="ai-summary" title="Described by AI">${esc(c.summary)}</div>`
+        : c.caption ? `<div class="ai-summary caption" title="What this recording shows (worked out on this PC)">${esc(c.caption)}</div>` : ''}
       ${(c.seen || []).length ? `<div class="clip-seen">${c.seen.map(s => `<span class="pill">${esc(s)}</span>`).join(' ')}</div>` : ''}`;
     b.dataset.id = c.id;
     b.classList.toggle('picked', selecting && selected.has(c.id));
@@ -729,7 +730,7 @@ function openClip(id) {
   const start = c ? c.start : clipStart(id);
   const when = new Date(start);
   $('#player-title').innerHTML = `<b>${esc(camName(cam))} · ${esc(fmtDay(start.slice(0, 10)))} ${esc(hhmm(when))}</b>
-       <span class="muted">${c ? esc(c.summary || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Motion')) : 'Recording'}</span>`;
+       <span class="muted">${c ? esc(c.summary || c.caption || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Motion')) : 'Recording'}</span>`;
   closeMenu();
   $('#watch-live').classList.toggle('hidden', !liveCamera(cam));
   $('#watch-live').dataset.cam = cam;
@@ -1303,7 +1304,7 @@ async function loadLatest() {
   const multi = allCams().length > 1;
   list.innerHTML = '';
   for (const c of clips.slice(0, 8)) {
-    const what = c.summary || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Movement');
+    const what = c.summary || c.caption || (c.seen || []).join(', ') || (c.person ? 'Person' : 'Movement');
     const b = document.createElement('button'); b.className = 'le-item';
     b.innerHTML = `<span class="le-thumb" style="background-image:url('/api/clips/${encodeURIComponent(c.id)}/thumb?w=320')"></span>
       <span class="le-text"><b>${esc(fmtDay(c.start.slice(0, 10)))} ${esc(hhmm(c.start))}</b>
@@ -1367,6 +1368,7 @@ async function loadGlance() {
     b.className = 'glance-item ' + f + (off ? ' off' : '') + (t[key] ? ' some' : '');
     b.dataset.f = f;
     b.title = off ? `${label} aren't being looked for. Tap to turn this on in the Smart tab.` : `${tip}. Tap to see them.`;
+    if (f === 'parcel' && t.parcel_hint && !off) b.title += ' ' + t.parcel_hint;
     b.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>
       <b>${off ? '–' : t[key]}</b><span>${label}<i class="g-today"> today</i></span>`;
     b.addEventListener('click', () => {
@@ -1488,6 +1490,10 @@ function listen() {
       const c = clipList.find(x => x.id === e.clip);
       if (c) { c.summary = e.summary; c.tags = e.tags; if (!playing) renderClips(); }
     }
+    if (e.type === 'clip_captioned') {
+      const c = clipList.find(x => x.id === e.clip);
+      if (c && c.caption !== e.caption) { c.caption = e.caption; if (!playing && !selecting) renderClips(); }
+    }
     if (e.type === 'ai_digest') toast('Morning digest: ' + (e.text || '').split('\n')[0]);
     if (e.type === 'ai_alert') {
       toast(`${e.camera_name} · ${e.agent_name}: ${e.message}`);
@@ -1496,6 +1502,7 @@ function listen() {
     refreshStatus();
     if (e.type === 'clip_saved' || e.type === 'clip_started' || e.type === 'clip_described') refreshLatest(true);
     if (e.type === 'clip_saved' || e.type === 'clip_failed' || e.type === 'vehicle' || e.type === 'parcel_arrived') refreshGlance(true);
+    if (e.type === 'clip_captioned') refreshLatest(true);
     if (window.onAlertEvent) window.onAlertEvent(e);
     if (window.onSummaryEvent) window.onSummaryEvent(e);
     if (window.onGuardEvent) window.onGuardEvent(e);

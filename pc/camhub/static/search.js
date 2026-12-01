@@ -47,7 +47,7 @@
       return;
     }
     const n = r.results.length;
-    out.innerHTML = `<div class="find-head"><b>${n ? `${n} recording${n === 1 ? '' : 's'} that look like “${esc(q)}”` : `Nothing found that looks like “${esc(q)}”`}</b>
+    out.innerHTML = `<div class="find-head"><b>${n ? `${n} recording${n === 1 ? '' : 's'} that match “${esc(q)}”` : `Nothing found that matches “${esc(q)}”`}</b>
         <button class="link find-close">Close</button></div>
       ${r.pending ? `<div class="small muted">Still looking through ${r.pending} recording${r.pending === 1 ? '' : 's'}, so more may turn up soon.</div>` : ''}
       ${!n ? '<div class="small muted">Try fewer words, a colour, or a different description (e.g. “person with a bag”, “red car”, “cat”).</div>' : ''}
@@ -59,13 +59,14 @@
           <div class="thumb"><img alt="" loading="lazy"><span class="badge find-match"></span></div>
           <div class="meta"><span></span><span class="muted"></span></div></button>`);
       // The close-up that matched (a person or vehicle); a whole-picture match needs none.
-      if (c.kind === 'scene') b.querySelector('img').remove();
+      if (c.kind === 'scene' || c.kind === 'caption' || !c.item) b.querySelector('img').remove();
       else b.querySelector('img').src = `/api/search/items/${c.item}.jpg`;
       b.querySelector('.thumb').style.backgroundImage = `url('/api/clips/${c.id}/thumb?w=480')`;
       b.querySelector('.find-match').textContent = c.match;
-      b.querySelector('.find-match').classList.toggle('good', c.match === 'Good match');
+      b.querySelector('.find-match').classList.toggle('good', c.match === 'Good match' || c.match === 'Description matches');
       b.querySelector('.meta span').textContent = `${when(c.start)} · ${camName(c.camera)}`;
       b.querySelector('.meta .muted').textContent = kindName[c.kind] || '';
+      if (c.caption) b.append(el(`<div class="ai-summary caption">${esc(c.caption)}</div>`));
       b.title = 'Open this recording';
       b.addEventListener('click', () => open(c));
       list.append(b);
@@ -100,7 +101,13 @@
       <div class="field"><label>Also look through older recordings from the last (days)</label><input type="number" class="sr-days" min="0" max="365">
         <div class="hint">Done in the background, a few seconds per recording. 0 for all of them.</div></div>
       <p class="small sr-state"></p>
-      <div class="toolbar"><button class="sr-now">Look through older recordings now</button></div></div>`);
+      <div class="toolbar"><button class="sr-now">Look through older recordings now</button></div>
+      <h3>Captions</h3>
+      <label class="check"><input type="checkbox" class="cap-on"> Write a one-line caption for each recording</label>
+      <div class="hint">Such as “Someone in a red coat walked up to the house and left a parcel”. Shown in the
+        Recordings list and found by the Find box. Worked out on this PC from who and what was spotted, with the
+        same picture-and-words model.</div>
+      <p class="small cap-state"></p></div>`);
     const q = (c) => card.querySelector(c);
     q('.sr-on').checked = s.settings.enabled;
     q('.sr-days').value = s.settings.backfill_days;
@@ -113,6 +120,19 @@
         toast('Saved');
       } catch (e) { toast('Could not save: ' + e.message); }
     };
+    let cs = null;
+    try { cs = await api('/api/captions/status'); } catch (e) { /* older PC */ }
+    if (!cs) { q('.cap-on').closest('label').remove(); }
+    else {
+      q('.cap-on').checked = cs.settings.enabled;
+      q('.cap-state').textContent = cs.pending ? `${cs.pending} recording${cs.pending === 1 ? '' : 's'} still to caption.` : '';
+      q('.cap-on').addEventListener('change', async () => {
+        try {
+          await api('/api/captions/settings', {method: 'PUT', body: JSON.stringify({enabled: q('.cap-on').checked})});
+          toast('Saved');
+        } catch (e) { toast('Could not save: ' + e.message); }
+      });
+    }
     q('.sr-on').addEventListener('change', save);
     q('.sr-days').addEventListener('change', save);
     q('.sr-now').addEventListener('click', async () => {

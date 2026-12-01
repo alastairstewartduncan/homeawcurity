@@ -51,6 +51,7 @@
     if (Object.values(data.cameras).some(c => c.ptz)) wrap.appendChild(followCard());
     wrap.append(visitorsCard(), carsCard());
     for (const [id, cam] of Object.entries(data.cameras)) wrap.appendChild(rulesCard(id, cam));
+    if (window.deliveriesCard) wrap.appendChild(window.deliveriesCard());
     wrap.appendChild(activityCard());
   }
   window.loadSmart = loadSmart;

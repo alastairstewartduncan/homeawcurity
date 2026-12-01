@@ -90,6 +90,12 @@ class Hub:
         from .timelapse import Timelapses
         self.timelapse = Timelapses(self)
         self.search = ClipSearch(self)
+        # A one-line caption for every recording, searchable (captions.py), and when parcels
+        # usually come, with a warning if one is left out too long (deliveries.py).
+        from .captions import Captioner
+        from .deliveries import Deliveries
+        self.captions = Captioner(self)
+        self.deliveries = Deliveries(self)
         self.tv = TV(self)
         from .updater import Updater
         self.updater = Updater(config, os.path.dirname(config.path), hub=self)
@@ -154,6 +160,8 @@ class Hub:
         self.summaries.start()
         self.timelapse.start()
         self.search.start()
+        self.captions.start()
+        self.deliveries.start()
         self.stats.start()
         self.updater.start()
         self.home_links.start()
@@ -174,6 +182,8 @@ class Hub:
         self.summaries.stop()
         self.timelapse.stop()
         self.search.stop()
+        self.captions.stop()
+        self.deliveries.stop()
         self.stats.stop()
         self.night.stop()
         self.tv.stop_all()

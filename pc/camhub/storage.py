@@ -89,6 +89,9 @@ class Storage:
                     "summary": info.get("ai_summary", ""),
                     "tags": info.get("ai_tags", []),
                     "seen": info.get("seen", []),
+                    "caption": info.get("caption", ""),
+                    "caption_words": info.get("caption_words", []),
+                    "caption_v": info.get("caption_v"),
                     "size": os.path.getsize(os.path.join(folder, f)),
                 })
         result.sort(key=lambda c: c["start"], reverse=True)

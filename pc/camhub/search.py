@@ -633,12 +633,17 @@ def add_routes(app, hub):
 
     @app.get("/api/search")
     async def search(q: str = "", days: int = 30, camera: str = None):
-        if not cs.settings["enabled"]:
+        # Recordings whose one-line caption says it (captions.py) come first, then the ones that
+        # look like it. Either works without the other.
+        from . import captions as capmod
+        caps = getattr(hub, "captions", None)
+        caps_on = caps is not None and caps.settings["enabled"]
+        if not cs.settings["enabled"] and not caps_on:
             raise HTTPException(409, "Search by description is switched off in Settings")
-        if not cs.available:
+        if not cs.available and not caps_on:
             raise HTTPException(503, cs.model.error or "The search model isn't installed on this PC")
         try:
-            results = await asyncio.to_thread(cs.search, q, max(0, min(365, days)), camera or None)
+            results, _ = await asyncio.to_thread(capmod.find_all, hub, q, max(0, min(365, days)), camera or None)
         except RuntimeError as e:
             raise HTTPException(503, str(e))
         st = cs.status()

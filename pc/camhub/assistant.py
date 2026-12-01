@@ -472,6 +472,8 @@ def happenings(hub, start, end, recordings=True):
                 if c.get("parcel"):
                     parts.append({"type": "parcel_arrived", "time": st, "camera_name": part["camera_name"]})
                 title, text = storymod.narrate(parts)
+                if c.get("summary") or c.get("caption"):
+                    title = c.get("summary") or c.get("caption")
                 f = storymod.facts(parts)
                 f["clips"] = [c["id"]]
                 items.append({"time": st, "end": st, "title": title, "text": text, "camera_name": part["camera_name"],
@@ -700,13 +702,12 @@ def _range_for(ask, now):
 
 def _describe_search(hub, words, start, end, now):
     search = getattr(hub, "search", None)
-    if search is None or not words:
+    if (search is None and getattr(hub, "captions", None) is None) or not words:
         return []
     try:
-        if not search.available:
-            return []
+        from . import captions as capmod
         days = max(1, (now.date() - start.date()).days + 1)
-        found = search.search(words, days=days, limit=40, today=now.date())
+        found, _ = capmod.find_all(hub, words, days=days, limit=40, today=now.date())
     except Exception:
         log.exception("Search by description failed")
         return []
@@ -719,7 +720,9 @@ def _describe_search(hub, words, start, end, now):
         st = str(r.get("start") or "")[:19]
         if st and not (a <= st < b):
             continue
-        out.append({"time": st, "when": _fmt_time(st, now), "title": f"Looks like {words} ({r.get('match', 'match')})",
+        title = r.get("caption") if r.get("kind") == "caption" and r.get("caption") else \
+            f"Looks like {words} ({r.get('match', 'match')})"
+        out.append({"time": st, "when": _fmt_time(st, now), "title": title,
                     "camera_name": names.get(r.get("camera"), r.get("camera") or ""), "clip": r["id"],
                     "picture": f"/api/search/items/{r['item']}.jpg" if r.get("item") else None,
                     "source": "search", "kind": "search"})
@@ -757,6 +760,9 @@ def answer(hub, question, now=None):
     ask["_cameras"] = list(getattr(hub.config, "cameras", []) or [])
     if ask["help"] or not ask["words"]:
         return {"answer": HELP, "items": [], "suggestions": SUGGESTIONS}
+    usual = _delivery_patterns(hub, ask, now)
+    if usual is not None:
+        return usual
     start, end, label = _range_for(ask, now)
     end = max(end, now + datetime.timedelta(minutes=1)) if end >= now else end
     if (end - start).days > MAX_DAYS:
@@ -801,6 +807,26 @@ def answer(hub, question, now=None):
     results = search_first + sorted(public, key=lambda x: str(x.get("time") or ""), reverse=True)
     text = _sentence(ask, label, matched, public, search_first, now)
     return {"answer": text, "items": results[:24], "range": label, "suggestions": _follow_ups(ask, label)}
+
+
+def _delivery_patterns(hub, ask, now):
+    """ "When do parcels usually come?" "Am I likely to get a parcel today?" from deliveries.py."""
+    d = getattr(hub, "deliveries", None)
+    words = set(ask["words"])
+    if d is None or "parcels" not in ask["topics"] or ask["topics"] - {"parcels", "summary", "people"} \
+            or ask["names"] or ask["plates"] or ask["stranger"]:
+        return None
+    if not (words & {"usually", "normally", "typically", "usual", "normal", "expect", "expected", "expecting",
+                     "likely", "predict", "prediction", "often"}):
+        return None
+    from . import deliveries as delmod
+    p = delmod.patterns(d.records, now)
+    text = p["text"]
+    if not p["learning"] and p.get("today", {}).get("text"):
+        text += " " + p["today"]["text"]
+    for w, st in d.waiting():
+        text += f" A parcel is on the doorstep at {w.name} now."
+    return {"answer": text, "items": [], "range": "", "suggestions": ["Any parcels today?", "Any parcels this week?"]}
 
 
 def _what(ask):

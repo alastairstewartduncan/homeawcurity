@@ -535,6 +535,10 @@ def create_app(hub):
         """Today at a glance: recordings today with people, cars and parcels in them."""
         return glance.today(hub)
 
+    # The home screen's status ("All quiet" or "2 things to check") and today's events (home.py).
+    from . import home as home_mod
+    home_mod.add_routes(app, hub)
+
     def clip_file(clip_id, ext):
         base = hub.storage.clip_base(clip_id)
         if not base or not os.path.isfile(base + ext):

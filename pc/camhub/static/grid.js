@@ -25,8 +25,10 @@
   const bar = document.createElement('div');
   bar.className = 'toolbar live-bar';
   bar.innerHTML = `<div class="seg view-seg" title="How to show the cameras">
-      <button data-v="each">Each camera</button><button data-v="grid">Grid</button></div>`;
-  bar.classList.add('hidden');   // only needed with two or more cameras
+      <button data-v="each">Each camera</button><button data-v="grid">Grid</button></div>
+    <button class="tvmode-btn ghost" title="Every camera full screen, with a clock: for a spare screen or TV (Esc to leave)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>TV mode</span></button>`;
+  bar.classList.add('hidden');   // shown once there's a camera
   live.before(bar);
   // Watch on TV sits in the top bar, so it doesn't take a row of its own above the picture.
   const tvBtn = document.createElement('button');
@@ -39,7 +41,9 @@
   const view = document.createElement('div');
   view.id = 'grid-view';
   view.className = 'hidden';
-  view.innerHTML = `<div class="gv-tiles"></div>
+  view.innerHTML = `<div class="tv-top"><span class="tv-clock"></span><span class="tv-date"></span>
+      <span class="tv-status"></span><button class="tv-exit">Exit TV mode</button></div>
+    <div class="gv-tiles"></div>
     <div class="gv-tl">
       <div class="tl-row">
         <button class="tl-prev" aria-label="Earlier day" title="Earlier day">‹</button>
@@ -70,7 +74,10 @@
   const lanes = q('.gv-lanes', view);
   const tlBar = q('.gv-bar', view);
 
-  const cams = () => (typeof status === 'object' && status && status.cameras) || [];
+  // Live cameras, then Ring doorbells (their latest picture live, and their recordings to play back).
+  const liveCams = () => (typeof status === 'object' && status && status.cameras) || [];
+  const cams = () => liveCams().concat(((typeof status === 'object' && status && status.extra_cameras) || [])
+    .filter(c => c.ring).map(c => ({...c, ring: true, online: true})));
   const colorOf = (id) => COLORS[Math.max(0, cams().findIndex(c => c.id === id)) % COLORS.length];
   const liveTabOpen = () => !tab.classList.contains('hidden');
 
@@ -102,7 +109,7 @@
   });
 
   function pickTvSource() {
-    const list = cams();
+    const list = liveCams();
     if (list.length < 2) { window.castTo('live', list[0] ? list[0].id : 'all'); return; }
     const box = document.createElement('div');
     box.className = 'player ns-help';
@@ -132,16 +139,18 @@
     tiles.style.setProperty('--rows', Math.max(1, Math.ceil(list.length / cols)));
     for (const c of list) {
       const t = document.createElement('div');
-      t.className = 'gv-tile';
+      t.className = 'gv-tile' + (c.ring ? ' ring' : '');
       t.dataset.cam = c.id;
       t.innerHTML = `<img alt=""><video playsinline muted preload="auto" class="hidden"></video>
         <div class="gv-tag"><span class="gv-dot"></span><span class="gv-name"></span><span class="gv-time"></span></div>
+        ${c.ring ? '<span class="gv-ring-note">Ring · latest picture</span>' : ''}
         <div class="gv-msg hidden"></div>
         <button class="gv-full" title="Full screen" aria-label="Full screen">⤢</button>`;
       q('.gv-name', t).textContent = c.name;
       q('.gv-dot', t).style.background = colorOf(c.id);
       const img = q('img', t);
-      img.dataset.src = `/api/cameras/${encodeURIComponent(c.id)}/live.mjpg`;
+      // A Ring doorbell has no live stream here: its latest picture, kept up to date (ringPictures).
+      img.dataset.src = c.ring ? (ringPics[c.id] || '') : `/api/cameras/${encodeURIComponent(c.id)}/live.mjpg`;
       img.addEventListener('error', () => setTimeout(() => { if (img.getAttribute('src')) img.src = img.dataset.src + '?t=' + Date.now(); }, 3000));
       q('.gv-full', t).addEventListener('click', () => (t.requestFullscreen || t.webkitRequestFullscreen || (() => {})).call(t));
       t.addEventListener('dblclick', () => (t.requestFullscreen || t.webkitRequestFullscreen || (() => {})).call(t));
@@ -149,7 +158,37 @@
     }
     if (s.head == null) showLive();
     updateTiles();
+    if (list.some(c => c.ring)) ringPictures();
   }
+
+  // ---------- Ring doorbells: their latest picture ----------
+  const ringPics = {};
+  let ringAt = 0;
+  async function ringPictures(force) {
+    if (!force && Date.now() - ringAt < 20e3) return;
+    ringAt = Date.now();
+    let r;
+    try { r = await api('/api/ring'); } catch (e) { return; }
+    for (const d of (r.devices || []).filter(x => x.use)) {
+      const last = (r.recent || []).find(e => e.camera === d.camera && e.picture);
+      if (last) ringPics[d.camera] = last.picture;
+      const t = q(`.gv-tile[data-cam="${CSS.escape(d.camera)}"]`, tiles);
+      if (!t) continue;
+      const img = q('img', t);
+      const pic = ringPics[d.camera] || '';
+      if (img.dataset.src !== pic) {
+        img.dataset.src = pic;
+        if (s.head == null && pic && liveTabOpen() && s.on) img.src = pic;
+      }
+      if (s.head == null) {
+        const m = q('.gv-msg', t);
+        m.textContent = pic ? '' : 'No picture from the doorbell yet';
+        m.classList.toggle('hidden', !!pic);
+      }
+    }
+  }
+  const prevRing = window.onRingEvent;
+  window.onRingEvent = (e) => { if (prevRing) prevRing(e); if (s.on) setTimeout(() => ringPictures(true), 4000); };
 
   function updateTiles() {
     for (const c of cams()) {
@@ -157,7 +196,7 @@
       if (!t) continue;
       t.classList.toggle('rec', !!c.recording);
       t.classList.toggle('off', !c.online);
-      if (s.head == null) {
+      if (s.head == null && !c.ring) {
         const m = q('.gv-msg', t);
         m.textContent = c.online ? '' : (c.problem || 'Offline');
         m.classList.toggle('hidden', !!c.online);
@@ -171,9 +210,9 @@
       stopVideo(t);
       v.classList.add('hidden');
       img.classList.remove('hidden');
-      if (liveTabOpen() && s.on) img.src = img.dataset.src + '?t=' + Date.now();
+      if (liveTabOpen() && s.on && img.dataset.src) img.src = t.classList.contains('ring') ? img.dataset.src : img.dataset.src + '?t=' + Date.now();
       q('.gv-time', t).textContent = '';
-      q('.gv-msg', t).classList.add('hidden');
+      q('.gv-msg', t).classList.toggle('hidden', !t.classList.contains('ring') || !!img.dataset.src);
     }
     updateTiles();
   }
@@ -260,11 +299,14 @@
       const top = `calc(6px + ${row} * (100% - 12px) / ${n})`;
       const h = `calc((100% - 12px) / ${n} - 2px)`;
       const color = colorOf(cam.id);
+      // Each lane starts with the camera's colour (as on its tile); the marks show what was seen.
+      if (n > 1) parts.push(`<div class="gv-lane-dot" style="top:${top};height:${h};background:${color}"></div>`);
+      const kind = window.clipKind || ((c) => (c.person ? 'person' : 'motion'));
       for (const c of s.clips) {
         if (c.camera !== cam.id || c.end < a || c.t > b) continue;
         const l = Math.max(a, c.t), r = Math.min(b, c.end);
-        parts.push(`<div class="tl-mark gv-mark${c.person ? ' person' : ''}" title="${cam.name.replace(/"/g, '')}"
-          style="top:${top};height:${h};left:${pct(l)};width:${(100 * (r - l) / span).toFixed(3)}%;background:${color}"></div>`);
+        parts.push(`<div class="tl-mark gv-mark k-${kind(c)}" title="${cam.name.replace(/"/g, '')}"
+          style="top:${top};height:${h};left:${pct(l)};width:${(100 * (r - l) / span).toFixed(3)}%"></div>`);
       }
       if (isToday && cam.recording && cam.recording_clip) {
         const m = /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})$/.exec(cam.recording_clip);
@@ -488,12 +530,72 @@
   // Shows the Each camera / Grid choice once there's more than one camera.
   function onStatus() {
     const many = cams().length > 1;
-    bar.classList.toggle('hidden', !many);
-    if (!many && s.on) setMode(false);
+    bar.classList.toggle('hidden', !cams().length);
+    q('.view-seg', bar).classList.toggle('hidden', !many);
+    if (!many && s.on && !s.tv) setMode(false);
     else if (many && !s.on && store('homecamera.view') === 'grid' && !s.tried) { s.tried = true; setMode(true); }
     if (s.on) updateTiles();
   }
   const prev = window.onAlertStatus;
   window.onAlertStatus = (st) => { if (prev) prev(st); onStatus(); };
   window.gridActive = () => s.on;
+
+  // ---------- TV mode: every camera filling the screen, with a clock and the home status ----------
+  const tvTop = q('.tv-top', view);
+  let tvClock = null, idleTimer = null;
+  function tick2() {
+    const d = new Date();
+    q('.tv-clock', tvTop).textContent = hm(d.getTime());
+    q('.tv-date', tvTop).textContent = d.toLocaleDateString([], {weekday: 'long', day: 'numeric', month: 'long'});
+    const h = window.homeState && window.homeState();
+    const st = q('.tv-status', tvTop);
+    st.textContent = h ? h.headline : '';
+    st.classList.toggle('check', !!h && h.state === 'check');
+    st.classList.toggle('hidden', !h);
+  }
+  function wake() {
+    view.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => view.classList.add('idle'), 3000);
+  }
+  function enterTv() {
+    s.tvWasGrid = s.on;
+    s.tv = true;
+    if (!s.on) setMode(true);
+    if (s.head != null) goLive();
+    view.classList.add('tv');
+    document.body.classList.add('tv-mode-on');
+    tick2(); clearInterval(tvClock); tvClock = setInterval(tick2, 1000);
+    wake();
+    const fs = view.requestFullscreen || view.webkitRequestFullscreen;
+    if (fs) { try { const p = fs.call(view); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { s.wakeLock = l; }).catch(() => {}); } catch (e) {}
+  }
+  function exitTv() {
+    if (!s.tv) return;
+    s.tv = false;
+    view.classList.remove('tv', 'idle');
+    document.body.classList.remove('tv-mode-on');
+    clearInterval(tvClock);
+    if (s.wakeLock) { s.wakeLock.release().catch(() => {}); s.wakeLock = null; }
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl === view) (document.exitFullscreen || document.webkitExitFullscreen || (() => {})).call(document);
+    if (!s.tvWasGrid || cams().length < 2) setMode(false);
+    else render();
+  }
+  q('.tvmode-btn', bar).addEventListener('click', enterTv);
+  q('.tv-exit', tvTop).addEventListener('click', exitTv);
+  view.addEventListener('pointermove', () => { if (s.tv) wake(); });
+  document.addEventListener('keydown', (e) => { if (s.tv && e.key === 'Escape') exitTv(); });
+  const onFs = () => { if (s.tv && !(document.fullscreenElement || document.webkitFullscreenElement)) exitTv(); };
+  document.addEventListener('fullscreenchange', onFs);
+  document.addEventListener('webkitfullscreenchange', onFs);
+  // The phone's Back button leaves TV mode first.
+  const prevBack = window.appBack;
+  window.appBack = function () {
+    if (s.tv) { exitTv(); return true; }
+    return prevBack ? prevBack() : false;
+  };
+  // "#tv" opens straight into TV mode, for a screen that always shows the cameras.
+  if (/(^|[#&])tv($|&)/.test(location.hash.slice(1))) setTimeout(() => { if (cams().length) enterTv(); }, 1500);
 })();

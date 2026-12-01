@@ -714,3 +714,7 @@ img.zoomable { cursor: zoom-in; }
   #player .player-bar #prev, #player .player-bar #next { flex: none; padding: 8px 12px; }
   #player .player-bar #prev span, #player .player-bar #next span { display: none; }
 }
+
+/* Recordings marked Keep (never shrunk or deleted automatically). */
+.clip .badge.keep { top: auto; bottom: 6px; left: auto; right: 6px; background: #f5c542; color: #2a1d00; }
+#keep.on svg path { fill: currentColor; }

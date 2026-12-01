@@ -286,6 +286,11 @@ class Backup:
                 return False
         except OSError:
             pass
+        if src.endswith(".mp4") and os.path.exists(dst) and \
+                self.storage._read_meta(src[:-4] + ".json").get("shrunk"):
+            # The recording was made smaller on this PC (shrink.py): the backup keeps the original.
+            self._copied[src] = sig
+            return False
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         tmp = dst + TMP
         shutil.copyfile(src, tmp)

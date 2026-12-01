@@ -15,11 +15,14 @@ import time
 log = logging.getLogger("camhub.storage")
 
 ID_RE = re.compile(r"^([A-Za-z0-9-]+)_(\d{8})_(\d{6})$")
+USAGE_SECONDS = 60   # adding up every recording's size is slow on a big disk, so it's reused
+_meta_lock = threading.Lock()
 
 
 class Storage:
     def __init__(self, config):
         self.config = config
+        self._usage = None   # (when, recordings bytes)
         os.makedirs(self.root, exist_ok=True)
 
     @property
@@ -92,6 +95,8 @@ class Storage:
                     "caption": info.get("caption", ""),
                     "caption_words": info.get("caption_words", []),
                     "caption_v": info.get("caption_v"),
+                    "keep": bool(info.get("keep")),
+                    "shrunk": bool(info.get("shrunk")),
                     "size": os.path.getsize(os.path.join(folder, f)),
                 })
         result.sort(key=lambda c: c["start"], reverse=True)
@@ -106,12 +111,13 @@ class Storage:
         base = self.clip_base(clip_id)
         if not base or not os.path.exists(base + ".mp4"):
             return False
-        info = self._read_meta(base + ".json")
-        info.update(values)
-        tmp = base + ".json.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(info, f, indent=1)
-        os.replace(tmp, base + ".json")
+        with _meta_lock:
+            info = self._read_meta(base + ".json")
+            info.update(values)
+            tmp = base + ".json.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(info, f, indent=1)
+            os.replace(tmp, base + ".json")
         return True
 
     def delete_clip(self, clip_id):
@@ -124,19 +130,28 @@ class Storage:
             except FileNotFoundError:
                 pass
         self._remove_if_empty(os.path.dirname(base))
+        self.forget_usage()
         return True
 
     def usage(self):
         total, used, free = shutil.disk_usage(self.root)
-        clips_bytes = 0
-        for dirpath, _, files in os.walk(self.root):
-            for f in files:
-                if f.endswith(".mp4"):
-                    try:
-                        clips_bytes += os.path.getsize(os.path.join(dirpath, f))
-                    except OSError:
-                        pass
+        cached = self._usage
+        if cached and time.monotonic() - cached[0] < USAGE_SECONDS:
+            clips_bytes = cached[1]
+        else:
+            clips_bytes = 0
+            for dirpath, _, files in os.walk(self.root):
+                for f in files:
+                    if f.endswith(".mp4"):
+                        try:
+                            clips_bytes += os.path.getsize(os.path.join(dirpath, f))
+                        except OSError:
+                            pass
+            self._usage = (time.monotonic(), clips_bytes)
         return {"disk_total": total, "disk_free": free, "recordings_bytes": clips_bytes}
+
+    def forget_usage(self):
+        self._usage = None
 
     def _cams(self, cam_id):
         if cam_id:
@@ -178,14 +193,38 @@ class Storage:
             cutoff = (datetime.date.today() - datetime.timedelta(days=keep_days)).isoformat()
             for day, p in list(day_dirs):
                 if day < cutoff:
-                    log.info("Deleting recordings from %s (older than %d days)", p, keep_days)
-                    shutil.rmtree(p, ignore_errors=True)
-                    day_dirs.remove((day, p))
+                    kept = self._kept_stems(p)
+                    if not kept:
+                        log.info("Deleting recordings from %s (older than %d days)", p, keep_days)
+                        shutil.rmtree(p, ignore_errors=True)
+                        day_dirs.remove((day, p))
+                        self.forget_usage()
+                        continue
+                    # Recordings marked Keep stay; everything else from that day goes.
+                    gone = 0
+                    for f in os.listdir(p):
+                        stem = f.split(".", 1)[0]
+                        if stem in kept:
+                            continue
+                        try:
+                            os.remove(os.path.join(p, f))
+                            gone += 1
+                        except OSError:
+                            pass
+                    if gone:
+                        log.info("Deleting recordings from %s (older than %d days), keeping %d marked Keep",
+                                 p, keep_days, len(kept))
+                        self.forget_usage()
         # Low on space: delete the oldest clips one at a time, never today's folder first.
+        # Recordings marked Keep are never deleted to make room.
+        kept_by_day = {}
         while min_free and shutil.disk_usage(self.root).free < min_free:
             oldest = None
             for day, p in day_dirs:
-                clips = sorted(f for f in os.listdir(p) if f.endswith(".mp4")) if os.path.isdir(p) else []
+                if p not in kept_by_day:
+                    kept_by_day[p] = self._kept_stems(p)
+                clips = sorted(f for f in os.listdir(p) if f.endswith(".mp4")
+                               and f[:-4] not in kept_by_day[p]) if os.path.isdir(p) else []
                 if clips:
                     oldest = os.path.join(p, clips[0][:-4])
                     break
@@ -198,6 +237,7 @@ class Storage:
                 except FileNotFoundError:
                     pass
             self._remove_if_empty(os.path.dirname(oldest))
+            self.forget_usage()
         # Leftover partial files from a crash or power cut.
         now = time.time()
         for dirpath, _, files in os.walk(self.root):
@@ -209,6 +249,18 @@ class Storage:
                             os.remove(fp)
                     except OSError:
                         pass
+
+    def _kept_stems(self, folder):
+        """Recordings in a day folder marked Keep (the star in the player)."""
+        kept = set()
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return kept
+        for f in names:
+            if f.endswith(".json") and self._read_meta(os.path.join(folder, f)).get("keep"):
+                kept.add(f[:-5])
+        return kept
 
     def start_cleanup_thread(self, interval=600):
         def loop():

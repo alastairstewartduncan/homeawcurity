@@ -10,7 +10,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from . import BUILT, COMMIT, __version__, auth, backup, glance
+from . import BUILT, COMMIT, __version__, auth, backup, fastweb, glance
 
 log = logging.getLogger("camhub.server")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -52,6 +52,8 @@ def sized_jpeg(path, mtime, width):
 
 def create_app(hub):
     app = FastAPI(title="A.S.D Home Security", docs_url=None, redoc_url=None, openapi_url=None)
+    # Compress JSON replies (the phone away from home gets them much quicker).
+    app.add_middleware(fastweb.GzipJson)
     limiter = auth.LoginLimiter()
     config = hub.config
 
@@ -87,23 +89,23 @@ def create_app(hub):
     # ---- pages ---------------------------------------------------------------
 
     @app.get("/")
-    def index():
-        return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
+    def index(request: Request):
+        return fastweb.page_response(request, os.path.join(STATIC, "index.html"), STATIC)
 
     @app.get("/login")
-    def login_page():
-        return FileResponse(os.path.join(STATIC, "login.html"), headers={"Cache-Control": "no-cache"})
+    def login_page(request: Request):
+        return fastweb.page_response(request, os.path.join(STATIC, "login.html"), STATIC)
 
     @app.get("/favicon.svg")
     def favicon():
         return FileResponse(os.path.join(STATIC, "favicon.svg"))
 
     @app.get("/static/{name}")
-    def static(name: str):
+    def static(name: str, request: Request):
         p = os.path.join(STATIC, os.path.basename(name))
         if not os.path.isfile(p):
             raise HTTPException(404)
-        return FileResponse(p, headers={"Cache-Control": "no-cache"})
+        return fastweb.static_response(request, p)
 
     # ---- login ---------------------------------------------------------------
 
@@ -512,6 +514,9 @@ def create_app(hub):
         return {"retention_days": days, "min_free_gb": free}
 
     backup.add_routes(app, hub)
+    if getattr(hub, "shrinker", None) is not None:
+        from . import shrink
+        shrink.add_routes(app, hub)
     if getattr(hub, "updater", None):
         from .updater import add_routes as add_update_routes
         add_update_routes(app, hub)
@@ -577,15 +582,19 @@ def create_app(hub):
         ids = body.get("ids") if isinstance(body, dict) else None
         if not isinstance(ids, list) or not ids or len(ids) > 5000:
             raise HTTPException(400, "Send the list of recordings to delete")
-        deleted, missing = [], []
+        deleted, missing, kept = [], [], []
 
         def run():
             for clip_id in dict.fromkeys(str(i) for i in ids):
+                # Recordings marked Keep are only deleted one at a time, from the player.
+                if hub.storage.clip_meta(clip_id).get("keep"):
+                    kept.append(clip_id)
+                    continue
                 (deleted if hub.storage.delete_clip(clip_id) else missing).append(clip_id)
         await asyncio.to_thread(run)
         if deleted:
             log.info("Deleted %d recording(s) from the viewer", len(deleted))
-        return {"ok": True, "deleted": deleted, "missing": missing}
+        return {"ok": True, "deleted": deleted, "missing": missing, "kept": kept}
 
     @app.delete("/api/clips/{clip_id}")
     def delete_clip(clip_id: str):

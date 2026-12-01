@@ -50,6 +50,9 @@
     wrap.append(facesCard());
     if (Object.values(data.cameras).some(c => c.ptz)) wrap.appendChild(followCard());
     wrap.append(visitorsCard(), carsCard());
+    // Suspicious behaviour and the wildlife log (behaviour.js).
+    if (window.behaviourCard) wrap.appendChild(window.behaviourCard(data, send));
+    if (window.wildlifeCard) wrap.appendChild(window.wildlifeCard());
     for (const [id, cam] of Object.entries(data.cameras)) wrap.appendChild(rulesCard(id, cam));
     if (window.deliveriesCard) wrap.appendChild(window.deliveriesCard());
     wrap.appendChild(activityCard());
@@ -338,7 +341,7 @@
       <h2>Visitors</h2>
       <p class="muted" style="margin-top:0">The PC remembers people it doesn't know: their face if it was seen, otherwise their
         build, height and clothes. Someone who keeps coming back is flagged as a <b>returning stranger</b>, with their visits
-        side by side. Only people standing on your property are remembered (draw it on each camera below), never anyone in a
+        side by side. The same visitor is followed from camera to camera, the Ring doorbell included. Only people standing on your property are remembered (draw it on each camera below), never anyone in a
         privacy area, and visitors are forgotten after a while. Nothing leaves this PC.</p>
       <div class="smart-opts">
         <label class="check"><input type="checkbox" class="vi-on" ${vs.enabled ? 'checked' : ''}> Remember visitors and flag returning strangers</label>
@@ -374,12 +377,13 @@
             ${v.regular ? '<span class="badge">Regular, no alerts</span>' : ''}
             <div class="muted small">${v.recent} visit${v.recent === 1 ? '' : 's'} in the last ${vs.days} days · ${v.total} in all ·
               last seen ${esc(when(v.last))} · ${v.face ? 'face seen' : 'known by build and clothes only'}</div>
+            ${(v.cameras || []).length > 1 ? `<div class="muted small">Seen on ${esc(v.cameras.join(', '))}</div>` : ''}
           </div>
         </div>
         <div class="visit-strip">${v.visits.map(x => `<div class="visit-tile">
           <img src="${x.clip ? `/api/clips/${encodeURIComponent(x.clip)}/thumb?w=480` : (x.pic ? pic(x.pic) : '')}" alt="" loading="lazy"
             ${x.pic ? `data-fallback="${esc(pic(x.pic))}"` : ''}>
-          <div class="muted small">${esc(when(x.time))} · ${esc(x.camera_name || x.camera || '')}</div>
+          <div class="muted small">${esc(when(x.time))} · ${esc([x.camera_name || x.camera || ''].concat(x.also || []).join(' then '))}</div>
           ${x.clip ? `<button class="watch" data-clip="${esc(x.clip)}">Watch</button>` : ''}</div>`).join('')}</div>
         <div class="visitor-actions">
           <input class="vi-label" value="${esc(v.label)}" placeholder="A note, e.g. Postman" maxlength="40" aria-label="Note">
@@ -539,19 +543,23 @@
   // ---------- doorstep, lines and areas (one card per camera) ----------
   const SECS = [[10, '10 s'], [20, '20 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [300, '5 min'], [600, '10 min'], [1800, '30 min']];
   const WHAT = [['person', 'People'], ['vehicle', 'Vehicles'], ['both', 'People and vehicles']];
+  const SPOT_WORDS = {door: 'Door', window: 'Window', car: 'Car'};
+  const SPOT_COLOURS = {door: '#c58cff', window: '#5ad1e6', car: '#f5d76e'};
 
   function rulesCard(camId, cam) {
     const rules = {parcel: JSON.parse(JSON.stringify(cam.parcel)), lines: JSON.parse(JSON.stringify(cam.lines)),
-      areas: JSON.parse(JSON.stringify(cam.areas)), property: JSON.parse(JSON.stringify(cam.property || []))};
+      areas: JSON.parse(JSON.stringify(cam.areas)), property: JSON.parse(JSON.stringify(cam.property || [])),
+      spots: JSON.parse(JSON.stringify(cam.spots || []))};
     let tool = 'line', draft = [], drag = null;
     const ps = cam.parcel_status || {};
     const card = h(`<div class="card wide smart-card">
-      <h2>Parcels, lines, loitering and property: ${esc(cam.name)}</h2>
+      <h2>Parcels, lines, loitering, doors and property: ${esc(cam.name)}</h2>
       <p class="muted" style="margin-top:0">Pick what to draw, then draw on the picture. These work best with the camera
         kept still (patrol off), because the drawings stay in the same place on the picture.</p>
       <div class="seg smart-tools">
         <button data-t="line">Line</button><button data-t="area">Loitering area</button><button data-t="parcel">Doorstep</button>
         <button data-t="property">Our property</button>
+        <button data-t="door">Door</button><button data-t="window">Window</button><button data-t="car">Car spot</button>
       </div>
       <p class="muted small tool-help"></p>
       <div class="zone-editor smart-editor"><img alt=""><canvas></canvas></div>
@@ -577,6 +585,10 @@
       <h3>Loitering areas</h3>
       <p class="muted small" style="margin-top:0">Get an alert when someone stays in the area too long, such as by the car.</p>
       <div class="rule-list areas"></div>
+      <h3>Doors, windows and car spots</h3>
+      <p class="muted small" style="margin-top:0">For suspicious behaviour: someone trying a door's handle, looking in a window,
+        or crouching by a car parked here (cars the camera can see count without one).</p>
+      <div class="rule-list spots"></div>
       <div class="toolbar"><div style="flex:1"></div><button class="primary save">Save</button></div>
     </div>`);
 
@@ -612,6 +624,9 @@
       area: 'Loitering area: drag across the picture to draw a box, or tap points around any shape and press Finish area.',
       parcel: 'Doorstep: drag a box (or tap points around it) where parcels are left. Drawing again replaces it.',
       property: 'Our property: tap points around your drive, garden and doorstep (not the pavement) and press Finish area, or drag a box. Drawing again replaces it.',
+      door: 'Door: drag a box around the whole door, from the top of the frame down to the step.',
+      window: 'Window: drag a box around the window someone could look in at.',
+      car: 'Car spot: drag a box over where a car is usually parked.',
     };
     function setTool(t) {
       tool = t; draft = [];
@@ -672,6 +687,12 @@
         ctx.strokeStyle = '#ff4d4f'; ctx.lineWidth = 2 * devicePixelRatio; ctx.stroke();
         label(ctx, a.name, a.points[0][0] * W + 4, a.points[0][1] * H - 6);
       }
+      for (const sp of rules.spots) {
+        const c = SPOT_COLOURS[sp.kind] || '#c58cff';
+        poly(ctx, sp.points, W, H, true); ctx.strokeStyle = c; ctx.lineWidth = 2 * devicePixelRatio;
+        ctx.setLineDash([2 * devicePixelRatio, 3 * devicePixelRatio]); ctx.stroke(); ctx.setLineDash([]);
+        label(ctx, sp.name, sp.points[0][0] * W + 4, sp.points[0][1] * H - 6);
+      }
       for (const ln of rules.lines) arrowLine(ctx, ln, W, H, '#3ccf91');
       ctx.lineWidth = 2 * devicePixelRatio;
       if (drag && drag.moved) {
@@ -692,6 +713,10 @@
       if (tool === 'parcel') { rules.parcel.area = pts; rules.parcel.enabled = true; q('.pc-on', card).checked = true; }
       else if (tool === 'property') rules.property = pts;
       else if (tool === 'area') rules.areas.push({id: uid('area'), name: `Area ${rules.areas.length + 1}`, points: pts, seconds: 30, what: 'person', enabled: true});
+      else if (SPOT_WORDS[tool]) {
+        const n = rules.spots.filter(sp => sp.kind === tool).length + 1;
+        rules.spots.push({id: uid('spot'), kind: tool, name: `${SPOT_WORDS[tool]} ${n}`, points: pts});
+      }
       lists(); draw();
     }
     function addLine(a, b) {
@@ -766,6 +791,17 @@
         q('.secs', row).addEventListener('change', (e) => { ar.seconds = +e.target.value; });
         q('.rm', row).addEventListener('click', () => { rules.areas.splice(i, 1); lists(); draw(); });
         A.appendChild(row);
+      });
+      const S = q('.spots', card); S.innerHTML = rules.spots.length ? '' : '<span class="muted">None yet. Choose Door, Window or Car spot above and draw one.</span>';
+      rules.spots.forEach((sp, i) => {
+        const row = h(`<div class="rule-row">
+          <select class="kind">${opts(Object.entries(SPOT_WORDS), sp.kind)}</select>
+          <input class="nm" value="${esc(sp.name)}" maxlength="40" aria-label="Name">
+          <button class="danger rm" aria-label="Remove">✕</button></div>`);
+        q('.kind', row).addEventListener('change', (e) => { sp.kind = e.target.value; draw(); });
+        q('.nm', row).addEventListener('input', (e) => { sp.name = e.target.value; draw(); });
+        q('.rm', row).addEventListener('click', () => { rules.spots.splice(i, 1); lists(); draw(); });
+        S.appendChild(row);
       });
     }
     q('.pc-on', card).addEventListener('change', (e) => {

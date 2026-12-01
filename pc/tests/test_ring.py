@@ -334,3 +334,44 @@ def test_web_routes(tmp_path, fake):
     assert c.get("/api/ring/pics/..%2Fconfig.json").status_code == 404
     assert c.post("/api/ring/devices/7/picture").json()["ok"] is False
     assert c.post("/api/ring/signout").json()["signed_in"] is False
+
+
+def test_doorbell_alert_says_the_stranger_has_been_before(tmp_path, fake):
+    class Visitors:
+        def visits_within(self, vis, days):
+            return 3
+
+    class Smart:
+        settings = {"visitors": {"visits": 3, "days": 7}}
+        visitors = Visitors()
+
+        def __init__(self):
+            self.looks = []
+
+        def family_in_picture(self, jpeg):
+            return None
+
+        def visitors_on(self):
+            return True
+
+        def log_people_on(self):
+            return False
+
+        def ring_look(self, jpeg, cam, name, when, key):
+            self.looks.append((cam, name, key))
+            return {"seen": {"times": 3, "cameras": ["Drive", "Front Door"], "elsewhere": ("Drive", 2),
+                             "visitor": "vis_1", "label": None, "here": name},
+                    "visitor": {"id": "vis_1", "label": "", "regular": False}}
+
+    ring, hub, clock = make(tmp_path, fake)
+    hub.smart = Smart()
+    fake.history = []
+    ring.sign_in("me@example.com", "Doorb3ll-pw", "123456")
+    ring.poll_once()
+    fake.history = [{"id": 201, "kind": "motion", "created_at": utc_now(2), "cv_properties": {"person_detected": True}}]
+    assert ring.poll_once() == 1
+    ev = [e for e in events_of(hub) if e.get("ring")][-1]
+    assert hub.smart.looks == [("ring-1", "Front Door", "ring-201")]
+    assert ev["title"] == "Front Door: returning stranger" and ev["returning"]
+    assert "Seen 3 times this week, also on Drive 2 min ago." in ev["message"]
+    assert ev["seen_times"] == 3 and ev["visitor"] == "vis_1"

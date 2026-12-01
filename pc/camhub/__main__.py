@@ -63,6 +63,9 @@ class Hub:
         # Smart alerts: strangers and family, your cars, parcels, lines and loitering.
         from .smart import SmartHub
         self.smart = SmartHub(self)
+        # The animal and wildlife log, which also keeps animals from setting off alerts (wildlife.py).
+        from .wildlife import Wildlife
+        self.wildlife = Wildlife(self)
         # Thumbs up/down on alerts (feedback.py) holds back the ones marked "not useful".
         from .feedback import Feedback
         self.feedback = Feedback(self)
@@ -147,6 +150,8 @@ class Hub:
         self.health.attach(cam)
         if getattr(self, "smart", None) is not None:
             cam.smart = self.smart.watcher(cam)
+        if getattr(self, "wildlife", None) is not None:
+            cam.wildlife = self.wildlife
         if getattr(self, "stats", None) is not None:
             self.stats.attach(cam)
         return cam

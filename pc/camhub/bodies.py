@@ -22,6 +22,7 @@ like someone walking right), and a dark picture is brightened first (nightvision
 """
 import base64
 import collections
+import datetime
 import logging
 import math
 import os
@@ -48,6 +49,12 @@ BODY_MATCH = {"relaxed": 0.58, "normal": 0.65, "strict": 0.72}
 BODY_SURE = 0.12
 # A returning visitor needs a closer match, because their clothes are all there is to go on.
 VISITOR_BODY = {"relaxed": 0.68, "normal": 0.72, "strict": 0.78}
+# Handover: the same person walking from one camera to another (the drive camera, then the
+# doorbell) is seen from a different angle, in different light and by a different lens, so their
+# build and clothes look less alike than two looks by one camera. Someone seen on another camera
+# only a few minutes earlier is very likely the same person, so a looser match is allowed then.
+HANDOVER_MINUTES = 4
+HANDOVER_EASE = 0.08
 # Pictures from the last few hours are probably of today's clothes: they count this much more.
 RECENT_HOURS = 12
 RECENT_BONUS = 0.04
@@ -260,6 +267,24 @@ def likeness(obs, samples, height=None, pace=None):
     if p and pace and p > 0.2 and pace > 0.2:
         score -= 0.05 * min(1.0, abs(math.log(p / pace)) / 0.5)
     return max(0.0, min(1.0, score))
+
+
+def same_walk(earlier_time, when):
+    """True when two sightings are a few minutes apart at most: one walk past, not two visits."""
+    try:
+        a = datetime.datetime.fromisoformat(str(earlier_time)).replace(tzinfo=None)
+        b = datetime.datetime.fromisoformat(str(when)).replace(tzinfo=None)
+    except (TypeError, ValueError):
+        return False
+    return abs((b - a).total_seconds()) <= HANDOVER_MINUTES * 60
+
+
+def handover(earlier_time, earlier_camera, when, camera):
+    """True when a sighting at `when` on `camera` could be the same walk as one at
+    `earlier_time` on `earlier_camera`: another camera, a few minutes apart at most."""
+    if not earlier_camera or not camera or earlier_camera == camera:
+        return False
+    return same_walk(earlier_time, when)
 
 
 def _recent(when, now=None):

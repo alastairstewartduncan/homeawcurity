@@ -73,6 +73,10 @@ def weight_of(e):
         return 0.7, f"loitering by {e.get('rule') or 'an area'}"
     if t == "line_crossed" and e.get("person") and not e.get("family"):
         return 0.4, f"crossing {e.get('rule') or 'a line'}"
+    if t == "suspicious" and not e.get("family"):
+        return 0.8, {"door_handle": "someone trying a door", "peering": "someone looking in a window",
+                     "crouching_car": "someone crouching by a car",
+                     "tools_night": "someone carrying a tool"}.get(e.get("behaviour"), "suspicious behaviour")
     if t == "lingering":
         return 0.8, "lingering at an unusual time"
     if t == "unusual":

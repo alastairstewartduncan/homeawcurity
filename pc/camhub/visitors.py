@@ -6,6 +6,10 @@ visitor is compared with those remembered. The same face, or (when no face was s
 build, height and clothes, counts as the same visitor. Someone seen the chosen number of times
 within the chosen days is a "returning stranger", and their visits are shown side by side.
 
+The same visitor is followed from one camera to the next (say the drive camera, then the Ring
+doorbell): someone seen on another camera a few minutes earlier only needs a looser match,
+because the timing fits, and both cameras' sightings count as one visit ("cameras" lists them).
+
 Kept in smart/visitors.json next to config.json, with small pictures in smart/pics/. Visitors
 not seen for a while (30 days unless you choose otherwise) are forgotten automatically, so
 nothing is kept about people who were only passing.
@@ -36,6 +40,22 @@ def _parse(iso):
         return datetime.datetime.fromisoformat(iso)
     except (TypeError, ValueError):
         return None
+
+
+def one_walk(last, key, camera, when):
+    """True when a sighting (visit key, camera, time) is part of a remembered visit `last`: the
+    same visit, or the same walk past seen a few minutes later on another camera (the drive,
+    then the doorbell). The doorbell sends separate events for movement and for the press, so
+    two doorbell events a few minutes apart are one visit too."""
+    if not last:
+        return False
+    if key and (last.get("key") == key or key in (last.get("keys") or [])):
+        return True
+    if not bodies.same_walk(last.get("end") or last.get("time"), when):
+        return False
+    if camera and camera not in [last.get("camera")] + list(last.get("cameras") or []):
+        return True
+    return str(key or "").startswith("ring-") and str(last.get("key") or "").startswith("ring-")
 
 
 class VisitorStore:
@@ -70,8 +90,19 @@ class VisitorStore:
                 self._cache[packed] = v
         return v
 
-    def likeness(self, visitor, sighting, strictness):
-        """(same?, how sure) for a sighting and a remembered visitor."""
+    def _handover(self, visitor, sighting, when):
+        """True when this visitor was just seen on another camera (the same walk, most likely)."""
+        last = visitor["visits"][-1] if visitor.get("visits") else None
+        if not last or not when:
+            return False
+        cams = [last.get("camera")] + list(last.get("cameras") or [])
+        if not sighting.get("camera") or sighting.get("camera") in cams:
+            return False
+        return bodies.same_walk(last.get("end") or last.get("time"), when)
+
+    def likeness(self, visitor, sighting, strictness, when=None):
+        """(same?, how sure) for a sighting and a remembered visitor. `when`: the time of the
+        sighting, so someone just seen on another camera can be matched more loosely."""
         face_sim = None
         if sighting.get("faces") and visitor.get("faces"):
             mine = [self._vec(f["f"]) for f in visitor["faces"]]
@@ -90,14 +121,18 @@ class VisitorStore:
         best = 0.0
         for obs in sighting.get("bodies", []):
             best = max(best, bodies.likeness(obs, samples, visitor.get("height")))
-        return best >= bodies.VISITOR_BODY[strictness], best
+        need = bodies.VISITOR_BODY[strictness]
+        if self._handover(visitor, sighting, when):
+            need -= bodies.HANDOVER_EASE
+        return best >= need, best
 
-    def match(self, sighting, strictness):
+    def match(self, sighting, strictness, when=None):
         """The remembered visitor most like this sighting, or None."""
         best, best_score = None, 0.0
+        when = when or sighting.get("time") or _now().isoformat(timespec="seconds")
         with self._lock:
             for v in self.visitors:
-                same, score = self.likeness(v, sighting, strictness)
+                same, score = self.likeness(v, sighting, strictness, when)
                 if same and score > best_score:
                     best, best_score = v, score
         return best
@@ -107,14 +142,41 @@ class VisitorStore:
         start = now - datetime.timedelta(days=days)
         return sum(1 for x in visitor.get("visits", []) if (_parse(x.get("time")) or start) > start)
 
+    @staticmethod
+    def cameras(visitor):
+        """The names of the cameras this visitor has been seen on, most often first."""
+        n = {}
+        for x in visitor.get("visits", []):
+            for c in [x.get("camera_name")] + list(x.get("camera_names") or []):
+                if c:
+                    n[c] = n.get(c, 0) + 1
+        return [c for c, _ in sorted(n.items(), key=lambda kv: -kv[1])]
+
+    def seen_elsewhere(self, visitor, camera, when=None):
+        """(camera name, minutes ago) when this visitor's last visit was on another camera a
+        few minutes before `when`, else None."""
+        last = visitor["visits"][-1] if visitor.get("visits") else None
+        when = when or _now().isoformat(timespec="seconds")
+        if not last or not camera:
+            return None
+        seen_on = [(last.get("camera"), last.get("camera_name"))] + list(
+            zip(last.get("cameras") or [], last.get("camera_names") or []))
+        others = [n for c, n in seen_on if c and c != camera]
+        t = last.get("end") or last.get("time")
+        if not others or not bodies.same_walk(t, when):
+            return None
+        a, b = _parse(t), _parse(when)
+        mins = max(0, round((b - a).total_seconds() / 60)) if a and b else 0
+        return others[-1] or "another camera", mins
+
     # ---- remembering ----
 
     def record(self, sighting, strictness, visit_key, when=None):
         """Remembers a visit. Returns (visitor, new visitor?). The same visit_key (one visit by
         the camera) adds to a visitor only once, even if the person was lost and found again."""
-        when = when or _now().isoformat(timespec="seconds")
+        when = when or sighting.get("time") or _now().isoformat(timespec="seconds")
         with self._lock:
-            v = self.match(sighting, strictness)
+            v = self.match(sighting, strictness, when)
             new = v is None
             if new:
                 self._counter += 1
@@ -137,6 +199,21 @@ class VisitorStore:
             if last and last.get("key") == visit_key:
                 if sighting.get("clip") and not last.get("clip"):
                     last["clip"] = sighting["clip"]
+            elif last and visit_key in (last.get("keys") or []):
+                if sighting.get("clip") and sighting["clip"] not in (last.get("clips") or []):
+                    last.setdefault("clips", []).append(sighting["clip"])
+            elif one_walk(last, visit_key, sighting.get("camera"), when):
+                # The same walk past (perhaps now on another camera, say the drive and then the
+                # doorbell): one visit, seen on each camera.
+                cam = sighting.get("camera")
+                if cam != last.get("camera") and cam not in (last.get("cameras") or []):
+                    last.setdefault("cameras", []).append(cam)
+                    last.setdefault("camera_names", []).append(sighting.get("camera_name"))
+                last.setdefault("keys", []).append(visit_key)
+                if sighting.get("clip"):
+                    last.setdefault("clips", []).append(sighting["clip"])
+                if when > (last.get("end") or last.get("time") or ""):
+                    last["end"] = when
             else:
                 pic = self.known.put_pic(sighting.get("face_crop") or sighting.get("head_crop") or sighting.get("body_crop"), "v")
                 v["visits"].append({"key": visit_key, "time": when, "camera": sighting.get("camera"),
@@ -144,7 +221,8 @@ class VisitorStore:
                                     "pic": pic})
                 while len(v["visits"]) > MAX_VISITS:
                     self.known._drop_pic(v["visits"].pop(0).get("pic"))
-            v["last"] = when
+            if (v.get("last") or "") < when:
+                v["last"] = when
             if not v.get("pic"):
                 v["pic"] = v.get("face_pic") or (v["visits"][-1].get("pic") if v["visits"] else None)
             self.visitors.sort(key=lambda x: x.get("last") or "", reverse=True)
@@ -152,6 +230,27 @@ class VisitorStore:
                 self._drop(self.visitors.pop())
             self.save()
             return v, new
+
+    def set_clip(self, visit_key, clip):
+        """The recording for a visit, once it's ready (the Ring's videos come a minute later)."""
+        if not visit_key or not clip:
+            return False
+        with self._lock:
+            for v in self.visitors:
+                for x in reversed(v.get("visits", [])):
+                    if x.get("key") == visit_key:
+                        if not x.get("clip"):
+                            x["clip"] = clip
+                        elif clip != x["clip"] and clip not in (x.get("clips") or []):
+                            x.setdefault("clips", []).append(clip)
+                        self.save()
+                        return True
+                    if visit_key in (x.get("keys") or []):
+                        if clip != x.get("clip") and clip not in (x.get("clips") or []):
+                            x.setdefault("clips", []).append(clip)
+                        self.save()
+                        return True
+        return False
 
     def _drop(self, v, keep=()):
         pics = {v.get("pic"), v.get("face_pic")} | {x.get("pic") for x in v.get("visits", [])}
@@ -236,7 +335,9 @@ class VisitorStore:
                     "regular": bool(v.get("regular")), "first": v.get("first"), "last": v.get("last"),
                     "pic": v.get("pic"), "face": bool(v.get("faces")), "height": v.get("height"),
                     "recent": self.visits_within(v, days, now), "total": len(v.get("visits", [])),
-                    "visits": [{k: x.get(k) for k in ("time", "camera", "camera_name", "clip", "pic")}
+                    "week": self.visits_within(v, 7, now), "cameras": self.cameras(v),
+                    "visits": [dict({k: x.get(k) for k in ("time", "camera", "camera_name", "clip", "pic")},
+                                    also=list(x.get("camera_names") or []), clips=list(x.get("clips") or []))
                                for x in reversed(v.get("visits", []))],
                 })
         return out

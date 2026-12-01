@@ -109,3 +109,16 @@
 .dl-day b { text-align: right; font-weight: 600; }
 .dl-recent { display: grid; gap: 4px; font-size: 13px; }
 .dl-time { width: auto; margin-left: 6px; }
+/* Doors, windows and car spots; suspicious behaviour and the wildlife log (behaviour.js) */
+.smart-tools { flex-wrap: wrap; }
+.smart-card .b-opts { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0 4px; }
+.wl-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.wl-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border-radius: 12px; text-align: left; }
+.wl-chip.active { outline: 2px solid var(--accent); }
+.wl-ico { font-size: 22px; line-height: 1; }
+.wl-alerts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; }
+.wildlife-card .act-btns select { max-width: 130px; }
+@media (max-width: 600px) {
+  .wildlife-card .act-row { flex-wrap: wrap; }
+  .wildlife-card .act-row > .act-btns { width: 100%; justify-content: flex-end; }
+}

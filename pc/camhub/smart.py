@@ -2091,6 +2091,47 @@ class SmartHub:
             except OSError:
                 pass
 
+    def dismiss_activity(self, time, camera, title, undo=False):
+        """Swiped away (or brought back) under Recent smart alerts. The alert stays in the log,
+        and in the alert history other parts use, just not in the list."""
+        found = 0
+        with self._lock:
+            for rec in self.activity:
+                if rec.get("time") == time and rec.get("camera") == camera and rec.get("title") == title:
+                    if undo:
+                        rec.pop("dismissed", None)
+                    else:
+                        rec["dismissed"] = True
+                    found += 1
+            if not found:
+                raise KeyError("No such alert")
+            try:
+                lines = [json.dumps(r) + "\n" for r in reversed(self.activity)]
+                tmp = self._log_path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.writelines(lines)
+                os.replace(tmp, self._log_path)
+            except OSError:
+                pass
+        return found
+
+    def dismiss_all_activity(self):
+        """Clear the whole list in one go."""
+        with self._lock:
+            n = 0
+            for rec in self.activity:
+                if not rec.get("dismissed"):
+                    rec["dismissed"] = True
+                    n += 1
+            try:
+                tmp = self._log_path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.writelines(json.dumps(r) + "\n" for r in reversed(self.activity))
+                os.replace(tmp, self._log_path)
+            except OSError:
+                pass
+        return n
+
     def publish_photo(self, watcher, kind, title, message, frame, marks, extra, on_done=None):
         """publish, with the alert picture drawn (marks: draw's boxes/line/area) on a full quality
         photo from the camera's main stream rather than the small stream used for detection.
@@ -2315,5 +2356,5 @@ class SmartHub:
             "detector_available": bool(getattr(self.hub.detector, "available", False)),
             "cameras": cams,
             **self.store.public(),
-            "activity": list(self.activity)[:60],
+            "activity": [a for a in self.activity if not a.get("dismissed")][:60],
         }

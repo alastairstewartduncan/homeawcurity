@@ -1,0 +1,55 @@
+/* ---- Phone touch: bigger tap targets, pull to refresh, swipe rows (touch.js) ---- */
+
+/* Pull to refresh: a round arrow that comes down from under the top bar. */
+.ptr { position: fixed; left: 50%; top: calc(var(--header-h) + env(safe-area-inset-top) - 44px); z-index: 16;
+  width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.35);
+  transform: translate(-50%, 0); opacity: 0; pointer-events: none; transition: transform .25s, opacity .2s; }
+.ptr svg { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ptr.shown { transition: none; }
+.ptr.armed svg { stroke: var(--accent); }
+.ptr.spin { transform: translate(-50%, 64px); opacity: 1; transition: transform .2s; }
+.ptr.spin svg { stroke: var(--accent); animation: ptr-spin .8s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+main { overscroll-behavior-y: contain; }
+
+/* Swipe a row: what it will do shows underneath as the row slides. */
+.swipe-wrap { position: relative; overflow: hidden; transition: height .22s ease, opacity .22s; }
+.swipe-wrap.gone { height: 0 !important; opacity: 0; }
+.swipe-row { position: relative; z-index: 1; background: var(--panel); transition: transform .2s ease; touch-action: pan-y; }
+.swipe-under { position: absolute; inset: 0; display: none; align-items: center; justify-content: space-between;
+  padding: 0 18px; font-weight: 700; color: #fff; border-radius: var(--radius-sm); }
+.swipe-wrap.to-right .swipe-under, .swipe-wrap.to-left .swipe-under { display: flex; }
+.swipe-wrap.to-right .swipe-under { background: color-mix(in srgb, var(--ok) 55%, var(--panel)); }
+.swipe-wrap.to-left .swipe-under { background: color-mix(in srgb, var(--muted) 55%, var(--panel)); }
+.swipe-wrap.to-right .su-left, .swipe-wrap.to-left .su-right { visibility: hidden; }
+.swipe-wrap.to-right.armed .swipe-under { background: var(--ok); color: #03271a; }
+.swipe-wrap.to-left.armed .swipe-under { background: var(--muted); color: var(--bg); }
+.swipe-under span { transition: transform .15s; }
+.swipe-wrap.armed .swipe-under span { transform: scale(1.12); }
+.act-row.hidden-row { pointer-events: none; }
+.act-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.act-head h2 { margin-bottom: 0; }
+.act-hint { margin: 4px 0 6px; }
+
+/* Bigger tap targets on touch screens: at least 44px, the size a fingertip needs. */
+@media (pointer: coarse) {
+  main button, main select, main .seg button, .selbar button, .presence-quick button, .le-list button,
+  main input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]) { min-height: 44px; }
+  main .icon-btn, .player-top .icon-btn, .player-bar .icon-btn { min-width: 44px; min-height: 44px; }
+  main button.link, .presence-quick .link { padding-top: 10px; padding-bottom: 10px; }
+  main input[type=checkbox], main input[type=radio] { width: 22px; height: 22px; }
+  main label:has(> input[type=checkbox]), main label:has(> input[type=radio]) { min-height: 44px; display: inline-flex; align-items: center; gap: 10px; }
+  .rate .icon-btn { min-width: 44px; min-height: 44px; padding: 10px; }
+  .presence { min-height: 40px; padding: 8px 14px; }
+  .presence-quick .pq-opt { padding: 12px 10px; min-height: 56px; }
+  #logout { min-width: 44px; min-height: 44px; }
+  .player-bar button { min-height: 44px; }
+  .toast { padding: 14px 18px; }
+  /* Buttons drawn over the live picture stay compact so they don't cover it. */
+  .zoom-tools button, .overlay-tools button { min-height: 0; }
+  .overlay-tools .icon-btn { min-width: 40px; min-height: 40px; }
+  .zoom-tools .icon-btn { min-width: 40px; min-height: 40px; }
+  /* A little more room between rows that are mostly tapped. */
+  .act-row { padding: 10px 0; }
+}

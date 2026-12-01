@@ -825,9 +825,25 @@
 
   // ---------- recent smart alerts ----------
   function activityCard() {
-    const card = h(`<div class="card wide smart-card"><h2>Recent smart alerts</h2><div class="smart-activity"></div></div>`);
+    const card = h(`<div class="card wide smart-card"><div class="act-head"><h2>Recent smart alerts</h2>
+      <button class="link act-clear hidden">Clear all</button></div>
+      <p class="muted small act-hint hidden">Swipe an alert right if it was useful, or left to hide it.</p>
+      <div class="smart-activity"></div></div>`);
     const list = q('.smart-activity', card);
+    const empty = () => { if (!q('.act-row:not(.hidden-row)', list)) list.innerHTML = '<p class="muted">Nothing yet.</p>'; };
     if (!data.activity.length) list.innerHTML = '<p class="muted">Nothing yet.</p>';
+    else {
+      q('.act-clear', card).classList.remove('hidden');
+      if (matchMedia('(pointer: coarse)').matches && window.makeSwipeable) q('.act-hint', card).classList.remove('hidden');
+    }
+    q('.act-clear', card).addEventListener('click', async (ev) => {
+      try {
+        await api('/api/smart/activity/dismiss', {method: 'POST', body: JSON.stringify({all: true})});
+        data.activity = []; list.innerHTML = '<p class="muted">Nothing yet.</p>'; ev.target.classList.add('hidden');
+      } catch (e) { toast('Could not clear: ' + e.message); }
+    });
+    const dismiss = (a, undo) => api('/api/smart/activity/dismiss', {method: 'POST',
+      body: JSON.stringify({time: a.time, camera: a.camera, title: a.title, undo: !!undo})});
     for (const a of data.activity) {
       const row = h(`<div class="act-row">
         ${a.picture ? `<img class="zoomable" src="${esc(a.picture)}" alt="${esc(a.title)}" loading="lazy">` : '<span class="noimg"></span>'}
@@ -838,6 +854,28 @@
       const w = q('.watch', row);
       if (w) w.addEventListener('click', () => goToClipFromLive(a.clip));
       list.appendChild(row);
+      if (window.makeSwipeable) {
+        window.makeSwipeable(row, {
+          right: {label: '👍 Useful', cls: 'good', run: () => {
+            const up = q('.rate [data-vote="up"]', row);
+            if (up && !up.disabled && window.rateAlert) window.rateAlert(a, 'up', up);
+          }},
+          left: {label: 'Hide', cls: 'hide', away: true, run: async (wrap) => {
+            row.classList.add('hidden-row');
+            try {
+              await dismiss(a);
+              toast('Alert hidden. Tap here to undo.', async () => {
+                try { await dismiss(a, true); row.classList.remove('hidden-row'); window.unswipe(wrap); }
+                catch (e) { toast('Could not bring it back: ' + e.message); }
+              });
+            } catch (e) {
+              row.classList.remove('hidden-row'); window.unswipe(wrap);
+              toast('Could not hide it: ' + e.message);
+            }
+            setTimeout(() => { if (row.classList.contains('hidden-row')) empty(); }, 8500);
+          }},
+        });
+      }
     }
     return card;
   }

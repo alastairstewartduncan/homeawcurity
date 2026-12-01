@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Press and hold the app icon: switch home or away in one tap. The page (alerts.js) acts on
+     "#presence=...", reached through MainActivity's "clip" extra like a notification tap. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="presence_away"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_away"
+        android:shortcutShortLabel="@string/shortcut_away"
+        android:shortcutLongLabel="@string/shortcut_away_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.homecamera.app"
+            android:targetClass="com.homecamera.app.MainActivity">
+            <extra android:name="clip" android:value="presence=away" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="presence_home"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_home"
+        android:shortcutShortLabel="@string/shortcut_home"
+        android:shortcutLongLabel="@string/shortcut_home_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.homecamera.app"
+            android:targetClass="com.homecamera.app.MainActivity">
+            <extra android:name="clip" android:value="presence=home" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="presence_auto"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_auto"
+        android:shortcutShortLabel="@string/shortcut_auto"
+        android:shortcutLongLabel="@string/shortcut_auto_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.homecamera.app"
+            android:targetClass="com.homecamera.app.MainActivity">
+            <extra android:name="clip" android:value="presence=auto" />
+        </intent>
+    </shortcut>
+</shortcuts>

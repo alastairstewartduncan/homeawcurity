@@ -44,7 +44,8 @@ Events published (all carry smart: true, camera, camera_name, time, title, messa
   "face" or "body"), vehicle (known true/false), vehicle_parked (minutes, plate), plate_watch
   (plate, watch_name), parcel_arrived, parcel_taken (taken_by, taker_pic), loitering,
   line_crossed, who_is_this (question, person_name, question_pic: answer at
-  /api/smart/questions/<question>).
+  /api/smart/questions/<question>), suspicious (behaviour: door_handle, peering, crouching_car,
+  tools_night; tool; see behaviour.py). Animals: wildlife.py ("animal" events).
 
 Settings live in config.json under "smart"; named people and cars, and pictures, in the
 "smart" folder next to config.json.
@@ -62,6 +63,7 @@ import threading
 import cv2
 import numpy as np
 
+from . import behaviour as behavemod
 from . import bodies as bodymod
 from . import faces as facemod
 from . import follow as followmod
@@ -108,10 +110,12 @@ DEFAULT_SMART = {
     "log": dict(logmod.DEFAULT_LOG),  # log people and number plates seen on your property
     "learn": dict(learnmod.DEFAULT_LEARN),          # ask "Is this ...?" and learn from the answers
     "tracking": dict(followmod.DEFAULT_TRACKING),   # follow people and zoom in on faces
+    "behaviour": dict(behavemod.DEFAULT_BEHAVIOUR),  # trying doors, peering in, crouching by cars, tools
     "cameras": {},                    # camera id -> {"parcel", "lines", "areas", "property"}
 }
-DEFAULT_CAMERA_SMART = {"parcel": {"enabled": False, "area": []}, "lines": [], "areas": [], "property": []}
-SECTIONS = ("faces", "vehicles", "parcels", "bodies", "visitors", "log", "learn", "tracking")
+DEFAULT_CAMERA_SMART = {"parcel": {"enabled": False, "area": []}, "lines": [], "areas": [], "property": [],
+                        "spots": []}
+SECTIONS = ("faces", "vehicles", "parcels", "bodies", "visitors", "log", "learn", "tracking", "behaviour")
 
 VISIT_GAP = 30          # seconds without a person before a visit is over
 LOOK_EVERY = 1.5        # seconds between face checks during a visit
@@ -194,6 +198,20 @@ def clean_camera(body):
             "what": ar.get("what") if ar.get("what") in WHAT else "person",
             "enabled": ar.get("enabled", True) is not False,
         })
+    # Doors, windows and car spots, for spotting suspicious behaviour (behaviour.py).
+    out["spots"] = []
+    for i, sp in enumerate(body.get("spots") or []):
+        if not isinstance(sp, dict) or sp.get("kind") not in behavemod.KINDS:
+            continue
+        pts = _points(sp.get("points"))
+        if not pts:
+            continue
+        words = {"door": "Door", "window": "Window", "car": "Car"}[sp["kind"]]
+        out["spots"].append({"id": _rule_id(sp.get("id"), "spot", i), "kind": sp["kind"], "points": pts,
+                             "name": _name(sp.get("name"), f"{words} {i + 1}")})
+    if len({r["id"] for r in out["spots"]}) != len(out["spots"]):
+        for i, r in enumerate(out["spots"]):
+            r["id"] = f"spot{i + 1}"
     ids = [r["id"] for r in out["lines"] + out["areas"]]
     if len(ids) != len(set(ids)):
         for i, r in enumerate(out["lines"]):
@@ -281,7 +299,15 @@ def clean_settings(body, current):
         out["learn"] = learnmod.clean_learn(body["learn"], out.get("learn"))
     if isinstance(body.get("tracking"), dict):
         out["tracking"] = followmod.clean_tracking(body["tracking"], out.get("tracking"))
+    if isinstance(body.get("behaviour"), dict):
+        out["behaviour"] = behavemod.clean_settings(body["behaviour"], out.get("behaviour"))
     return out
+
+
+def nightvision_is_night(frame):
+    """The camera's infrared (black and white) night picture."""
+    from .wildlife import is_night
+    return is_night(frame)
 
 
 # ---- geometry --------------------------------------------------------------------------
@@ -644,6 +670,8 @@ class CameraWatcher:
         # {"tracks", "send", "until"}
         self.held = []
         self.now = 0.0
+        # Suspicious behaviour: trying doors, peering in, crouching by cars, tools (behaviour.py).
+        self.behaviour = behavemod.BehaviourWatch(getattr(hub, "objects", None), threaded=hub.threaded)
 
     @property
     def name(self):
@@ -728,6 +756,7 @@ class CameraWatcher:
         self.candidates.clear()
         self.parcel.visit = False
         self.parcel.calm_since = None
+        self.behaviour.reset()
 
     def _person_near(self, area, now):
         if now - self.last_people > 6:
@@ -784,6 +813,7 @@ class CameraWatcher:
         counted = [o for o in people if not o["ignored"]]
         if counted:
             self._visit_seen(frame, now, counted, rules)
+        self._behaviour(frame, now, counted, vehicles, rules)
         if self._vehicles_on:
             self._vehicles(frame, now, [o for o in vehicles if not o["ignored"]])
 
@@ -1403,6 +1433,49 @@ class CameraWatcher:
             tracks = [t["id"] if t else None for t in (self.tracker.track_of(o["box"]) for o in objs)]
         self._person_rule(tracks, send)
 
+    # ---- suspicious behaviour ----
+
+    def _behaviour(self, frame, now, people, vehicles, rules):
+        settings = self.hub.settings["behaviour"]
+        if not settings["enabled"]:
+            return
+        tracked = []
+        for o in people:
+            t = self.tracker.track_of(o["box"])
+            if t is not None:
+                tracked.append((t["id"], home_box(o), o["box"]))
+        if not tracked:
+            return
+        cars = [home_box(o) for o in vehicles] + [p["box"] for p in self.parked]
+        night = nightvision_is_night(frame) or not 6 <= datetime.datetime.now().hour < 21
+        for f in self.behaviour.step(frame, now, tracked, cars, rules.get("spots") or [], settings, night):
+            self._suspicious_event(f, frame, now)
+
+    def _suspicious_event(self, f, frame, now):
+        title, message = behavemod.words(f)
+        self.cam.add_seen(title[0].upper() + title[1:])
+        try:
+            if getattr(self.cam, "clip", None) is None and hasattr(self.cam, "record_for"):
+                self.cam.record_for(60, trigger="suspicious")
+        except Exception:
+            log.exception("[%s] Couldn't start recording", self.id)
+        away_only = self.hub.settings["behaviour"]["when"] == "away"
+
+        def send(family=None):
+            extra = {"behaviour": f["behaviour"], "person": True, "what": "person",
+                     "rule": f["spot"]["name"] if f.get("spot") else None, "seconds": int(f["seconds"])}
+            if f.get("tool"):
+                extra["tool"] = f["tool"]
+            who = family_words(family) if family else None
+            msg = message.replace("Someone", who, 1) if who else message
+            if family:
+                extra.update(alert=False, family=True, known_people=family)
+            elif away_only and self.hub.someone_home():
+                extra["alert"] = False
+            self.hub.publish_photo(self, "suspicious", f"{self.name}: {title}", msg, frame,
+                                   {"boxes": [f["box"]]}, extra)
+        self._person_rule([f["track"]], send)
+
     # ---- family stay quiet (faces.only_unknown) ----
 
     def _person_rule(self, tracks, send):
@@ -1610,6 +1683,10 @@ class SmartHub:
         self.hub = hub
         self.config = hub.config
         self.events = hub.events
+        self.threaded = start_worker
+        # A closer look at animals and at what people carry (objects.py), loaded when first used.
+        from .objects import ObjectFinder
+        self.objects = ObjectFinder()
         folder = os.path.join(os.path.dirname(self.config.path), "smart")
         self.folder = folder
         self.store = facemod.KnownStore(folder)

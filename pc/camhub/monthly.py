@@ -49,6 +49,7 @@ GREY = "#94a3b8"
 ALERT_NAMES = {
     "stranger": "Strangers", "returning_stranger": "Returning strangers", "known_person": "Family arriving",
     "vehicle": "Vehicles", "loitering": "Loitering", "line_crossed": "Line crossed",
+    "suspicious": "Suspicious behaviour", "animal": "Animals",
     "parcel_arrived": "Parcels delivered", "parcel_taken": "Parcels taken", "doorbell": "Doorbell presses",
     "ai_alert": "AI alerts", "tamper": "Camera tampering", "frost": "Frost",
     "problem:camera_offline": "Camera offline", "problem:disk_low": "Disk nearly full",
@@ -56,7 +57,7 @@ ALERT_NAMES = {
     "problem:frost": "Frost warnings", "problem:camera_tamper": "Camera covered, blurred or moved",
 }
 # Listed one by one in the report (the rest are only counted).
-NOTABLE = ("stranger", "returning_stranger", "loitering", "line_crossed", "parcel_taken", "tamper",
+NOTABLE = ("stranger", "returning_stranger", "loitering", "suspicious", "line_crossed", "parcel_taken", "tamper",
            "doorbell", "ai_alert")
 SKIP = ("who_is_this",)
 

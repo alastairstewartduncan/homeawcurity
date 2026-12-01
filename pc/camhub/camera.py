@@ -357,6 +357,8 @@ class Camera:
         self._follow_next = 0.0
         self.last_person = None     # (time, boxes)
         self.smart = None           # smart.CameraWatcher: faces, cars, parcels, lines and loitering
+        self.wildlife = None        # wildlife.Wildlife: the animal log, and animals kept from alerting
+        self.last_animals = (0.0, [])   # (time, [{"label", "conf", "box"}]) last animals seen
         # Following people and zooming in on faces (follow.py), and keeping track of where the
         # camera points meanwhile, so privacy areas stay covered (viewmotion.py).
         self.view = ViewTracker()
@@ -924,6 +926,11 @@ class Camera:
                             people = [(o["conf"], o["box"]) for o in objects or []
                                       if o["kind"] == "person" and not o["ignored"]]
                             self._on_motion(frame, now, people)
+                    if self.wildlife is not None:
+                        try:
+                            self.wildlife.tick(now)
+                        except Exception:
+                            log.exception("[%s] Wildlife log failed", self.id)
                     if self.ptz is not None:
                         try:
                             self.follower.step(now, objects, view_ok)
@@ -1027,11 +1034,58 @@ class Camera:
         conf = float(self.motion.get("person_confidence", 0.5))
         out = []
         moved = self.view.active
-        for kind, c, box in self.detector.detect_objects(frame, conf, max(0.4, conf)):
+        wild = self.wildlife
+        every = getattr(self.detector, "detect_all", None)
+        if every is not None and wild is not None:
+            found = every(frame, conf, max(0.4, conf), 0.45)
+        else:
+            found = [(k, k, c, b) for k, c, b in self.detector.detect_objects(frame, conf, max(0.4, conf))]
+        for kind, label, c, box in found:
             # Where they are in the camera's usual view, which is what the drawn areas are for.
             home = self.view.box_to_home(box) if moved else box
-            out.append({"kind": kind, "conf": c, "box": box, "home": home, "ignored": self._in_ignore_zone(home)})
+            o = {"kind": kind, "conf": c, "box": box, "home": home, "ignored": self._in_ignore_zone(home)}
+            if kind == "animal":
+                o["label"] = label
+            out.append(o)
+        if wild is not None:
+            out = self._sort_animals(frame, out, wild)
         return out
+
+    def _sort_animals(self, frame, objects, wild):
+        """Animals aren't people: "people" that are really an animal are dropped, the animals
+        go to the wildlife log, and only people and vehicles are passed on."""
+        from .wildlife import drop_animal_people
+        now = time.monotonic()
+        objects = drop_animal_people(objects)
+        kept, animals = [], [o for o in objects if o["kind"] == "animal"]
+        for o in objects:
+            if o["kind"] == "animal":
+                continue
+            if o["kind"] == "person":
+                try:
+                    label = wild.check_person(self.id, frame, o["box"], o["conf"], now)
+                except Exception:
+                    log.exception("[%s] Closer look at a person failed", self.id)
+                    label = None
+                if label:
+                    animals.append({"kind": "animal", "label": label, "conf": o["conf"], "box": o["box"]})
+                    continue
+            kept.append(o)
+        if animals:
+            self.last_animals = (now, [{"label": a["label"], "conf": a["conf"], "box": a["box"]} for a in animals])
+            person_recent = self.last_person is not None and now - self.last_person[0] < 20
+            try:
+                wild.seen(self, frame, self.last_animals[1], now,
+                          person_recent=person_recent or any(o["kind"] == "person" for o in kept))
+            except Exception:
+                log.exception("[%s] Wildlife log failed", self.id)
+        return kept
+
+    def animals_only(self, now, people):
+        """The movement is just an animal: animals seen in the last few seconds, and no people."""
+        wild = self.wildlife
+        return (not people and wild is not None and wild.quiet()
+                and self.last_animals[1] and now - self.last_animals[0] < 4.0)
 
     def add_seen(self, label):
         """Notes on the recording in progress who or what was seen (shown with the clip)."""
@@ -1178,6 +1232,9 @@ class Camera:
             if m.get("person_only") and self.detector.available:
                 if people:
                     self._start_clip("person", True, frame, people)
+            elif self.animals_only(now, people):
+                # Just a fox or a cat: record it, but don't alert.
+                self._start_clip("animal", False, frame, None, alert=False)
             else:
                 self._start_clip("person" if people else "motion", bool(people), frame, people)
 

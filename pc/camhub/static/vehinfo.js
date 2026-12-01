@@ -38,6 +38,29 @@
     return badge(null, 'MOT: ' + i.mot);
   }
 
+  // Safety recalls: this vehicle's own recall status (MOT history) and the DVSA's recalls for its model.
+  function recallBadge(i) {
+    if (i.recall === 'yes') return badge(false, 'Safety recall not yet fixed');
+    if (i.recall === 'no') return badge(true, 'No outstanding recall');
+    if (i.recall === 'unknown') return badge(null, 'Recall status not shared by the maker');
+    return '';
+  }
+
+  function recallsHtml(i) {
+    const list = i.recalls || [];
+    if (!list.length) return '';
+    const years = (r) => r.from && r.to ? (r.from === r.to ? `built ${r.from}` : `built ${r.from} to ${r.to}`) : r.from ? `built from ${r.from}` : '';
+    const rows = list.map(r => `<li><b>${esc(r.concern || 'Safety recall')}</b>
+      <span class="muted small">${[r.date && fmtDate(r.date), years(r), r.ref].filter(Boolean).map(esc).join(' · ')}</span>
+      ${r.defect ? `<div class="small">${esc(r.defect)}</div>` : ''}
+      ${r.remedy ? `<div class="small muted">Fix: ${esc(r.remedy)}</div>` : ''}</li>`).join('');
+    const note = i.recall === 'no' ? 'The DVSA says this vehicle has none outstanding, so these are fixed or don\'t apply to it.'
+      : i.recall === 'yes' ? 'This vehicle has at least one that hasn\'t been fixed.'
+      : 'These are for the make and model built around that year; the maker can say from the VIN which apply to this one.';
+    return `<details class="vi-history vi-recalls" ${i.recall === 'yes' ? 'open' : ''}><summary>Recalls for this model (${list.length})</summary>
+      <p class="muted small">${note}</p><ul>${rows}</ul></details>`;
+  }
+
   function historyHtml(hist) {
     if (!hist || !hist.tests || !hist.tests.length) return '';
     const rows = hist.tests.slice(0, 8).map(t => {
@@ -55,6 +78,7 @@
     return `<div class="vi-links">
       ${L.mot ? `<a href="${esc(L.mot)}" target="_blank" rel="noopener">MOT history on GOV.UK</a>` : ''}
       ${L.tax ? `<a href="${esc(L.tax)}" target="_blank" rel="noopener">Tax check on GOV.UK</a>` : ''}
+      ${L.recalls ? `<a href="${esc(L.recalls)}" target="_blank" rel="noopener">Recalls on GOV.UK</a>` : ''}
       ${L.value ? `<a href="${esc(L.value)}" target="_blank" rel="noopener" class="vi-value" title="Parkers has no way for apps to ask for a valuation, so this opens their free valuation page. The plate is copied, ready to paste.">Value on Parkers</a>` : ''}
     </div>`;
   }
@@ -71,8 +95,9 @@
     return `<div class="vi-name"><b>${esc(name || 'Vehicle')}</b> <span class="plate">${esc(pretty(i.plate))}</span>${i.pretend ? ' <span class="vi-badge">Pretend</span>' : ''}</div>
       ${facts ? `<div class="muted small">${esc(facts)}</div>` : ''}
       <div class="vi-badges">${taxBadge(i)}${motBadge(i)}
-        ${hist.recall === true || hist.recall === 'Yes' ? badge(false, 'Outstanding safety recall') : ''}
+        ${recallBadge(i)}
         ${i.export ? badge(null, 'Marked for export') : ''}</div>
+      ${recallsHtml(i)}
       ${historyHtml(hist)}
       ${linksHtml(i)}
       <div class="muted small">From the ${i.pretend ? 'pretend lookup (made up, for trying it)' : (i.sources || []).map(s => s === 'mot' ? 'DVSA' : 'DVLA').join(' and ')}${i.checked ? ', checked ' + esc(new Date(i.checked).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false})) : ''}.</div>`;
@@ -99,26 +124,31 @@
   // ---- recordings: a Car button when a plate was read in it ----
   const btn = $('#car-info');
   let forClip = null, clipInfo = null;
+  let clipVan = null;
   window.vehicleInfoForClip = async function (id) {
     if (!btn) return;
-    btn.classList.add('hidden'); forClip = id; clipInfo = null;
-    const s = await getSettings();
-    if (!s) return;
+    btn.classList.add('hidden'); forClip = id; clipInfo = null; clipVan = null;
+    const [s, van] = await Promise.all([getSettings(),
+      api(`/api/companies/van?clip=${encodeURIComponent(id)}`).then(r => r.van).catch(() => null)]);
+    if (forClip !== id) return;
+    clipVan = van;
+    if (!s && !van) return;
     try {
-      const r = await api(`/api/vehicle-info/clip/${encodeURIComponent(id)}`);
-      if (forClip !== id || !r.vehicles.length) return;
+      const r = s ? await api(`/api/vehicle-info/clip/${encodeURIComponent(id)}`).catch(() => ({vehicles: []})) : {vehicles: []};
+      if (forClip !== id || (!r.vehicles.length && !clipVan)) return;
       clipInfo = r.vehicles;
-      const warn = r.vehicles.some(v => (v.warnings || []).length);
+      const warn = r.vehicles.some(v => (v.warnings || []).length) || (clipVan && clipVan.company && clipVan.company.flag === 'closed');
       btn.classList.toggle('warn', warn);
-      q('span', btn).textContent = r.vehicles.length > 1 ? `Cars (${r.vehicles.length})` : 'Car';
+      q('span', btn).textContent = r.vehicles.length > 1 ? `Cars (${r.vehicles.length})` : r.vehicles.length ? 'Car' : 'Van';
       btn.classList.remove('hidden');
     } catch (e) { /* no car details */ }
   };
   if (btn) btn.addEventListener('click', () => {
     if (!clipInfo) return;
     const sheet = h(`<div class="vi-sheet" role="dialog" aria-label="Car tax and MOT"><div class="vi-sheet-inner">
-      <div class="vi-sheet-head"><b>Car tax and MOT</b><button class="icon-btn ghost vi-close" aria-label="Close">✕</button></div>
-      ${clipInfo.map(i => `<div class="vi-box">${infoHtml(i)}</div>`).join('')}</div></div>`);
+      <div class="vi-sheet-head"><b>${clipInfo.length ? 'Car tax and MOT' : 'Writing on the van'}</b><button class="icon-btn ghost vi-close" aria-label="Close">✕</button></div>
+      ${clipInfo.map(i => `<div class="vi-box">${infoHtml(i)}</div>`).join('')}
+      ${clipVan && window.vanHtml ? `<div class="vi-box"><h3>Writing on the van</h3>${window.vanHtml(clipVan)}</div>` : ''}</div></div>`);
     clipInfo.forEach(i => wireLinks(sheet, i.plate));
     const close = () => sheet.remove();
     q('.vi-close', sheet).addEventListener('click', close);
@@ -141,6 +171,10 @@
         ${s.last_error ? `<br><b>Last problem:</b> ${esc(s.last_error)}` : ''}</p>
       <label class="check"><input type="checkbox" class="vi-enabled" ${s.enabled ? 'checked' : ''}> Look up tax and MOT for number plates read</label>
       <label class="check"><input type="checkbox" class="vi-pretend" ${s.pretend ? 'checked' : ''}> Pretend answers (to try it without a key; nothing is sent)</label>
+      <label class="check"><input type="checkbox" class="vi-recalls" ${s.recall_list !== false ? 'checked' : ''}> List the safety recalls for the make and model</label>
+      <p class="muted small">Safety recalls: with the MOT history service (step 2) each vehicle shows whether it has a recall that hasn't been fixed.
+        The DVSA's list of every recall is also downloaded to this PC once a week (nothing about you is sent) and matched to the make, model and year.
+        ${s.recall_status ? (s.recall_status.have ? `The list has ${s.recall_status.count.toLocaleString('en-GB')} recalls${s.recall_status.updated ? ', downloaded ' + esc(new Date(s.recall_status.updated).toLocaleDateString('en-GB', {day: 'numeric', month: 'short'})) : ''}.` : 'The list downloads with the first lookup.') + (s.recall_status.error ? ' ' + esc(s.recall_status.error) + '.' : '') : ''}</p>
 
       <h3>1. DVLA key (tax, MOT status, make, colour, year)</h3>
       <ol class="small vi-steps">
@@ -172,6 +206,7 @@
     q('.vi-save', card).addEventListener('click', async () => {
       try {
         const body = {enabled: q('.vi-enabled', card).checked, pretend: q('.vi-pretend', card).checked,
+          recall_list: q('.vi-recalls', card).checked,
           dvla_key: val('.vi-dvla'), mot_client_id: val('.vi-mid'), mot_client_secret: val('.vi-msec'),
           mot_api_key: val('.vi-mkey'), mot_token_url: val('.vi-murl')};
         settings = await api('/api/vehicle-info', {method: 'PUT', body: JSON.stringify(body)});

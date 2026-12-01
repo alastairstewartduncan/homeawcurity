@@ -75,6 +75,7 @@ from . import learning as learnmod
 from . import nightvision
 from . import plates as platemod
 from .vehicleinfo import VehicleInfo, compact as vehicle_compact
+from . import companies as companymod
 from . import privacy
 from . import sightings as logmod
 from . import visitors as visitmod
@@ -1337,9 +1338,13 @@ class CameraWatcher:
         info = self._vehicle_info(p)
         if info:
             extra["vehicle_info"] = info
+        van = p.get("van")
+        if van:
+            extra["van"] = van
         self.hub.publish_photo(self, "vehicle_parked", f"{self.name}: unknown vehicle parked",
                                f"A vehicle you haven't marked as yours{f' ({plate})' if plate else ''} has been "
-                               f"parked for {mins} min.{self._info_words(info)} Tap to watch.", frame,
+                               f"parked for {mins} min.{self._info_words(info)}{companymod.alert_words(van)} "
+                               f"Tap to watch.", frame,
                                {"boxes": [p["box"]]}, extra)
 
     # ---- car tax and MOT (vehicleinfo.py) ----
@@ -1371,6 +1376,13 @@ class CameraWatcher:
             return ""
         warn = info.get("warnings") or []
         return (" ⚠ " + ", ".join(warn) + "." if warn else "") + " " + info["summary"]
+
+    def on_van(self, lg, entry):
+        """The writing on a parked vehicle was read and its business name checked (background)."""
+        with self._lock:
+            p = next((x for x in self.parked if x.get("log") is lg), None)
+            if p is not None and entry:
+                p["van"] = companymod.compact(entry)
 
     def on_plate(self, lg, plate, sure):
         """A number plate was read for a parked vehicle (from the plate reader's thread)."""
@@ -1755,6 +1767,9 @@ class SmartHub:
         self.log = logmod.SightingLog(folder, self.store, threaded=start_worker)
         # Car tax and MOT for plates read (vehicleinfo.py): off until a DVLA key is entered.
         self.vehicle_info = VehicleInfo(self.config, folder, threaded=start_worker)
+        # Business names on vans, checked on Companies House (companies.py): off until a key.
+        self.companies = companymod.Companies(self.config, folder)
+        self.van_reader = None
         self._heights_path = os.path.join(folder, "heights.json")
         self.heights = {}
         try:
@@ -1989,6 +2004,7 @@ class SmartHub:
             return
         crop = img[b:d, a:c]
         found = self.plates.read(crop)
+        self._read_van(watcher, lg, crop, found)
         if not found:
             return
         if lg.get("id"):
@@ -2001,6 +2017,29 @@ class SmartHub:
         if found["sure"] >= PLATE_CLEAR:
             lg["read"] = True
         watcher.on_plate(lg, platemod.clean(found["plate"]), float(found["sure"]))
+
+    def _read_van(self, watcher, lg, crop, found):
+        """The writing on a stopped vehicle (a van's business name, phone, website), read once on
+        this PC; the name is checked on Companies House (companies.py)."""
+        if lg.get("van_done") or not self.companies.reading_vans():
+            return
+        lg["van_tries"] = lg.get("van_tries", 0) + 1
+        lg["van_done"] = lg["van_tries"] >= 3
+        try:
+            if self.van_reader is None:
+                self.van_reader = companymod.VanReader(self.plates)
+            lines = self.van_reader.read(crop)
+            if not lines:
+                return
+            lg["van_done"] = True
+            clip = getattr(watcher.cam, "clip", None)
+            entry = self.companies.van_seen(lines, plate=platemod.clean(found["plate"]) if found else None,
+                                            clip=clip.clip_id if clip is not None else None,
+                                            sighting=lg.get("id"), camera=watcher.id)
+            if entry:
+                watcher.on_van(lg, entry)
+        except Exception:
+            log.exception("Couldn't read the writing on a vehicle")
 
     # ---- heights and tidying ----
 

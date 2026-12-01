@@ -197,8 +197,11 @@
       </div>
       ${g.family ? '<p class="muted small">Family are named in the Smart tab.</p>'
         : g.kind === 'person' ? '<p class="muted small">Named people can be searched by name. To stop alerts about them, add them to Family and friends in the Smart tab.</p>' : ''}
+      ${g.kind === 'vehicle' && g.plate && window.vehicleInfoBox ? '<div class="vi-slot"></div>' : ''}
       <div class="entries"></div>
     </div>`);
+    const viSlot = q('.vi-slot', card);
+    if (viSlot) viSlot.replaceWith(window.vehicleInfoBox(g.plate));
     const clips = r.entries.filter(e => e.clip && e.clip_exists);
     const play = q('.play-all', card);
     if (!clips.length) { play.disabled = true; play.title = 'Their recordings have been deleted'; }

@@ -68,6 +68,7 @@ from . import follow as followmod
 from . import learning as learnmod
 from . import nightvision
 from . import plates as platemod
+from .vehicleinfo import VehicleInfo, compact as vehicle_compact
 from . import privacy
 from . import sightings as logmod
 from . import visitors as visitmod
@@ -121,6 +122,7 @@ PLATE_RETRY = 2.0       # seconds between them
 PLATE_CLEAR = 0.8       # a reading this sure needs no more looks
 PLATE_WATCH_SURE = 0.55 # a watched plate alerts once read at least this surely ...
 PLATE_WATCH_SAME = 0.85 # ... and at least this alike (one misread character in seven)
+PLATE_LOOKUP_SURE = 0.7 # a plate read at least this surely is looked up for its tax and MOT
 PARK_CHECK = 5.0        # seconds between looks at a parked vehicle waiting for its alert
 MAX_WATCH = 50
 TAKER_KEEP = 180        # seconds the picture of someone at a waiting parcel is kept
@@ -1222,7 +1224,8 @@ class CameraWatcher:
             if now - d["time"] < 900 and iou(d["box"], box) >= 0.3 and facemod.vehicle_likeness(d["sig"], sig) >= 0.8:
                 # The same vehicle, lost for a moment: carry on where it was.
                 was = d.get("was") or {}
-                for k in ("since", "unknown", "alerted", "wait", "log", "plate", "plate_sure", "ours", "watched"):
+                for k in ("since", "unknown", "alerted", "wait", "log", "plate", "plate_sure", "ours", "watched",
+                          "looked", "info"):
                     if k in was:
                         parked[k] = was[k]
                 self.departed.remove(d)
@@ -1274,9 +1277,43 @@ class CameraWatcher:
         extra = {"known": False, "minutes": mins, "plate": plate}
         if p.get("clip"):
             extra["clip"] = p["clip"]
+        info = self._vehicle_info(p)
+        if info:
+            extra["vehicle_info"] = info
         self.hub.publish_photo(self, "vehicle_parked", f"{self.name}: unknown vehicle parked",
                                f"A vehicle you haven't marked as yours{f' ({plate})' if plate else ''} has been "
-                               f"parked for {mins} min. Tap to watch.", frame, {"boxes": [p["box"]]}, extra)
+                               f"parked for {mins} min.{self._info_words(info)} Tap to watch.", frame,
+                               {"boxes": [p["box"]]}, extra)
+
+    # ---- car tax and MOT (vehicleinfo.py) ----
+
+    def _look_up(self, p, plate, sure):
+        """A plate read clearly enough is looked up with the DVLA (and DVSA) in the background,
+        so its tax and MOT are ready for the alert. Not for your own cars."""
+        vi = self.hub.vehicle_info
+        if sure < PLATE_LOOKUP_SURE or p.get("ours") or p.get("looked") == plate or not vi.on():
+            return
+        p["looked"] = plate
+
+        def got(info, p=p, plate=plate):
+            if p.get("looked") == plate and info and info.get("found"):
+                p["info"] = vehicle_compact(info)
+        vi.lookup_async(plate, got)
+
+    def _vehicle_info(self, p):
+        if p.get("info"):
+            return p["info"]
+        if p.get("plate") and self.hub.vehicle_info.on() and p.get("plate_sure", 0) >= PLATE_LOOKUP_SURE:
+            return vehicle_compact(self.hub.vehicle_info.cached(p["plate"]))
+        return None
+
+    @staticmethod
+    def _info_words(info):
+        """' Silver Ford Focus, 2019. Not taxed.' for the alert's message."""
+        if not info or not info.get("summary"):
+            return ""
+        warn = info.get("warnings") or []
+        return (" ⚠ " + ", ".join(warn) + "." if warn else "") + " " + info["summary"]
 
     def on_plate(self, lg, plate, sure):
         """A number plate was read for a parked vehicle (from the plate reader's thread)."""
@@ -1292,6 +1329,7 @@ class CameraWatcher:
             for c in self.hub.store.public()["cars"]:
                 if c.get("plate") and platemod.similar(c["plate"], plate) >= PLATE_WATCH_SAME:
                     p["ours"] = True    # your own car, going by its plate
+            self._look_up(p, plate, sure)
             vs = self.hub.settings["vehicles"]
             if p.get("watched"):
                 return
@@ -1304,8 +1342,11 @@ class CameraWatcher:
             extra = {"plate": nice, "watch_name": w["name"], "watch": w["id"], "alert": bool(w["alert"])}
             if p.get("clip"):
                 extra["clip"] = p["clip"]
+            info = self._vehicle_info(p)
+            if info:
+                extra["vehicle_info"] = info
             self.hub.publish_photo(self, "plate_watch", f"{self.name}: {w['name']} is here",
-                                   f"{w['name']} ({nice}) has arrived. Tap to watch.",
+                                   f"{w['name']} ({nice}) has arrived.{self._info_words(info)} Tap to watch.",
                                    self.frame if self.frame is not None else np.zeros((8, 8, 3), np.uint8),
                                    {"boxes": [p["box"]]}, extra)
 
@@ -1578,6 +1619,8 @@ class SmartHub:
         self.questions = learnmod.QuestionStore(folder, self.store)
         self.plates = plate_reader if plate_reader is not None else platemod.PlateReader()
         self.log = logmod.SightingLog(folder, self.store, threaded=start_worker)
+        # Car tax and MOT for plates read (vehicleinfo.py): off until a DVLA key is entered.
+        self.vehicle_info = VehicleInfo(self.config, folder, threaded=start_worker)
         self._heights_path = os.path.join(folder, "heights.json")
         self.heights = {}
         try:
@@ -1684,6 +1727,27 @@ class SmartHub:
     def log_people_on(self):
         """Logging people seen. Builds on face recognition, which follows each visit."""
         return self.faces_on() and bool(self.settings["log"]["people"])
+
+    def plates_in_clip(self, clip_id, most=3):
+        """Number plates read in a recording: from its alerts and from the Who's been log."""
+        out = []
+        with self._lock:
+            acts = [a for a in self.activity if a.get("clip") == clip_id and a.get("plate")]
+        for a in acts:
+            out.append(a["plate"])
+        try:
+            for e in self.log.for_clips([clip_id]):
+                if e.get("plate") and (e.get("plate_sure") or 1) >= PLATE_LOOKUP_SURE:
+                    out.append(e["plate"])
+        except Exception:
+            log.exception("Couldn't read the Who's been log for a recording")
+        seen, plates = set(), []
+        for x in out:
+            c = platemod.clean(x)
+            if len(c) >= 2 and c not in seen:
+                seen.add(c)
+                plates.append(c)
+        return plates[:most]
 
     def log_plates_on(self):
         return bool(self.settings["log"]["plates"])
@@ -1800,7 +1864,7 @@ class SmartHub:
         """Lists an alert under Recent smart alerts (and in the alert log)."""
         rec = {k: event.get(k) for k in ("type", "camera", "camera_name", "time", "title", "message",
                                           "picture", "clip", "alert", "rule", "person", "hour", "kind",
-                                          "vehicle_ref")}
+                                          "vehicle_ref", "plate")}
         rec = {k: v for k, v in rec.items() if v is not None or k in ("picture", "clip", "alert")}
         with self._lock:
             self.activity.appendleft(rec)

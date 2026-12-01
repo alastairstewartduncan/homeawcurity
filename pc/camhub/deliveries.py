@@ -12,6 +12,9 @@ parcels usually wait here: twice the usual wait, between 30 minutes and 3 hours,
 until it knows) sends a "parcel_waiting" alert with a picture of the doorstep now. If one is
 still there in the evening ("evening_time"), a reminder goes too, so it isn't left out all night.
 
+Which order a parcel probably is, from your delivery emails, is in mailorders.py (off until
+you turn it on).
+
 The log is deliveries.json next to config.json (the last 500 parcels). The first time, it's
 filled from the smart alerts already kept (smart/activity.jsonl).
 
@@ -194,6 +197,10 @@ class Deliveries:
         self._events = None
         self.records = []
         self._load()
+        # Which order is it? From your delivery emails (mailorders.py), off until turned on.
+        from .mailorders import MailOrders
+        self.mail = MailOrders(hub, self)
+        hub.mail_orders = self.mail
 
     @property
     def settings(self):
@@ -268,6 +275,8 @@ class Deliveries:
                 self.records.append({"camera": cam, "camera_name": e.get("camera_name") or cam,
                                      "arrived": when.isoformat(timespec="seconds"), "taken": None,
                                      "away": bool(e.get("away")), "clip": e.get("clip")})
+                if isinstance(e.get("order"), dict):
+                    self.records[-1]["order"] = e["order"]
             else:
                 r = self._find_open(cam)
                 if r is None:
@@ -284,9 +293,11 @@ class Deliveries:
     def start(self):
         self._events = self.hub.events.subscribe()
         threading.Thread(target=self._work, name="deliveries", daemon=True).start()
+        self.mail.start()
 
     def stop(self):
         self._stop.set()
+        self.mail.stop()
         if self._events is not None:
             self.hub.events.unsubscribe(self._events)
 
@@ -414,22 +425,35 @@ class Deliveries:
                             "picture": f"/api/smart/pics/{st['picture']}" if st.get("picture") else None})
         recent = []
         for r in reversed(self.records[-10:]):
-            recent.append({k: r.get(k) for k in ("camera_name", "arrived", "taken", "taken_by", "clip")})
+            item = {k: r.get(k) for k in ("camera_name", "arrived", "taken", "taken_by", "clip")}
+            if r.get("order"):
+                item["order"] = r["order"].get("text")
+            recent.append(item)
+        mail = self.mail.public()
+        expected = self.mail.expected(now) if mail["enabled"] else []
         return {"settings": self.settings, "patterns": pats, "left_minutes": left_threshold(self.settings, pats),
-                "waiting": waiting, "recent": recent}
+                "waiting": waiting, "recent": recent, "mail": mail, "expected": expected}
 
     def hint(self, now=None):
         """A short line for Today at a glance."""
         pats = patterns(self.records, now)
+        expecting = ""
+        try:
+            if self.mail.settings["enabled"]:
+                expecting = self.mail.today_text(now)
+        except Exception:
+            expecting = ""
         if pats["learning"]:
-            return ""
-        return pats["today"].get("text") or ""
+            return expecting
+        return " ".join(x for x in (expecting, pats["today"].get("text") or "") if x)
 
 
 def add_routes(app, hub):
     from fastapi import Request
 
     d = hub.deliveries
+    from .mailorders import add_routes as add_mail_routes
+    add_mail_routes(app, hub)
 
     @app.get("/api/deliveries")
     def deliveries():

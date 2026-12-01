@@ -216,6 +216,10 @@ class MonitorService : Service() {
             handleMonthlyReport(e)
             return
         }
+        if (type == "area_note") {
+            handleAreaNote(e)
+            return
+        }
         if (e.optBoolean("smart")) {
             handleSmart(prefs, e)
             return
@@ -239,7 +243,8 @@ class MonitorService : Service() {
         val n = NotificationCompat.Builder(this, if (person) CHANNEL_PERSON else CHANNEL_MOTION)
             .setSmallIcon(R.drawable.ic_stat_camera)
             .setContentTitle(storyTitle.ifEmpty { if (person) "$cam: person seen" else "$cam: movement" })
-            .setContentText(if (storyTitle.isNotEmpty()) "$cam at $time. Tap to watch." else "Recording started at $time. Tap to watch.")
+            .setContentText((if (storyTitle.isNotEmpty()) "$cam at $time. Tap to watch." else "Recording started at $time. Tap to watch.") +
+                (if (e.optBoolean("windy") && !person) " " + e.optString("windy_note", "Windy: could be plants moving.") else ""))
             .setAutoCancel(true)
             .setOnlyAlertOnce(e.optBoolean("story_quiet"))
             .setWhen(System.currentTimeMillis())
@@ -274,6 +279,23 @@ class MonitorService : Service() {
     }
 
     /** Camera offline or tampered with, disk nearly full, recording failed, and when each is fixed. */
+    /** Your area (area.py): a monthly crime heads-up, or frost likely tonight. */
+    private fun handleAreaNote(e: JSONObject) {
+        val title = e.optString("title").ifEmpty { "Your area" }
+        val message = e.optString("message")
+        val n = NotificationCompat.Builder(this, CHANNEL_HEALTH)
+            .setSmallIcon(R.drawable.ic_stat_camera)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setAutoCancel(true)
+            .setWhen(System.currentTimeMillis())
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openApp(this, null))
+        notify(("area:" + e.optString("kind") + ":" + e.optString("time")).hashCode(), n.build())
+    }
+
     private fun handleHealth(e: JSONObject) {
         val id = ("health:" + e.optString("key")).hashCode()
         when (e.optString("state")) {

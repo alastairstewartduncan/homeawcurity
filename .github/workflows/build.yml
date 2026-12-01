@@ -140,9 +140,12 @@ jobs:
           # Reading number plates for the Who's been log: finding writing, then reading it.
           Invoke-WebRequest "$zoo/text_detection_ppocr/text_detection_en_ppocrv3_2023may.onnx" -OutFile models/text_detection_en_ppocrv3_2023may.onnx
           Invoke-WebRequest "$zoo/text_recognition_crnn/text_recognition_CRNN_EN_2022oct_int8.onnx" -OutFile models/text_recognition_CRNN_EN_2022oct_int8.onnx
-          # Number plates: a finder and a reader made for plates (MIT licensed, ONNX).
-          Invoke-WebRequest "https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx" -OutFile models/yolo-v9-t-640-license-plates-end2end.onnx
-          Invoke-WebRequest "https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/cct_s_v2_global.onnx" -OutFile models/cct_s_v2_global.onnx
+          # Number plates: a finder and a reader made for plates (MIT licensed, ONNX). GitHub release
+          # downloads sometimes fail with "jwt:expired"; curl tries again, as the Linux job does.
+          curl.exe -fsSL --retry 5 --retry-all-errors -o models/yolo-v9-t-640-license-plates-end2end.onnx "https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx"
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't download yolo-v9-t-640-license-plates-end2end.onnx" }
+          curl.exe -fsSL --retry 5 --retry-all-errors -o models/cct_s_v2_global.onnx "https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/cct_s_v2_global.onnx"
+          if ($LASTEXITCODE -ne 0) { throw "Couldn't download cct_s_v2_global.onnx" }
           # A closer look at animals (wildlife log) and at tools carried at night (YOLOX, Apache 2.0).
           Invoke-WebRequest "$zoo/object_detection_yolox/object_detection_yolox_2022nov.onnx" -OutFile models/object_detection_yolox_2022nov.onnx
           Get-ChildItem models

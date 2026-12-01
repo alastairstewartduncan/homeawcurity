@@ -420,3 +420,30 @@ def test_flat_grey_picture_is_put_back(tmp_path):
     assert cam.ptz.exp["Contrast"] == 40.0
     # The button resets whatever is there.
     assert night.reset("front")["picture_flat"] is False and cam.ptz.exp["Contrast"] == 50.0
+
+
+def test_night_mode_dusk_to_dawn_from_postcode(tmp_path):
+    config, _ = make_config(tmp_path)
+    hub = FakeHub(config)
+    cam = hub.cameras["front"] = NightCam(config.cameras[0])
+    when = {"t": datetime.datetime(2026, 12, 1, 23, 0)}
+
+    class Area:
+        def __init__(self):
+            self.dark = True
+
+        def is_dark(self, now):
+            return self.dark
+
+        def sun(self):
+            return {"dusk": "16:34", "dawn": "07:05"}
+
+    hub.area = Area()
+    hub.night = nightmode.NightPictures(hub, clock=Clock(0), now=lambda: when["t"])
+    st = hub.night.update("front", {"enabled": True, "when": "sun"})
+    assert st["when"] == "sun" and st["sun"]["dusk"] == "16:34"
+    hub.night.check("front")
+    assert cam.ptz.exp["MaxExposureTime"] == 10000.0
+    hub.area.dark = False
+    hub.night.check("front")
+    assert cam.ptz.exp["MaxExposureTime"] == 40000.0

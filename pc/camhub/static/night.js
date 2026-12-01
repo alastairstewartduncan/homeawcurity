@@ -45,7 +45,11 @@ window.nightCard = async function (c) {
       <div class="field"><label for="nt-when-${c.id}">When it's night</label>
         <select class="nt-when" id="nt-when-${c.id}">
           <option value="auto">When the camera's night vision is on (automatic)</option>
-          <option value="times">Between set times</option></select></div>
+          <option value="sun">From dusk to dawn (worked out from your postcode)</option>
+          <option value="times">Between set times</option></select>
+        <div class="hint nt-sun ${n.when === 'sun' ? '' : 'hidden'}">${n.sun && n.sun.dusk
+          ? `Tonight: dusk ${esc(n.sun.dusk)}, dawn ${esc(n.sun.dawn)}. Changes a little every day.`
+          : 'Set your postcode in Settings &gt; Your area first. Until then the camera\'s night vision decides.'}</div></div>
       <div class="field nt-times ${n.when === 'times' ? '' : 'hidden'}"><label>From and to</label>
         <span><input type="time" class="nt-from" value="${esc(n.from)}"> to <input type="time" class="nt-to" value="${esc(n.to)}"></span></div>
       ${now && now.Contrast != null ? `<p class="hint">Camera picture now: brightness ${esc(Math.round(now.Brightness ?? 0))},
@@ -65,8 +69,10 @@ window.nightCard = async function (c) {
     $('.nt-sh', card).value = String(n.shutter);
     $('.nt-when', card).value = n.when;
     if ($('.nt-ct', card)) $('.nt-ct', card).value = String(n.contrast ?? 75);
-    $('.nt-when', card).addEventListener('change', () =>
-      $('.nt-times', card).classList.toggle('hidden', $('.nt-when', card).value !== 'times'));
+    $('.nt-when', card).addEventListener('change', () => {
+      $('.nt-times', card).classList.toggle('hidden', $('.nt-when', card).value !== 'times');
+      $('.nt-sun', card).classList.toggle('hidden', $('.nt-when', card).value !== 'sun');
+    });
     $('.nt-save', card).addEventListener('click', async () => {
       try {
         n = await api(`/api/cameras/${c.id}/night`, {method: 'PUT', body: JSON.stringify({

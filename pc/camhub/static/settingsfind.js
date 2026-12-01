@@ -28,6 +28,7 @@
     'Home and away': 'presence location geofence phone',
     'Automatic response': 'away lights alexa switch',
     'Ring doorbell': 'door bell ring',
+    'Your area': 'postcode crime police burglary weather met office warning wind frost flood sunrise sunset dusk dawn',
     'Car tax and MOT': 'vehicle dvla dvsa plate number tax mot',
     'Smart home': 'sonoff alexa voice monkey switch lights garden',
     'Show on TV': 'tv television cast chromecast',

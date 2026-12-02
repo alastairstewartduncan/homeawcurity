@@ -23,6 +23,7 @@
     'Motion': 'sensitivity detection record recording zones ignore areas person people pre post clip length',
     'Privacy': 'mask cover hide blank neighbour',
     'Storage': 'disk space delete keep days retention full free',
+    'Shrink older recordings': 'disk space smaller compress size save shrink quality keep star',
     'Off-site backup': 'copy nas drive folder network',
     'Away from home': 'remote internet outside port https pair phone router',
     'Home and away': 'presence location geofence phone',

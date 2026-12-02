@@ -556,7 +556,8 @@ function renderClips() {
     const t = new Date(c.start);
     b.innerHTML = `<div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb?w=480')">
         <span class="badge ${c.person ? 'person' : ''}">${c.person ? 'Person' : c.vehicle ? 'Car' : 'Motion'}</span>
-        ${c.parcel ? '<span class="badge parcel">Parcel</span>' : ''}</div>
+        ${c.parcel ? '<span class="badge parcel">Parcel</span>' : ''}
+        ${c.keep ? '<span class="badge keep" title="Kept: never shrunk or deleted automatically">★ Kept</span>' : ''}</div>
       <div class="meta"><span class="when">${hhmm(t)}${multi ? ' · ' + esc(camName(c.camera)) : ''}</span>
       <span class="muted">${fmtDur(c.duration)}</span></div>
       ${c.summary ? `<div class="ai-summary" title="Described by AI">${esc(c.summary)}</div>`
@@ -645,8 +646,9 @@ $('#sel-delete').addEventListener('click', async () => {
   const btn = $('#sel-delete'); btn.disabled = true; btn.textContent = 'Deleting…';
   try {
     const r = await api('/api/clips/delete', {method: 'POST', body: JSON.stringify({ids})});
-    const n = r.deleted.length;
-    toast(n === 1 ? '1 recording deleted' : `${n} recordings deleted`);
+    const n = r.deleted.length, k = (r.kept || []).length;
+    toast((n === 1 ? '1 recording deleted' : `${n} recordings deleted`)
+      + (k ? `. ${k} marked Keep ${k === 1 ? 'was' : 'were'} left (delete ${k === 1 ? 'it' : 'them'} from the player)` : ''));
   } catch (e) {
     toast('Could not delete: ' + e.message);
   }
@@ -736,6 +738,8 @@ function openClip(id) {
   $('#watch-live').dataset.cam = cam;
   $('#download').classList.toggle('hidden', !c);
   $('#delete').classList.toggle('hidden', !c);
+  $('#keep').classList.toggle('hidden', !c);
+  setKeepLabel(c);
   $('#describe').classList.toggle('hidden', !c || !!c.summary || !window.describeClip);
   $('#download').href = `/api/clips/${id}/video?download=1`;
   $('#photo').href = `/api/clips/${id}/thumb?w=0`;
@@ -861,9 +865,27 @@ window.appBack = function () {
 };
 $('#prev').addEventListener('click', () => step(-1));
 $('#next').addEventListener('click', () => step(1));
+// Keep (the star): never shrunk to save space and never deleted automatically (shrink.py, storage.py).
+function setKeepLabel(c) {
+  const on = !!(c && c.keep);
+  $('#keep span').textContent = on ? 'Stop keeping' : 'Keep this recording';
+  $('#keep').classList.toggle('on', on);
+}
+$('#keep').addEventListener('click', async () => {
+  closeMenu();
+  const c = clipList.find(x => x.id === playing); if (!c) return;
+  try {
+    const r = await api(`/api/clips/${c.id}/keep`, {method: 'POST', body: JSON.stringify({keep: !c.keep})});
+    c.keep = r.keep; setKeepLabel(c); renderClips();
+    toast(c.keep ? 'Kept. It won\'t be shrunk or deleted automatically.' : 'No longer kept');
+  } catch (e) { toast('Could not change it: ' + e.message); }
+});
 $('#delete').addEventListener('click', async () => {
   closeMenu();
-  if (!playing || !confirm("Delete this recording? This can't be undone.")) return;
+  const kc = clipList.find(x => x.id === playing);
+  const ask = kc && kc.keep ? "This recording is marked Keep. Delete it anyway? This can't be undone."
+    : "Delete this recording? This can't be undone.";
+  if (!playing || !confirm(ask)) return;
   const id = playing; const list = visibleClips(); const i = list.findIndex(x => x.id === id);
   await api('/api/clips/' + id, {method: 'DELETE'});
   clipList = clipList.filter(x => x.id !== id);
@@ -958,6 +980,7 @@ async function buildSettings() {
   if (window.companyCard) { try { groups.vehicles.push(await window.companyCard()); } catch (e) { /* older PC */ } }
   if (window.guardCards) for (const card of await window.guardCards()) groups.guard.push(card);
   groups.storage.push(storageCard());
+  try { groups.storage.push(await shrinkCard()); } catch (e) { /* older PC */ }
   if (window.backupCard) groups.storage.push(await backupCard());
   if (window.summaryCard) groups.storage.push(await window.summaryCard());
   if (window.timelapseCard) groups.storage.push(await window.timelapseCard());
@@ -1202,6 +1225,40 @@ function storageCard() {
       toast('Storage settings saved');
     } catch (e) { toast('Could not save: ' + e.message); }
   });
+  return card;
+}
+
+// Shrink older recordings (shrink.py): re-made smaller after a few days, Keep and evidence left alone.
+async function shrinkCard() {
+  const s = await api('/api/shrink');
+  const card = document.createElement('div'); card.className = 'card';
+  const render = (s) => {
+    const done = s.clips ? `So far <b>${s.clips}</b> recording${s.clips === 1 ? '' : 's'} shrunk, saving <b>${fmtBytes(s.saved_bytes)}</b>.` : 'Nothing shrunk yet.';
+    const waiting = s.enabled && s.waiting ? ` ${s.waiting} waiting${s.working_on ? ', one being shrunk now' : ''}.` : '';
+    $('.shrink-done', card).innerHTML = done + waiting;
+  };
+  card.innerHTML = `<h2>Shrink older recordings</h2>
+    <p class="muted">Older recordings are made again more efficiently, often at well under half the size, so the disk holds many more days. They still look the same. It runs quietly in the background.</p>
+    <div class="field"><label class="check"><input type="checkbox" id="shrink-on" ${s.enabled ? 'checked' : ''}> Shrink older recordings</label></div>
+    <div class="field"><label for="shrink-days">Shrink recordings older than (days)</label>
+      <input type="number" id="shrink-days" min="1" max="365" value="${s.after_days}"></div>
+    <div class="field"><label for="shrink-size">Picture size</label>
+      <select id="shrink-size">
+        <option value="full" ${s.size === 'full' ? 'selected' : ''}>Full size (sharpest)</option>
+        <option value="hd" ${s.size === 'hd' ? 'selected' : ''}>1080p (smallest)</option>
+      </select></div>
+    <div class="hint">Full size keeps number plates and faces as sharp as they were. Never shrunk: recordings you mark <b>Keep</b> (★ in the player's ⋯ menu), recordings exported as evidence, and your off-site backups, which keep the original.</div>
+    <p class="shrink-done"></p>`;
+  render(s);
+  const save = async () => {
+    try {
+      const r = await api('/api/shrink', {method: 'PUT', body: JSON.stringify({
+        enabled: $('#shrink-on', card).checked, after_days: $('#shrink-days', card).value, size: $('#shrink-size', card).value})});
+      $('#shrink-days', card).value = r.after_days;
+      render(r); toast('Saved');
+    } catch (e) { toast('Could not save: ' + e.message); }
+  };
+  ['#shrink-on', '#shrink-days', '#shrink-size'].forEach(sel => $(sel, card).addEventListener('change', save));
   return card;
 }
 

@@ -188,6 +188,9 @@ class Evidence:
         for cid in clip_ids:
             base = storage.clip_base(cid)
             meta = storage.clip_meta(cid) or {}
+            if not meta.get("evidence"):
+                # Exported recordings keep their original video (shrink.py leaves them alone).
+                storage.update_meta(cid, {"evidence": True})
             cam = meta.get("camera") or cid.rsplit("_", 2)[0]
             start = meta.get("start") or ""
             local, utc, d = _when(start)

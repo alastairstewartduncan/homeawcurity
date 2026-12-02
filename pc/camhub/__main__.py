@@ -59,6 +59,9 @@ class Hub:
         self.events.enrich = self.presence.tag_event
         self.health = HealthMonitor(self)
         self.backup = Backup(config, self.storage, self.events)
+        # Older recordings are made smaller after a few days (shrink.py).
+        from .shrink import Shrinker
+        self.shrinker = Shrinker(config, self.storage, busy=self._clip_busy)
         self.detector = PersonDetector()
         # Smart alerts: strangers and family, your cars, parcels, lines and loitering.
         from .smart import SmartHub
@@ -166,6 +169,7 @@ class Hub:
         self.health.start()
         self.storage.start_cleanup_thread()
         self.backup.start()
+        self.shrinker.start()
         self.agents.start()
         self.summaries.start()
         self.timelapse.start()
@@ -187,8 +191,16 @@ class Hub:
         for cam in self.cameras.values():
             cam.start()
 
+    def _clip_busy(self, clip_id):
+        for cam in list(getattr(self, "cameras", {}).values()):
+            clip = getattr(cam, "clip", None)
+            if clip is not None and getattr(clip, "clip_id", None) == clip_id:
+                return True
+        return False
+
     def stop(self):
         self.health.stop()
+        self.shrinker.stop()
         self.agents.stop()
         self.summaries.stop()
         self.timelapse.stop()

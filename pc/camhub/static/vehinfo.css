@@ -29,3 +29,4 @@
 .vi-status { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .vi-status.ok-box { border-color: var(--ok); color: var(--ok); }
 .vi-status.warn-box { border-color: var(--warn); color: var(--warn); }
+.vi-sub { margin: 10px 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }

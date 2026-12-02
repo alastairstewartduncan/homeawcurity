@@ -137,7 +137,7 @@
       const r = s ? await api(`/api/vehicle-info/clip/${encodeURIComponent(id)}`).catch(() => ({vehicles: []})) : {vehicles: []};
       if (forClip !== id || (!r.vehicles.length && !clipVan)) return;
       clipInfo = r.vehicles;
-      const warn = r.vehicles.some(v => (v.warnings || []).length) || (clipVan && clipVan.company && clipVan.company.flag === 'closed');
+      const warn = r.vehicles.some(v => (v.warnings || []).length) || (clipVan && ((clipVan.company && clipVan.company.flag === 'closed') || (clipVan.waste && ['expired', 'bad_number', 'missing'].includes(clipVan.waste.flag))));
       btn.classList.toggle('warn', warn);
       q('span', btn).textContent = r.vehicles.length > 1 ? `Cars (${r.vehicles.length})` : r.vehicles.length ? 'Car' : 'Van';
       btn.classList.remove('hidden');

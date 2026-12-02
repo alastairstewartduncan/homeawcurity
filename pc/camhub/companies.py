@@ -14,8 +14,11 @@ Many genuine tradespeople are sole traders, who aren't on Companies House at all
 by that name" is shown as just that, never as a warning on its own. A name that matches a
 dissolved company is the thing worth knowing.
 
+The same writing is also checked on the Environment Agency's public register of waste carriers
+(wastecarriers.py: free, no key), by any registration number painted on the van or by name.
+
 Settings in config.json under "companies" (the key is never sent back to the web page):
-  {"enabled": true, "pretend": false, "api_key": "", "read_vans": true}
+  {"enabled": true, "pretend": false, "api_key": "", "read_vans": true, "waste_check": true}
 A free key comes from developer.company-information.service.gov.uk (Register an application,
 REST API key). It's sent as the user name of HTTP basic auth with a blank password.
 
@@ -36,6 +39,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import wastecarriers as wastemod
+
 log = logging.getLogger("camhub.companies")
 
 API = "https://api.company-information.service.gov.uk"
@@ -45,7 +50,7 @@ CACHE_DAYS = 7
 ERROR_RETRY = 600
 KEEP_VANS = 500
 
-DEFAULTS = {"enabled": True, "pretend": False, "api_key": "", "read_vans": True}
+DEFAULTS = {"enabled": True, "pretend": False, "api_key": "", "read_vans": True, "waste_check": True}
 
 # Words that say a line of writing is a business name.
 COMPANY_WORDS = {"LTD", "LIMITED", "PLC", "LLP", "CIC", "CO", "COMPANY", "GROUP", "SONS", "BROS", "BROTHERS",
@@ -85,7 +90,7 @@ TYPE_WORDS = {"ltd": "Private limited company", "plc": "Public limited company",
 def clean_settings(body, current=None):
     out = dict(DEFAULTS)
     out.update({k: v for k, v in (current or {}).items() if k in DEFAULTS})
-    for k in ("enabled", "pretend", "read_vans"):
+    for k in ("enabled", "pretend", "read_vans", "waste_check"):
         if k in body:
             out[k] = bool(body[k])
     if "api_key" in body and body["api_key"] is not None:
@@ -496,8 +501,12 @@ def search_link(name):
 class Companies:
     """Companies House lookups, and the writing read on vans (kept in smart/vans.json)."""
 
-    def __init__(self, config, folder, opener=None, clock=time.time):
+    def __init__(self, config, folder, opener=None, clock=time.time, waste_opener=None):
         self.config = config
+        self.waste = wastemod.WasteRegister(
+            opener=waste_opener,
+            today=lambda: datetime.date.fromtimestamp(self.clock()))
+        self.waste_error = None
         self.folder = folder
         self.clock = clock
         self.opener = opener or self._open
@@ -525,14 +534,19 @@ class Companies:
         s = self.settings
         return bool(s["enabled"]) and (bool(s["pretend"]) or bool(s["api_key"]))
 
+    def waste_on(self):
+        return bool(self.settings["waste_check"])
+
     def reading_vans(self):
-        return bool(self.settings["read_vans"]) and self.on()
+        """Vans are read when either check is on (the waste register needs no key)."""
+        return bool(self.settings["read_vans"]) and (self.on() or self.waste_on())
 
     def public(self):
         s = self.settings
         return {"enabled": s["enabled"], "pretend": s["pretend"], "read_vans": s["read_vans"], "on": self.on(),
+                "waste_check": s["waste_check"], "reading": self.reading_vans(), "waste_error": self.waste_error,
                 "saved": bool(s["api_key"]), "last_error": self.last_error, "register": REGISTER,
-                "vans": len(self.vans)}
+                "waste_register": wastemod.PUBLIC_SEARCH, "vans": len(self.vans)}
 
     def update_settings(self, body):
         with self._lock:
@@ -653,6 +667,69 @@ class Companies:
         except OSError:
             log.exception("Couldn't save %s", os.path.basename(path))
 
+    # ---- the waste carrier register ----
+
+    def check_waste(self, name=None, number=None, waste_trade=True, region="england", fresh=False):
+        """Is this business (or registration number) on the waste carrier register?
+        {"name", "number", "found", "best", "others", "verdict", "flag", "link"}; see wastecarriers.verdict."""
+        name = re.sub(r"\s+", " ", str(name or "")).strip()[:100] or None
+        number = re.sub(r"\s+", "", str(number or "")).upper()[:20] or None
+        if region != "england":
+            text, flag = wastemod.verdict(None, waste_trade, number, region)
+            return {"name": name, "number": number, "found": False, "best": None, "others": [], "region": region,
+                    "waste_trade": waste_trade, "verdict": text, "flag": flag,
+                    "link": wastemod.link_for(number, name, region)}
+        if not number and len(name_key(name or "")) < 3:
+            raise ValueError("Type a business name or a registration number such as CBDU123456")
+        if self.settings["pretend"]:
+            return wastemod.pretend(name, number, waste_trade, datetime.date.fromtimestamp(self.clock()))
+        key = "waste:" + (number or name_key(name))
+        with self._lock:
+            c = self.cache.get(key)
+        info = None
+        if c and not fresh:
+            age = self.clock() - c.get("t", 0)
+            if age < (ERROR_RETRY if c["info"].get("error") else CACHE_DAYS * 86400):
+                info = dict(c["info"])
+        if info is None:
+            try:
+                if number:
+                    best, others = self.waste.by_number(number), []
+                else:
+                    best, others = self.waste.by_name(name, alike)
+                info = {"name": name, "number": number, "found": best is not None, "best": best, "others": others}
+                self.waste_error = None
+            except wastemod.LookupFailed as e:
+                self.waste_error = str(e)
+                info = {"name": name, "number": number, "found": False, "error": str(e)}
+            info["checked"] = datetime.datetime.fromtimestamp(self.clock()).isoformat(timespec="seconds")
+            self._keep(key, info)
+        info["link"] = wastemod.link_for((info.get("best") or {}).get("number") or number, name)
+        info["waste_trade"] = waste_trade
+        if info.get("error"):
+            info["flag"], info["verdict"] = "error", None
+        else:
+            info["verdict"], info["flag"] = wastemod.verdict(info.get("best"), waste_trade, number)
+        info["pretend"] = False
+        return info
+
+    def _waste_for_van(self, names, numbers, texts):
+        trade = wastemod.is_waste_trade(texts + names) or bool(numbers)
+        if numbers:
+            region, num = numbers[0]
+            return self.check_waste(name=names[0] if names else None, number=num, waste_trade=True, region=region)
+        info = None
+        for name in names[:2]:
+            try:
+                got = self.check_waste(name=name, waste_trade=trade)
+            except ValueError:
+                continue
+            if got.get("found") or got.get("error") or info is None:
+                info = got
+            if got.get("found") or got.get("error"):
+                break
+        return info
+
     def forget(self):
         with self._lock:
             self.cache, self.vans = {}, []
@@ -665,11 +742,23 @@ class Companies:
         """The writing read on a vehicle that stopped: works out the business name and checks it.
         Returns the entry kept (or None if nothing useful was read)."""
         w = describe_writing(lines)
-        if not (w["names"] or w["phones"] or w["websites"]):
+        texts = [ln["text"] for ln in lines]
+        numbers = []
+        for t in texts:
+            for n in wastemod.numbers_in(t):
+                if n not in numbers:
+                    numbers.append(n)
+        if not (w["names"] or w["phones"] or w["websites"] or numbers):
             return None
         entry = {"time": datetime.datetime.fromtimestamp(self.clock()).isoformat(timespec="seconds"),
-                 "plate": plate, "clip": clip, "sighting": sighting, "camera": camera, **w, "company": None}
-        for name in w["names"][:2]:
+                 "plate": plate, "clip": clip, "sighting": sighting, "camera": camera, **w, "company": None,
+                 "carrier_numbers": [n for _, n in numbers], "waste": None}
+        if self.waste_on():
+            try:
+                entry["waste"] = self._waste_for_van(w["names"], numbers, texts)
+            except Exception:
+                log.exception("Couldn't check the waste carrier register")
+        for name in w["names"][:2] if self.on() else []:
             try:
                 info = self.check(name)
             except ValueError:
@@ -706,20 +795,35 @@ def compact(entry):
         return None
     c = entry.get("company") or {}
     b = c.get("best") or {}
+    w = entry.get("waste") or {}
+    wb = w.get("best") or {}
     return {"name": entry["names"][0] if entry.get("names") else None, "phones": entry.get("phones") or [],
             "websites": entry.get("websites") or [], "company": b.get("name"), "number": b.get("number"),
             "status": b.get("status"), "flag": c.get("flag"), "verdict": c.get("verdict"),
-            "pretend": bool(c.get("pretend"))}
+            "pretend": bool(c.get("pretend") or w.get("pretend")),
+            "waste": {"flag": w.get("flag"), "verdict": w.get("verdict"), "number": wb.get("number") or w.get("number"),
+                      "name": wb.get("name"), "tier": wb.get("tier"), "expires": wb.get("expires")}
+            if w.get("flag") and w.get("flag") != "error" else None}
 
 
 def alert_words(v):
     """' The van says "Smith Plumbing Ltd": a registered company, active since 2012.'"""
-    if not v or not v.get("name"):
+    if not v or not (v.get("name") or v.get("waste")):
         return ""
+    if not v.get("name"):
+        w = v["waste"]
+        return (" ⚠ " if w.get("flag") in WASTE_WARN else " ") + (w.get("verdict") or "")
     out = f' The van says "{v["name"]}".'
     if v.get("verdict") and v.get("flag") in ("ok", "late", "closed", None):
         out += " " + v["verdict"]
+    w = v.get("waste") or {}
+    if w.get("verdict"):
+        out += (" ⚠ " if w.get("flag") in WASTE_WARN else " ") + w["verdict"]
     return out
+
+
+# Waste carrier answers worth a warning.
+WASTE_WARN = ("expired", "bad_number", "missing")
 
 
 # ---- web routes ---------------------------------------------------------------------------------
@@ -755,6 +859,18 @@ def add_routes(app, hub):
         """The writing read on a van: for a plate (Who's been), a recording or sightings."""
         ids = [s for s in sightings.split(",") if s][:200]
         return {"on": co.on(), "van": co.van_for(plate or None, clip or None, ids)}
+
+    @app.get("/api/companies/waste")
+    def waste(q: str, fresh: int = 0):
+        """Check a business name or registration number on the waste carrier register."""
+        try:
+            found = wastemod.numbers_in(q)
+            if found:
+                region, number = found[0]
+                return co.check_waste(number=number, region=region, fresh=bool(fresh))
+            return co.check_waste(name=q, fresh=bool(fresh))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.delete("/api/companies/cache")
     def clear():

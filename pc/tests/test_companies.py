@@ -145,7 +145,8 @@ def companies(tmp_path, answers=None):
             return 200, json.dumps(PROFILE).encode()
         raise AssertionError(url)
     now = [1_800_000_000.0]
-    co = comod.Companies(config(tmp_path), str(tmp_path / "smart"), opener=opener, clock=lambda: now[0])
+    co = comod.Companies(config(tmp_path), str(tmp_path / "smart"), opener=opener, clock=lambda: now[0],
+                         waste_opener=lambda req: (200, b'{"items": []}'))
     return co, calls, now
 
 

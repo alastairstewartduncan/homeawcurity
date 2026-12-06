@@ -148,3 +148,15 @@ def test_api(tmp_path):
     assert st["state"] == "check" and st["checks"][0]["title"] == "Front: stranger"
     st = client.post("/api/home/seen", json={"key": st["checks"][0]["key"]}).json()
     assert st["state"] == "quiet"
+
+
+def test_garden_temperature_on_status(tmp_path):
+    hub = make_hub(tmp_path)
+    h = home.Home(hub, clock=lambda: at(12).timestamp())
+    assert h.state()["climate"] == []
+
+    class FakeClimate:
+        def current(self):
+            return [{"id": "s1", "name": "Garden", "temperature": 5.2}]
+    hub.climate = FakeClimate()
+    assert h.state()["climate"][0]["temperature"] == 5.2

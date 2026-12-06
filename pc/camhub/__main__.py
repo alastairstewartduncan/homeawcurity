@@ -88,6 +88,8 @@ class Hub:
             self.cameras[c["id"]] = self._make(c)
         from .agents import AgentRunner
         self.agents = AgentRunner(self)
+        from .localai import LocalAI
+        self.localai = LocalAI(self)
         from .summaries import NightSummaries
         from .tv import TV
         self.summaries = NightSummaries(self)

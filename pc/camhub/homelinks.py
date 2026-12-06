@@ -441,11 +441,11 @@ def sonoff_state(dev):
         raise ActionError(str(err))
 
 
-def sonoff_find():
+def sonoff_find(near=""):
     from . import sonoff
 
     try:
-        return sonoff.find()
+        return sonoff.find(near)
     except OSError as err:
         raise ActionError(f"Couldn't search the network ({err}).")
 
@@ -628,6 +628,17 @@ class HomeLinks:
             self.config.save()
         return self.public()
 
+    def sonoff_moved(self, dev, host):
+        """A Sonoff was found at a new address: remember it."""
+        with self._lock:
+            for d in self.data["devices"]:
+                if d.get("kind") == "sonoff" and (d.get("id") == dev.get("id") or (
+                        dev.get("deviceid") and d.get("deviceid") == dev.get("deviceid"))):
+                    if d.get("host") != host:
+                        log.info("Sonoff %s has moved to %s", d.get("name"), host)
+                        d["host"] = host
+                        self.config.save()
+
     def with_saved_secret(self, d):
         """A device from the settings screen, which may not be saved yet."""
         old = self.device(d.get("id"))
@@ -640,8 +651,10 @@ class HomeLinks:
         threading.Thread(target=self._listen, name="homelinks", daemon=True).start()
         threading.Thread(target=self._work, name="smarthome-actions", daemon=True).start()
         threading.Thread(target=self._clock_loop, name="smarthome-clock", daemon=True).start()
+        from . import sonoff
+
+        sonoff.moved_hook = self.sonoff_moved
         if any(d.get("kind") == "sonoff" for d in self.data["devices"]):
-            from . import sonoff
 
             sonoff.listen()
 
@@ -909,9 +922,9 @@ def add_home_link_routes(app, hub):
             return {"ok": False, "message": str(e)}
 
     @app.get("/api/homelinks/sonoff/find")
-    async def find_sonoff():
+    async def find_sonoff(near: str = ""):
         try:
-            return {"ok": True, "switches": await asyncio.to_thread(sonoff_find)}
+            return {"ok": True, "switches": await asyncio.to_thread(sonoff_find, near)}
         except ActionError as e:
             return {"ok": False, "message": str(e), "switches": []}
 

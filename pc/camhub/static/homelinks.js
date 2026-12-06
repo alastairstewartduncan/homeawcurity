@@ -205,12 +205,13 @@
     if (find) find.addEventListener('click', async () => {
       find.disabled = true; find.textContent = 'Looking…';
       try {
-        const r = await api('/api/homelinks/sonoff/find');
+        const r = await api('/api/homelinks/sonoff/find?near=' + encodeURIComponent(d.host || ''));
         const list = r.switches || [];
         const pick = list.find(x => x.deviceid === d.deviceid) || list.find(x => x.host === d.host) || list[0];
         if (pick) {
-          Object.assign(d, {host: pick.host, port: pick.port, deviceid: pick.deviceid, mode: pick.mode});
-          toast(`Found ${list.length > 1 ? list.length + ' switches; using ' : 'a switch: '}${pick.deviceid} at ${pick.host}`);
+          Object.assign(d, {host: pick.host, port: pick.port, mode: pick.mode});
+          if (pick.deviceid) d.deviceid = pick.deviceid;
+          toast(`Found ${list.length > 1 ? list.length + ' switches; using the one ' : 'a switch '}at ${pick.host}`);
           await loadSonoff(d); draw();
         } else toast(r.message || 'No Sonoff found. Check LAN control is on in the eWeLink app, or type its address.');
       } catch (e) { toast(e.message); }

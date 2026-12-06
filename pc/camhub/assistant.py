@@ -1064,7 +1064,11 @@ def add_routes(app, hub):
         q = str((body or {}).get("q") or "").strip() if isinstance(body, dict) else ""
         if not q:
             raise HTTPException(400, "Type a question")
-        return await asyncio.to_thread(answer, hub, q[:300])
+        result = await asyncio.to_thread(answer, hub, q[:300])
+        local = getattr(hub, "localai", None)
+        if local is not None and result.get("answer") != HELP:
+            result = await asyncio.to_thread(local.reword, q[:300], result)
+        return result
 
     @app.put("/api/assistant/settings")
     async def assistant_settings(request: Request):

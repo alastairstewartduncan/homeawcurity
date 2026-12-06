@@ -25,7 +25,7 @@ KINDS = {
     "gemini": {"label": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
                "model": "gemini-2.0-flash", "needs_key": True},
     "ollama": {"label": "Ollama (runs on your own PC)", "base_url": "http://localhost:11434",
-               "model": "llava", "needs_key": False},
+               "model": "qwen3-vl:8b", "needs_key": False},
     "openai_compatible": {"label": "Other (OpenAI-compatible: LM Studio, OpenRouter, Groq...)",
                           "base_url": "http://localhost:1234/v1", "model": "", "needs_key": False},
 }
@@ -109,7 +109,7 @@ def list_models(src):
     return sorted(m["id"] for m in j.get("data", []) if m.get("id"))
 
 
-def chat(src, system, prompt, images=(), model=None, max_tokens=800):
+def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=None):
     """Sends one question, with optional JPEG pictures (bytes), and returns the reply text."""
     kind, url = _base(src)
     key = _key(src)
@@ -150,7 +150,7 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800):
             msg["images"] = pics
         msgs.append(msg)
         j = _post(url + "/api/chat", {"model": model, "messages": msgs, "stream": False,
-                                      "options": {"num_predict": max_tokens}}, {}, timeout=300)
+                                      "options": {"num_predict": max_tokens}}, {}, timeout=timeout or 300)
         return (j.get("message") or {}).get("content", "").strip()
 
     # OpenAI and everything compatible with it.

@@ -16,7 +16,7 @@ async function loadAi() {
   const wrap = $('#ai'); if (!wrap) return;
   try { aiData = await api('/api/ai'); } catch (e) { wrap.innerHTML = `<div class="card">${esc(e.message)}</div>`; return; }
   wrap.innerHTML = '';
-  wrap.append(createCard(), agentsCard(), skillsCard(), sourcesCard(), await recordingsCard(), activityCard());
+  wrap.append(localCard(), createCard(), agentsCard(), skillsCard(), sourcesCard(), await recordingsCard(), activityCard());
 }
 window.loadAi = loadAi;
 
@@ -29,6 +29,106 @@ function needSource() {
   toast('Add an AI source first, under AI sources below.');
   const s = $('#ai-sources'); if (s) s.scrollIntoView({behavior: 'smooth'});
   return true;
+}
+
+// ---------- local AI model (Ollama on this PC) ----------
+function gb(bytes) { return (bytes / 1e9).toFixed(1) + ' GB'; }
+function localCard() {
+  const card = el(`<div class="card wide" id="ai-local"><h2>Local AI model</h2>
+    <p class="muted" style="margin-top:0">Runs an AI model on this PC with Ollama. Nothing is sent to the internet and there's no API key or bill.
+      Qwen3-VL 8B is suggested: it understands pictures as well as questions.</p>
+    <div class="local-body muted small">Checking this PC…</div></div>`);
+  const body = $('.local-body', card);
+  let st = null, timer = null;
+
+  async function refresh() {
+    try { st = await api('/api/ai/local'); } catch (e) { body.textContent = e.message; return; }
+    draw();
+    clearTimeout(timer);
+    if (st.pull.running) timer = setTimeout(refresh, 1500);
+  }
+  function modelInfo(id) { return st.models.find(m => m.id === id); }
+  function draw() {
+    const s = st.settings, sel = s.model;
+    const custom = !modelInfo(sel);
+    const gpu = st.gpu ? `Graphics card: ${esc(st.gpu.name)} (${st.gpu.vram_gb} GB).` : '';
+    const p = st.pull;
+    const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+    body.className = 'local-body';
+    body.innerHTML = `
+      <div class="small" style="margin-bottom:8px">${st.running
+        ? `<span style="color:#22c55e">●</span> Ollama ${esc(st.version)} is running on this PC.`
+        : `<span style="color:#ef4444">●</span> ${esc(st.error)} <a href="${esc(st.download_url)}" target="_blank" rel="noopener">Get Ollama</a>`}
+        ${gpu ? ' ' + gpu : ''}</div>
+      <div class="grid-form">
+        <label>Model<select name="lmodel">
+          ${st.models.map(m => `<option value="${esc(m.id)}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}${m.id === st.suggested ? ' (best for this PC)' : ''} · ${m.size_gb} GB download</option>`).join('')}
+          <option value="__other" ${custom ? 'selected' : ''}>Another Ollama model…</option></select></label>
+        <label class="lother" ${custom ? '' : 'hidden'}>Model name<input name="lcustom" value="${custom ? esc(sel) : ''}" placeholder="for example llama3.2-vision"></label>
+      </div>
+      <p class="muted small lnote" style="margin:4px 0 8px"></p>
+      <div class="small" style="margin-bottom:8px">${st.model_ready ? '✓ This model is downloaded and ready.'
+        : st.running ? 'This model isn\'t downloaded yet.' : ''}</div>
+      ${p.running || p.error || (p.finished && p.model) ? `<div class="small" style="margin-bottom:8px">
+        ${p.running ? `Downloading ${esc(p.model)}: ${esc(p.status)} ${p.total ? `${gb(p.done)} of ${gb(p.total)} (${pct}%)` : ''}
+          <div style="height:6px;background:var(--line,#ccc3);border-radius:3px;margin-top:4px"><div style="height:6px;width:${pct}%;background:var(--accent,#3b82f6);border-radius:3px"></div></div>`
+        : p.error ? `Download of ${esc(p.model)} failed: ${esc(p.error)}` : `${esc(p.model)} downloaded.`}</div>` : ''}
+      <label class="inline"><input type="checkbox" name="lenabled" ${st.enabled ? 'checked' : ''}> Use the local model for the app's AI
+        (agents, recording descriptions, digest)</label>
+      <label class="inline"><input type="checkbox" name="lassist" ${s.assistant ? 'checked' : ''} ${st.enabled ? '' : 'disabled'}>
+        Let it word the Ask assistant's answers</label>
+      <label class="inline"><input type="checkbox" name="lrec" ${st.enabled ? '' : 'disabled'}> Describe each new recording with it</label>
+      <details style="margin-top:8px"><summary class="small muted">Advanced</summary>
+        <label class="small">Ollama address<input name="lurl" value="${esc(s.base_url)}" placeholder="http://localhost:11434"></label></details>
+      <div class="toolbar">
+        <button class="primary lpull" ${!st.running || p.running ? 'disabled' : ''}>${st.model_ready ? 'Download again' : 'Download model'}</button>
+        <button class="ltest" ${st.model_ready ? '' : 'disabled'}>Try it</button>
+        <span class="small muted lresult"></span></div>`;
+    const note = () => {
+      const m = modelInfo($('[name=lmodel]', body).value);
+      $('.lnote', body).innerHTML = m ? `${esc(m.note)} Runs best with ${m.vram_gb} GB of graphics memory; slower without. <a href="${esc(m.link)}" target="_blank" rel="noopener">Model page</a>` : '';
+    };
+    note();
+    const chosen = () => { const v = $('[name=lmodel]', body).value; return v === '__other' ? $('[name=lcustom]', body).value.trim() : v; };
+    $('[name=lmodel]', body).addEventListener('change', () => {
+      $('.lother', body).hidden = $('[name=lmodel]', body).value !== '__other'; note();
+      if (chosen()) save({model: chosen()});
+    });
+    $('[name=lcustom]', body).addEventListener('change', () => { if (chosen()) save({model: chosen()}); });
+    $('[name=lurl]', body).addEventListener('change', (e) => save({base_url: e.target.value}));
+    $('[name=lenabled]', body).addEventListener('change', (e) => save({enabled: e.target.checked, model: chosen() || undefined}));
+    $('[name=lassist]', body).addEventListener('change', (e) => save({assistant: e.target.checked}));
+    api('/api/ai/recordings').then(r => {
+      const box = $('[name=lrec]', body); if (!box) return;
+      box.checked = !!(st.enabled && r.settings.summaries && (r.settings.source === 'local-ai' || (!r.settings.source && aiData.default_source === 'local-ai')));
+      box.addEventListener('change', async () => {
+        try { await api('/api/ai/recordings', {method: 'PUT', body: JSON.stringify(Object.assign({}, r.settings,
+          {summaries: box.checked, source: box.checked ? 'local-ai' : r.settings.source, model: box.checked ? '' : r.settings.model}))});
+          toast('Saved'); } catch (e) { toast('Could not save: ' + e.message); }
+      });
+    }).catch(() => {});
+    $('.lpull', body).addEventListener('click', async () => {
+      const m = chosen(); if (!m) { toast('Choose a model first.'); return; }
+      try { await api('/api/ai/local', {method: 'PUT', body: JSON.stringify({model: m})});
+        await api('/api/ai/local/pull', {method: 'POST', body: JSON.stringify({model: m})}); } catch (e) { toast(e.message); }
+      refresh();
+    });
+    $('.ltest', body).addEventListener('click', async (ev) => {
+      const done = busy(ev.target, 'Thinking… (first time can take a minute)');
+      try { const r = await api('/api/ai/local/test', {method: 'POST', body: '{}'});
+        $('.lresult', body).textContent = `"${r.reply}" in ${r.seconds}s from ${r.model}`; }
+      catch (e) { $('.lresult', body).textContent = e.message; }
+      done();
+    });
+  }
+  async function save(change) {
+    try { await api('/api/ai/local', {method: 'PUT', body: JSON.stringify(change)}); toast('Saved');
+      if ('enabled' in change) { aiData = await api('/api/ai'); loadAi(); return; }
+    } catch (e) { toast('Could not save: ' + e.message); }
+    refresh();
+  }
+  refresh();
+  return card;
 }
 
 // ---------- create with AI ----------

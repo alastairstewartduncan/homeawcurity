@@ -283,15 +283,24 @@ def _get(url):
         return {}
 
 
-ERRORS = {400: "The switch didn't understand the command.",
+ERRORS = {400: "The switch didn't understand the command. Check the device key.",
           401: "The switch refused the command. Check the device key.",
           403: "The switch refused the command (it may be busy). Try again.",
           404: "The switch says that isn't its device ID.",
           422: "The switch didn't accept that command."}
 
 
+class Rejected(SonoffError):
+    """The switch answered, but wouldn't take that command (error 400)."""
+
+
+_th_style = set()      # switches that only take the TH-style command (see switch())
+
+
 def _check(res):
     err = res.get("error", 0) if isinstance(res, dict) else 0
+    if err == 400:
+        raise Rejected(ERRORS[400])
     if err:
         raise SonoffError(ERRORS.get(err, f"The switch reported error {err}."))
     return res
@@ -398,7 +407,18 @@ def switch(dev, on, outlet=""):
     elif str(outlet).isdigit():
         _zeroconf(dev, "switches", {"switches": [{"switch": word, "outlet": int(outlet)}]})
     else:
-        _zeroconf(dev, "switch", {"switch": word})
+        key = str(dev.get("deviceid") or dev.get("host"))
+        th = {"switch": word, "mainSwitch": word, "deviceType": "normal"}
+        if key in _th_style:
+            _zeroconf(dev, "switch", th)
+        else:
+            try:
+                _zeroconf(dev, "switch", {"switch": word})
+            except Rejected:
+                # TH10/TH16 switches (temperature and humidity) refuse the plain command: they want
+                # mainSwitch too, and deviceType "normal" (manual, not their own thermostat mode).
+                _zeroconf(dev, "switch", th)
+                _th_style.add(key)
     if not str(outlet).isdigit():
         _sent[str(dev.get("deviceid") or dev.get("host"))] = (on, time.time())
     return f"{dev.get('name') or 'Sonoff'}: {word}"

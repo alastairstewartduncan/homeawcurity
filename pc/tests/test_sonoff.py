@@ -290,3 +290,34 @@ def test_homelinks_saves_new_address(tmp_path):
     links.sonoff_moved(dict(dev), "192.168.0.10")
     saved = json.loads(path.read_text())["home_links"]["devices"][0]
     assert saved["host"] == "192.168.0.10" and saved["device_key"] == "K"
+
+
+class FakeTH(FakeSonoff):
+    """Like a TH16: refuses {"switch"} alone (error 400), takes it with mainSwitch + deviceType."""
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n))
+        data = sonoff.decrypt(KEY, body["data"], body["iv"])
+        FakeSonoff.seen.append((self.path, data))
+        ok = "mainSwitch" in data and data.get("deviceType") == "normal"
+        self._send({"seq": 1, "error": 0 if ok else 400})
+
+
+def test_th_switch_gets_the_command_it_understands():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeTH)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    FakeSonoff.seen = []
+    sonoff._th_style.clear()
+    try:
+        dev = {"kind": "sonoff", "name": "Garden", "host": "127.0.0.1", "port": srv.server_address[1],
+               "deviceid": "th16", "mode": "lan", "device_key": KEY}
+        assert run_action(dev, "on", "", {}) == "Garden: on"
+        assert [d for _, d in FakeSonoff.seen] == [
+            {"switch": "on"}, {"switch": "on", "mainSwitch": "on", "deviceType": "normal"}]
+        # Remembered: next time it goes straight to the form that works.
+        run_action(dev, "off", "", {})
+        assert FakeSonoff.seen[-1][1] == {"switch": "off", "mainSwitch": "off", "deviceType": "normal"}
+        assert len(FakeSonoff.seen) == 3
+    finally:
+        srv.shutdown()

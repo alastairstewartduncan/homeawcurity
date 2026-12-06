@@ -238,7 +238,7 @@ def test_ewelink_fetch_reads_keys_and_forgets_secret():
         pass
 
 
-def test_quiet_switch_that_answers_counts_as_connected():
+def test_quiet_switch_that_answers_counts_as_connected(monkeypatch):
     lsock = socket.socket()
     lsock.bind(("127.0.0.1", 0))
     lsock.listen(1)
@@ -248,8 +248,45 @@ def test_quiet_switch_that_answers_counts_as_connected():
         assert sonoff.state(dev, browse_fn=lambda: {}) == {"on": None, "unknown": True}
     finally:
         lsock.close()
+    monkeypatch.setattr(sonoff, "scan", lambda host, port=8081, timeout=0.5: [])
     try:
         sonoff.state(dev, browse_fn=lambda: {})
         assert False
     except sonoff.SonoffError as e:
         assert "Couldn't reach" in str(e)
+
+
+def test_switch_that_moved_is_followed_and_remembered(tmp_path, monkeypatch):
+    srv, port = fake()
+    moved = []
+    try:
+        dev = {"id": "s1", "kind": "sonoff", "name": "Garden", "host": "10.9.9.9", "port": port,
+               "deviceid": "100114a46d", "mode": "lan", "device_key": KEY}
+        # The old address refuses; the scan finds one switch-like address: the fake switch.
+        monkeypatch.setattr(sonoff, "scan", lambda host, port=8081, timeout=0.5: ["127.0.0.1"])
+        monkeypatch.setattr(sonoff, "moved_hook", lambda d, h: moved.append(h))
+        monkeypatch.setattr(sonoff, "TIMEOUT", 1)
+        sonoff._last_search.clear()
+        assert run_action(dev, "on", "", {}) == "Garden: on"
+        assert dev["host"] == "127.0.0.1" and moved == ["127.0.0.1"]
+        assert FakeSonoff.seen[-1][0] == "/zeroconf/switch"
+        # Two possible switches: it doesn't guess.
+        dev["host"] = "10.9.9.9"
+        sonoff._last_search.clear()
+        monkeypatch.setattr(sonoff, "scan", lambda host, port=8081, timeout=0.5: ["127.0.0.1", "127.0.0.2"])
+        try:
+            run_action(dev, "on", "", {})
+            assert False
+        except ActionError as e:
+            assert "Couldn't reach" in str(e)
+    finally:
+        srv.shutdown()
+
+
+def test_homelinks_saves_new_address(tmp_path):
+    dev = {"id": "s1", "kind": "sonoff", "name": "Garden", "host": "192.168.0.7", "mode": "lan",
+           "deviceid": "100114a46d", "device_key": "K"}
+    links, _, _, path = setup(tmp_path, [], [dev])
+    links.sonoff_moved(dict(dev), "192.168.0.10")
+    saved = json.loads(path.read_text())["home_links"]["devices"][0]
+    assert saved["host"] == "192.168.0.10" and saved["device_key"] == "K"

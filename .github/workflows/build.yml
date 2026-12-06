@@ -194,7 +194,19 @@ jobs:
 
       - name: Download FFmpeg
         run: |
-          Invoke-WebRequest "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile ffmpeg.zip
+          # gyan.dev first; it has outages (503), so retry, then fall back to BtbN's builds on GitHub.
+          $sources = @(
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip")
+          $got = $false
+          foreach ($u in $sources) {
+            try {
+              Invoke-WebRequest $u -OutFile ffmpeg.zip -ErrorAction Stop
+              Write-Host "FFmpeg from $u"; $got = $true; break
+            } catch { Write-Host "Couldn't get $u : $($_.Exception.Message)"; Start-Sleep 20 }
+          }
+          if (-not $got) { throw "Couldn't download FFmpeg from any source" }
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-unzipped
           New-Item -ItemType Directory -Force installer/ffmpeg | Out-Null
           Get-ChildItem ffmpeg-unzipped -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination installer/ffmpeg

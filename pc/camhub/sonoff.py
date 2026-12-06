@@ -29,6 +29,13 @@ class SonoffError(Exception):
     pass
 
 
+class Unreachable(SonoffError):
+    """Nothing answered at the switch's address (it may have been given a new one)."""
+
+
+moved_hook = None      # called with (device, new host) when a switch is found at a new address
+
+
 # ---------- encryption (eWeLink LAN mode) ---------------------------------------------------
 
 def _cipher(device_key, iv):
@@ -218,7 +225,7 @@ def txt_state(txt, device_key=""):
         return {}
 
 
-def find():
+def find(near=""):
     """Switches on the network, for the settings screen."""
     out = []
     for dev_id, rec in browse().items():
@@ -226,7 +233,21 @@ def find():
         enc = str(txt.get("encrypt", "")).lower() == "true"
         out.append({"deviceid": dev_id, "host": rec["host"], "port": rec["port"],
                     "type": txt.get("type") or "", "mode": "lan" if enc else "diy"})
+    if not out:
+        # Normal eWeLink switches often don't answer the search, so look for their port instead.
+        for ip in scan(near or _own_address()):
+            out.append({"deviceid": "", "host": ip, "port": 8081, "type": "", "mode": "lan"})
     return sorted(out, key=lambda d: d["host"])
+
+
+def _own_address():
+    """This PC's address on the home network (no traffic is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.0.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return ""
 
 
 # ---------- commands --------------------------------------------------------------------------
@@ -240,7 +261,7 @@ def _post(url, body):
     except urllib.error.HTTPError as err:
         raise SonoffError(f"The switch answered with an error ({err.code}).")
     except (urllib.error.URLError, socket.timeout, OSError) as err:
-        raise SonoffError(f"Couldn't reach the switch ({getattr(err, 'reason', err)}). "
+        raise Unreachable(f"Couldn't reach the switch ({getattr(err, 'reason', err)}). "
                           "Check its address and that it's powered.")
     try:
         return json.loads(raw)
@@ -305,6 +326,68 @@ def _tasmota(dev, cmd):
     return _get(f"http://{host}/cm?" + urllib.parse.urlencode(q))
 
 
+def scan(host, port=8081, timeout=0.5):
+    """Addresses on the same network as `host` (x.y.z.1 to .254) with the switch port open."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    parts = str(host or "").split(":")[0].split(".")
+    if len(parts) != 4 or not all(p.isdigit() for p in parts):
+        return []
+    base = ".".join(parts[:3])
+
+    def try_one(n):
+        ip = f"{base}.{n}"
+        try:
+            with socket.create_connection((ip, port), timeout=timeout):
+                return ip
+        except OSError:
+            return None
+
+    with ThreadPoolExecutor(64) as pool:
+        return [ip for ip in pool.map(try_one, range(1, 255)) if ip]
+
+
+def relocate(dev, scan_fn=None, browse_fn=None):
+    """Where the switch is now, if it has moved and can be told apart. Else None."""
+    old = str(dev.get("host") or "")
+    rec = (browse_fn or (lambda: dict(_heard)))().get(str(dev.get("deviceid") or ""))
+    if rec and rec.get("host") and rec["host"] != old:
+        return rec["host"]
+    port = int(dev.get("port") or 8081) if dev.get("mode", "lan") != "tasmota" else 80
+    found = [ip for ip in (scan_fn or scan)(old, port) if ip != old]
+    # Only follow it when there's no doubt: one other switch-like address on the network.
+    return found[0] if len(found) == 1 else None
+
+
+SEARCH_EVERY = 600     # look for a missing switch at most every 10 minutes
+_last_search = {}
+
+
+def following(fn):
+    """Runs fn(dev, ...). If the switch can't be reached, looks for it at a new address
+    (routers hand out new ones now and then), remembers it and tries again."""
+    def run(dev, *a, **kw):
+        try:
+            return fn(dev, *a, **kw)
+        except Unreachable:
+            key = str(dev.get("deviceid") or dev.get("host"))
+            if time.monotonic() - _last_search.get(key, -1e9) < SEARCH_EVERY:
+                raise
+            _last_search[key] = time.monotonic()
+            new = relocate(dev)
+            if not new:
+                raise
+            dev["host"] = new
+            if moved_hook:
+                try:
+                    moved_hook(dev, new)
+                except Exception:
+                    pass
+            return fn(dev, *a, **kw)
+    run.__wrapped__ = fn
+    return run
+
+
 def switch(dev, on, outlet=""):
     """Turns the switch (or one channel of a multi-channel switch) on or off."""
     word = "on" if on else "off"
@@ -359,7 +442,7 @@ def state(dev, browse_fn=browse):
     if reachable(dev):
         # It's there, but it hasn't said whether it's on yet. It will when it's next switched.
         return {"on": None, "unknown": True}
-    raise SonoffError("Couldn't reach the switch. Check its address and that it's powered.")
+    raise Unreachable("Couldn't reach the switch. Check its address and that it's powered.")
 
 
 def reachable(dev, timeout=3):
@@ -389,3 +472,7 @@ def _from_params(p):
             except (TypeError, ValueError):
                 pass
     return out
+
+
+switch = following(switch)
+state = following(state)

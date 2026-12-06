@@ -236,3 +236,20 @@ def test_ewelink_fetch_reads_keys_and_forgets_secret():
         assert False
     except ewelink.EwelinkError:
         pass
+
+
+def test_quiet_switch_that_answers_counts_as_connected():
+    lsock = socket.socket()
+    lsock.bind(("127.0.0.1", 0))
+    lsock.listen(1)
+    try:
+        dev = {"mode": "lan", "deviceid": "quiet", "device_key": KEY, "host": "127.0.0.1",
+               "port": lsock.getsockname()[1]}
+        assert sonoff.state(dev, browse_fn=lambda: {}) == {"on": None, "unknown": True}
+    finally:
+        lsock.close()
+    try:
+        sonoff.state(dev, browse_fn=lambda: {})
+        assert False
+    except sonoff.SonoffError as e:
+        assert "Couldn't reach" in str(e)

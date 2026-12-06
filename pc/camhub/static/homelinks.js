@@ -112,7 +112,8 @@
     let txt = '';
     if (s && s.error) txt = `<span class="warn-text" title="${esc(s.error)}">⚠ Can't reach it</span>`;
     else if (s && !s.loading) {
-      const bits = [s.on === true ? '<b class="ok-text">On</b>' : s.on === false ? 'Off' : ''];
+      const bits = [s.on === true ? '<b class="ok-text">On</b>' : s.on === false ? 'Off'
+        : s.unknown ? '<span class="ok-text" title="It will show on or off after it is next switched">✓ Connected</span>' : ''];
       if (s.temperature != null) bits.push(`${Number(s.temperature).toFixed(1)}°C`);
       if (s.humidity != null) bits.push(`${Math.round(s.humidity)}% humidity`);
       txt = `<span>${bits.filter(Boolean).join(' · ')}</span>`;
@@ -219,7 +220,7 @@
     if (check) check.addEventListener('click', async () => {
       check.disabled = true; await loadSonoff(d); draw();
       const s = sonoffState[d.id];
-      toast(!s ? 'Add its address first' : s.error ? s.error : `Connected. It's ${s.on ? 'on' : 'off'}.`);
+      toast(!s ? 'Add its address first' : s.error ? s.error : (s.on == null ? 'Connected. Press On or Off to check it switches.' : `Connected. It's ${s.on ? 'on' : 'off'}.`));
     });
   }
 

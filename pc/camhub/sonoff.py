@@ -345,6 +345,8 @@ def state(dev, browse_fn=browse):
             return _from_params(data)
         except SonoffError:
             pass
+    if browse_fn is browse:
+        listen()            # a switch added since the recorder started: start hearing it now
     rec = browse_fn().get(str(dev.get("deviceid") or ""))
     sent = _sent.get(str(dev.get("deviceid") or dev.get("host")))
     if rec is not None:
@@ -354,8 +356,19 @@ def state(dev, browse_fn=browse):
         return out
     if sent:
         return {"on": sent[0], "guessed": True}
-    raise SonoffError("The switch hasn't announced itself yet, so its state isn't known. "
-                      "Switching it once from here will show it.")
+    if reachable(dev):
+        # It's there, but it hasn't said whether it's on yet. It will when it's next switched.
+        return {"on": None, "unknown": True}
+    raise SonoffError("Couldn't reach the switch. Check its address and that it's powered.")
+
+
+def reachable(dev, timeout=3):
+    """True if the switch's local port answers."""
+    try:
+        with socket.create_connection((_base(dev), int(dev.get("port") or 8081)), timeout=timeout):
+            return True
+    except (OSError, SonoffError, ValueError):
+        return False
 
 
 def _from_params(p):

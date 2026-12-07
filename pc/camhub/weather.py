@@ -221,8 +221,10 @@ class Weather:
 
     def summary(self, days=30, device=None):
         dl = getattr(self.hub, "daylight", None)
+        nl = getattr(self.hub, "noise", None)
         return {"temperature": self.temperature(days, device),
-                "daylight": dl.summary(days) if dl is not None else None}
+                "daylight": dl.summary(days) if dl is not None else None,
+                "noise": nl.summary(days) if nl is not None else None}
 
 
 def add_routes(app, hub):

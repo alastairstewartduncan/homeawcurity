@@ -125,6 +125,9 @@ class Hub:
         # The Weather tab: temperature history, trends and records (weather.py).
         from .weather import Weather
         self.weather = Weather(self)
+        # Garden noise: loudness in decibels from the camera's microphone (noise.py).
+        from .noise import NoiseLog
+        self.noise = NoiseLog(self)
         # Your area: local crime, Met Office warnings and wind, sunrise and sunset, flood warnings
         # (area.py). Off until a postcode is set.
         from .area import Area
@@ -195,6 +198,7 @@ class Hub:
         self.response.start()
         self.climate.start()
         self.daylight.start()
+        self.noise.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -230,6 +234,7 @@ class Hub:
         self.response.stop()
         self.climate.stop()
         self.daylight.stop()
+        self.noise.stop()
         self.area.stop()
         self.doors.stop()
         self.ring.stop()

@@ -17,6 +17,7 @@
   const dayLabel = (d, opts) => new Date(d + 'T12:00:00').toLocaleDateString([], opts || {weekday: 'short', day: 'numeric', month: 'short'});
   const monthLabel = (m) => new Date(m + '-15T12:00:00').toLocaleDateString([], {month: 'short', year: 'numeric'});
   const hhmm = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+  const fmtDb = (v) => v == null ? '–' : `${Math.round(v)} dB`;
   const toMin = (s) => { if (!s) return null; const [a, b] = s.split(':').map(Number); return a * 60 + b; };
 
   // ---------- tooltip ----------
@@ -47,7 +48,8 @@
   function render() {
     wrap.innerHTML = '';
     const garden = h('<div class="wx-garden"></div>');
-    wrap.append(toolbar(), nowCard(), todayCard(), daylightCard(), skyCard(), tempCard(), garden, settingsCard());
+    wrap.append(toolbar(), nowCard(), todayCard(), daylightCard(), skyCard(), noiseCard(), tempCard(), garden, settingsCard());
+    startNoiseMeter();
     if (window.gardenCardsInto) window.gardenCardsInto(garden);
   }
 
@@ -100,11 +102,13 @@
     items.push(['Daylight today', hm(light), D.sun_today && D.sun_today.length != null ? `Sunrise to sunset ${hm(D.sun_today.length)}` : 'So far']);
     items.push(['Sunshine today', hm(today.sun || 0), 'Bright with hard shadows']);
     items.push(['Rain today', hm(today.rain || 0), today.snow ? `Snow ${hm(today.snow)}` : 'Seen falling']);
+    const Nn = (wx.noise || {}).now;
+    if (Nn && Nn.enabled) items.push(['Garden noise', fmtDb(Nn.db), Nn.word || (Nn.problem ? 'Can\'t hear the camera' : 'Listening…'), 'wx-noise-tile']);
     return h(`<div class="card wide st-tiles wx-now">
       <div class="st-tile wx-sky"><span class="muted">Outside now</span>
         <b><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[words] || ICONS.Cloudy}</svg>${esc(words)}</b>
         <span class="muted small">${N.light == null ? 'Waiting for the camera' : (N.light ? 'Light' : 'Dark') + sinceTxt}</span></div>
-      ${items.map(([k, v, sub]) => `<div class="st-tile"><span class="muted">${k}</span><b>${esc(v)}</b><span class="muted small">${esc(sub)}</span></div>`).join('')}
+      ${items.map(([k, v, sub, cls]) => `<div class="st-tile ${cls || ''}"><span class="muted">${k}</span><b>${esc(v)}</b><span class="muted small">${esc(sub)}</span></div>`).join('')}
     </div>`);
   }
 
@@ -278,6 +282,207 @@
     return card;
   }
 
+  // ---------- garden noise: decibels from the camera's microphone ----------
+  const NOISE_SCALE = [[40, 'quiet'], [55, 'moderate'], [70, 'busy'], [85, 'loud']];
+  const noiseCls = (db) => db == null ? '' : db < 40 ? 'n1' : db < 55 ? 'n2' : db < 70 ? 'n3' : db < 85 ? 'n4' : 'n5';
+
+  // dB scale for a chart: lo/hi rounded to 10s, at least 30 apart.
+  function dbRange(vals, fixed) {
+    vals = vals.filter(v => v != null);
+    let lo = vals.length ? Math.floor(Math.min(...vals) / 10) * 10 : 20, hi = vals.length ? Math.ceil(Math.max(...vals) / 10) * 10 : 80;
+    if (fixed) { lo = Math.min(lo, fixed[0]); hi = Math.max(hi, fixed[1]); }
+    if (hi - lo < 30) hi = lo + 30;
+    return [lo, hi];
+  }
+
+  // Today, minute by minute: average (line), background (lower line) and peaks (faint band).
+  // Minutes into 5-minute steps (energy average, quietest background, loudest peak), so the line reads easily.
+  function fiveMinutes(mins) {
+    const out = new Map();
+    for (const [m, a, bg, pk] of mins) {
+      const k = Math.floor(m / 5) * 5, o = out.get(k) || {e: 0, n: 0, bg: [], pk: null};
+      if (a != null) { o.e += Math.pow(10, a / 10); o.n++; }
+      if (bg != null) o.bg.push(bg);
+      if (pk != null) o.pk = o.pk == null ? pk : Math.max(o.pk, pk);
+      out.set(k, o);
+    }
+    return [...out].sort((x, y) => x[0] - y[0]).map(([k, o]) => [k, o.n ? 10 * Math.log10(o.e / o.n) : null,
+      o.bg.length ? o.bg.sort((x, y) => x - y)[Math.floor(o.bg.length / 2)] : null, o.pk]);
+  }
+
+  function noiseDayChart(rawMins, loud) {
+    const mins = fiveMinutes(rawMins);
+    const box = h('<div class="st-chart wx-noise-chart"></div>');
+    requestAnimationFrame(() => {
+      const W = Math.max(260, box.clientWidth || 600), H = 190, padL = 40, padB = 20, padT = 8;
+      const [lo, hi] = dbRange(mins.flatMap(m => [m[1], m[2], m[3]]), [30, 70]);
+      const x = (m) => padL + (W - padL - 4) * m / 1440;
+      const y = (v) => padT + (H - padT - padB) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+      let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Garden noise today, minute by minute">`;
+      for (let v = lo; v <= hi; v += 10) svg += `<line class="grid" x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${padL - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+      svg += `<line class="wx-loudline" x1="${padL}" x2="${W}" y1="${y(loud)}" y2="${y(loud)}"/>`;
+      for (const hr of [0, 6, 12, 18, 24]) svg += `<text class="axis" x="${x(hr * 60)}" y="${H - 5}" text-anchor="${hr === 0 ? 'start' : hr === 24 ? 'end' : 'middle'}">${String(hr).padStart(2, '0')}:00</text>`;
+      // Lines break where nothing was heard for more than 10 minutes.
+      const path = (i) => { let d = '', prev = null; for (const m of mins) { if (m[i] == null) { prev = null; continue; }
+        d += `${prev != null && m[0] - prev <= 10 ? 'L' : 'M'}${x(m[0]).toFixed(1)},${y(m[i]).toFixed(1)}`; prev = m[0]; } return d; };
+      let band = '';
+      for (const m of mins) if (m[3] != null && m[1] != null) band += `M${x(m[0]).toFixed(1)},${y(m[3]).toFixed(1)}V${y(m[1]).toFixed(1)}`;
+      svg += `<path class="wx-npeak" d="${band}"/><path class="wx-nbg" d="${path(2)}"/><path class="wx-navg" d="${path(1)}"/>`;
+      svg += `<rect class="hit wx-nhit" x="${padL}" y="0" width="${W - padL}" height="${H - padB}"/>`;
+      box.innerHTML = svg + '</svg>';
+      const hit = q('.wx-nhit', box);
+      const at = (e) => {
+        const pt = e.touches ? e.touches[0] : e, r = box.getBoundingClientRect();
+        const m = (pt.clientX - r.left - padL) / (W - padL - 4) * 1440;
+        let best = null; for (const row of mins) if (!best || Math.abs(row[0] - m) < Math.abs(best[0] - m)) best = row;
+        if (!best || Math.abs(best[0] - m) > 10) return hideTip();
+        showTip(e, `<b>${hhmm(best[0])}–${hhmm(best[0] + 5)}</b><br>Average ${fmtDb(best[1])}<br>Background ${fmtDb(best[2])}<br>Loudest ${fmtDb(best[3])}`);
+      };
+      hit.addEventListener('mousemove', at); hit.addEventListener('mouseleave', hideTip);
+      hit.addEventListener('touchstart', at, {passive: true});
+    });
+    return box;
+  }
+
+  // Each day: daytime and night averages side by side, with the loudest moment as a tick.
+  function noiseDaysChart(days) {
+    const box = h('<div class="st-chart wx-bars"></div>');
+    requestAnimationFrame(() => {
+      const W = Math.max(260, box.clientWidth || 600), H = 180, padL = 40, padB = 20, padT = 8;
+      const [lo, hi] = dbRange(days.flatMap(d => [d.day_avg, d.night_avg, d.peak, d.bg]), [20, 70]);
+      const bw = (W - padL - 4) / days.length, gap = bw > 8 ? 3 : bw > 4 ? 1 : 0, half = Math.max(1, (bw - gap) / 2);
+      const y = (v) => padT + (H - padT - padB) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+      let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Garden noise each day">`;
+      for (let v = lo; v <= hi; v += 10) svg += `<line class="grid" x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${padL - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+      const every = Math.ceil(days.length / Math.max(2, Math.floor((W - padL) / 64)));
+      days.forEach((d, i) => {
+        const x0 = padL + i * bw + gap / 2;
+        if (d.day_avg != null) svg += `<rect class="wx-nday" x="${x0}" y="${y(d.day_avg)}" width="${half}" height="${y(lo) - y(d.day_avg)}"/>`;
+        if (d.night_avg != null) svg += `<rect class="wx-nnight" x="${x0 + half}" y="${y(d.night_avg)}" width="${half}" height="${y(lo) - y(d.night_avg)}"/>`;
+        if (d.peak != null) svg += `<line class="wx-tick" x1="${x0}" x2="${x0 + 2 * half}" y1="${y(d.peak)}" y2="${y(d.peak)}"/>`;
+        if (i % every === 0) svg += `<text class="axis" x="${x0 + half}" y="${H - 5}" text-anchor="middle">${esc(dayLabel(d.day, {day: 'numeric', month: 'short'}))}</text>`;
+        svg += `<rect class="hit" data-i="${i}" x="${padL + i * bw}" y="0" width="${bw}" height="${H - padB}"/>`;
+      });
+      box.innerHTML = svg + '</svg>';
+      qa('.hit', box).forEach(r => {
+        const d = days[+r.dataset.i];
+        const html = () => `<b>${esc(dayLabel(d.day))}</b><br>Daytime ${fmtDb(d.day_avg)}, night ${fmtDb(d.night_avg)}<br>Background ${fmtDb(d.bg)}<br>Loudest ${fmtDb(d.peak)}${d.peak_at ? ` at ${esc(d.peak_at)}` : ''}${d.loud ? `<br>Loud for ${hm(d.loud)}` : ''}`;
+        r.addEventListener('mousemove', (e) => showTip(e, html()));
+        r.addEventListener('mouseleave', hideTip);
+        r.addEventListener('touchstart', (e) => showTip(e, html()), {passive: true});
+      });
+    });
+    return box;
+  }
+
+  // The usual day: each hour's average over the period.
+  function noiseHoursChart(hours) {
+    const box = h('<div class="st-chart wx-bars"></div>');
+    requestAnimationFrame(() => {
+      const W = Math.max(260, box.clientWidth || 600), H = 140, padL = 40, padB = 20, padT = 8;
+      const [lo, hi] = dbRange(hours, [20, 60]);
+      const bw = (W - padL - 4) / 24, gap = bw > 8 ? 3 : 1;
+      const y = (v) => padT + (H - padT - padB) * (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo));
+      let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Average noise each hour of the day">`;
+      for (let v = lo; v <= hi; v += 10) svg += `<line class="grid" x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${padL - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+      hours.forEach((v, i) => {
+        const x = padL + i * bw;
+        if (v != null) svg += `<rect class="wx-nhour ${noiseCls(v)}" x="${x + gap / 2}" y="${y(v)}" width="${bw - gap}" height="${y(lo) - y(v)}" rx="2"/>`;
+        if (i % 3 === 0) svg += `<text class="axis" x="${x + bw / 2}" y="${H - 5}" text-anchor="middle">${String(i).padStart(2, '0')}</text>`;
+        svg += `<rect class="hit" data-i="${i}" x="${x}" y="0" width="${bw}" height="${H - padB}"/>`;
+      });
+      box.innerHTML = svg + '</svg>';
+      qa('.hit', box).forEach(r => {
+        const i = +r.dataset.i;
+        const html = () => `<b>${hhmm(i * 60)}–${hhmm(i * 60 + 60)}</b><br>Usually ${fmtDb(hours[i])}`;
+        r.addEventListener('mousemove', (e) => showTip(e, html()));
+        r.addEventListener('mouseleave', hideTip);
+        r.addEventListener('touchstart', (e) => showTip(e, html()), {passive: true});
+      });
+    });
+    return box;
+  }
+
+  function noiseCard() {
+    const N = wx.noise;
+    if (!N) return h('<div hidden></div>');
+    const S = N.stats || {}, now = N.now || {}, t = N.today, days = N.days || [];
+    const card = h(`<div class="card wide wx-noise"><h2>Garden noise</h2>
+      <div class="st-tiles small wx-tiles">
+        <div class="st-tile wx-nnow"><span class="muted">Now</span><b class="wx-nlevel"></b><span class="muted small wx-nlike"></span>
+          <span class="wx-nmeter" aria-hidden="true"><i></i></span></div>
+        <div class="st-tile"><span class="muted">Today on average</span><b>${fmtDb(t && t.avg)}</b><span class="muted small">${t && t.bg != null ? `Background ${fmtDb(t.bg)}` : 'So far'}</span></div>
+        <div class="st-tile"><span class="muted">Loudest today</span><b>${fmtDb(t && t.peak)}</b><span class="muted small">${t && t.peak_at ? `At ${esc(t.peak_at)}` : '–'}</span></div>
+        <div class="st-tile"><span class="muted">Daytime average</span><b>${fmtDb(S.day_avg)}</b><span class="muted small">07:00–23:00, this period</span></div>
+        <div class="st-tile"><span class="muted">Night average</span><b>${fmtDb(S.night_avg)}</b><span class="muted small">23:00–07:00, this period</span></div>
+      </div>
+      <h3>Today</h3><div class="wx-ntoday"></div>
+      <div class="wx-nmore"></div>
+      <p class="hint">Listened to through the camera's microphone. Only how loud it is gets kept, never the sound itself.
+        Camera microphones aren't made for measuring, so these are estimates in decibels (dB): about 30 is a still night,
+        50 a quiet street, 70 a car going past, 85 a lawnmower. To make them closer, match them to a sound meter app below.</p>
+      <details class="st-table"><summary>Show as a table</summary></details></div>`);
+    paintNoiseNow(card, now);
+    const tb = q('.wx-ntoday', card);
+    if (!now.enabled) tb.innerHTML = '<p class="muted">Listening is turned off. Turn it on in Weather camera settings below.</p>';
+    else if (!(N.today_minutes || []).length) tb.innerHTML = `<p class="muted">${now.problem ? esc(now.problem) : 'Listening… The first minute of readings will show here shortly.'}</p>`;
+    else {
+      tb.append(h(legend([['wx-navg', 'Average'], ['wx-nbg', 'Background'], ['wx-npeak', 'Loudest moments'], ['wx-loudline', `Loud (${N.loud_level} dB)`]])));
+      tb.append(noiseDayChart(N.today_minutes, N.loud_level || 65));
+      if (t && t.peaks && t.peaks.length) tb.append(h(`<p class="muted small">Loudest moments today: ${t.peaks.map(([at, v]) => `<b>${esc(at)}</b> ${fmtDb(v)}`).join(' · ')}</p>`));
+    }
+    const more = q('.wx-nmore', card);
+    if (days.length) {
+      more.append(h('<h3>Each day</h3>'));
+      more.append(h(legend([['wx-nday', 'Daytime average'], ['wx-nnight', 'Night average'], ['tick', 'Loudest moment']])));
+      more.append(noiseDaysChart(days));
+    }
+    if (S.hours && S.hours.some(v => v != null)) {
+      more.append(h(`<h3>The usual day</h3>`));
+      more.append(noiseHoursChart(S.hours));
+      const bits = [];
+      if (S.quietest_hour != null) bits.push(`Quietest around <b>${hhmm(S.quietest_hour * 60)}</b>`);
+      if (S.loudest_hour != null) bits.push(`busiest around <b>${hhmm(S.loudest_hour * 60)}</b>`);
+      if (S.loudest && S.loudest.db != null) bits.push(`loudest moment ${fmtDb(S.loudest.db)} on ${esc(dayLabel(S.loudest.day))}${S.loudest.at ? ` at ${esc(S.loudest.at)}` : ''}`);
+      if (S.loud_minutes) bits.push(`loud (${N.loud_level} dB or more) for ${hm(S.loud_minutes)} in all`);
+      more.append(h(`<p class="muted small">${bits.join(' · ')}.</p>`));
+    }
+    const all = [...days, ...(t ? [t] : [])].reverse();
+    q('.st-table', card).appendChild(h(`<table><thead><tr><th>Day</th><th>Average</th><th>Daytime</th><th>Night</th><th>Background</th><th>Loudest</th><th>Loud for</th></tr></thead>
+      <tbody>${all.map(d => `<tr><td>${esc(dayLabel(d.day))}</td><td>${fmtDb(d.avg)}</td><td>${fmtDb(d.day_avg)}</td><td>${fmtDb(d.night_avg)}</td>
+        <td>${fmtDb(d.bg)}</td><td>${fmtDb(d.peak)} <span class="muted">${esc(d.peak_at || '')}</span></td><td>${d.loud ? hm(d.loud) : '–'}</td></tr>`).join('')}</tbody></table>`));
+    return card;
+  }
+
+  function paintNoiseNow(root, now) {
+    const lvl = q('.wx-nlevel', root), like = q('.wx-nlike', root), meter = q('.wx-nmeter i', root);
+    if (lvl) {
+      lvl.textContent = !now.enabled ? 'Off' : fmtDb(now.db);
+      like.textContent = !now.enabled ? 'Listening turned off' : now.db != null ? `${now.word}: like ${now.like}` : (now.problem || 'Listening…');
+      const pct = now.db == null ? 0 : Math.max(0, Math.min(100, (now.db - 20) / 80 * 100));
+      meter.style.width = pct + '%'; meter.className = noiseCls(now.db);
+    }
+    const tile = $('.wx-noise-tile');
+    if (tile && now.enabled) {
+      q('b', tile).textContent = fmtDb(now.db);
+      q('.small', tile).textContent = now.word || (now.problem ? "Can't hear the camera" : 'Listening…');
+    }
+  }
+
+  // While the Weather tab is open, the "Now" level updates every 2 seconds.
+  let meterTimer = null;
+  function startNoiseMeter() {
+    clearInterval(meterTimer);
+    if (!wx.noise || !(wx.noise.now || {}).enabled) return;
+    meterTimer = setInterval(async () => {
+      const tab = $('#tab-weather');
+      if (!tab || tab.classList.contains('hidden') || document.hidden) return;
+      const card = $('.wx-noise');
+      if (!card) { clearInterval(meterTimer); return; }
+      try { paintNoiseNow(card, await api('/api/noise/now')); } catch (e) { /* keep the last reading */ }
+    }, 2000);
+  }
+
   // ---------- temperature: daily lows and highs, trends, records ----------
   function rangeChart(days) {
     const box = h('<div class="st-chart wx-range-chart"></div>');
@@ -373,7 +578,19 @@
       </div>
       <p class="hint">Pick a camera that sees plenty of sky or garden, away from porch and street lights. It's dark when the camera's
         night vision is on, or its colour picture is dimmer than this (0 is black, 255 is white).
-        ${L ? `Brightness now: <b>${L.level}</b>${L.bw ? ' (night vision on)' : ''}.` : ''}</p></div>`);
+        ${L ? `Brightness now: <b>${L.level}</b>${L.bw ? ' (night vision on)' : ''}.` : ''}</p>
+      ${wx.noise ? `<h3>Garden noise</h3>
+      <div class="st-row">
+        <label class="check"><input type="checkbox" class="wx-non"> Listen for garden noise</label>
+        <label class="check">Adjust readings by <input type="number" class="wx-noff num" min="40" max="160" step="0.5"> dB</label>
+      </div>
+      <div class="st-row">
+        <label class="check">My sound meter app says <input type="number" class="wx-nread num" min="20" max="130" step="1" placeholder="dB"> dB right now</label>
+        <button class="wx-ncal">Match it</button>
+      </div>
+      <p class="hint">Listens to the same camera as above (it needs its microphone turned on). To match a phone's sound meter app,
+        stand by the camera somewhere steady (no cars passing), read the app, type the number in and press Match it.
+        Past readings change to match too.</p>` : ''}</div>`);
     const cam = q('.wx-cam', card), level = q('.wx-level', card);
     cam.value = s.camera || ''; level.value = s.dark_level || 35;
     const save = async () => {
@@ -381,6 +598,20 @@
       catch (e) { toast(e.message); }
     };
     cam.addEventListener('change', save); level.addEventListener('change', save);
+    if (wx.noise) {
+      const ns = wx.noise.settings || {}, on = q('.wx-non', card), off = q('.wx-noff', card), rd = q('.wx-nread', card);
+      on.checked = ns.enabled !== false; off.value = ns.offset;
+      const saveNoise = async (body) => {
+        try { await api('/api/noise/settings', {method: 'PUT', body: JSON.stringify(body)}); toast('Saved'); load(); }
+        catch (e) { toast(e.message); }
+      };
+      on.addEventListener('change', () => saveNoise({enabled: on.checked}));
+      off.addEventListener('change', () => saveNoise({offset: Number(off.value)}));
+      q('.wx-ncal', card).addEventListener('click', () => {
+        if (!rd.value) { toast('Type in the number your sound meter shows first'); rd.focus(); return; }
+        saveNoise({reading: Number(rd.value)});
+      });
+    }
     return card;
   }
 

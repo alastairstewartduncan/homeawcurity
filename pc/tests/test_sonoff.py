@@ -321,3 +321,36 @@ def test_th_switch_gets_the_command_it_understands():
         assert len(FakeSonoff.seen) == 3
     finally:
         srv.shutdown()
+
+
+def test_th16_is_asked_from_port_5353_on_the_right_adapter(monkeypatch):
+    """The TH16 never announces its temperature by itself: it only answers a question sent from
+    port 5353, out of the adapter on its network (Windows otherwise picks an unplugged one)."""
+    data, iv = sonoff.encrypt(KEY, {"switch": "off", "currentTemperature": 7.9, "currentHumidity": "unavailable",
+                                    "sensorType": "DS18B20"})
+    txt = {"id": "100114a46d", "type": "th_plug", "encrypt": "true", "iv": iv, "data1": data}
+    sent = []
+
+    class Sock:
+        def sendto(self, buf, target):
+            sent.append(target)
+            # The switch answers straight away.
+            sonoff._heard["100114a46d"] = {"id": "100114a46d", "host": "192.168.0.10", "port": 8081,
+                                           "txt": txt, "time": time.time()}
+
+    monkeypatch.setattr(sonoff, "_sock", Sock())
+    monkeypatch.setattr(sonoff, "_heard", {})
+    monkeypatch.setattr(sonoff, "local_ip", lambda towards=None: "192.168.0.21")
+    monkeypatch.setattr(sonoff, "_join", lambda s, ip: None)
+    dev = {"mode": "lan", "deviceid": "100114a46d", "device_key": KEY, "host": "192.168.0.10"}
+    st = sonoff.state(dev)
+    assert st["temperature"] == 7.9 and st["on"] is False and "humidity" not in st
+    assert ("224.0.0.251", 5353) in sent and ("192.168.0.10", 5353) in sent
+    # A fresh answer isn't asked for again.
+    sent.clear()
+    sonoff.state(dev)
+    assert sent == []
+
+
+def test_local_ip_follows_the_route_to_the_switch():
+    assert sonoff.local_ip("127.0.0.1") is None or not sonoff.local_ip("127.0.0.1").startswith("127.")

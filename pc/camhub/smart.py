@@ -1760,8 +1760,8 @@ class SmartHub:
         self.events = hub.events
         self.threaded = start_worker
         # A closer look at animals and at what people carry (objects.py), loaded when first used.
-        from .objects import ObjectFinder
-        self.objects = ObjectFinder()
+        from . import objects as objmod
+        self.objects = objmod.shared()
         folder = os.path.join(os.path.dirname(self.config.path), "smart")
         self.folder = folder
         self.store = facemod.KnownStore(folder)

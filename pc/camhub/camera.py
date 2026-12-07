@@ -310,6 +310,16 @@ class Camera:
     SURE_MARGIN = 0.1
     DOUBT_SECONDS = 4.0
     STILL_SHARE = 0.03
+    # Something the detector keeps calling a person in the very same place (a boat cover, a
+    # coat, a bin) is a "fixture": after FIXTURE_LOOKS sightings over FIXTURE_SECONDS without
+    # it shifting, it no longer counts, until it hasn't been seen for FIXTURE_FORGET.
+    FIXTURE_LOOKS = 4
+    FIXTURE_SECONDS = 20.0
+    FIXTURE_FORGET = 600.0
+    # Person detection may use at most about this share of the time (the model is shared by
+    # every camera, and the PC does other work): the next look waits for cost / DUTY.
+    DUTY = 0.25
+    FAINT_EVERY = 2.0
     LIVE_FPS = 10
     HIRES_REUSE = 0.8     # seconds a full quality picture is reused for
     PHOTO_QUALITY = 90    # JPEG quality of alert photos and recording pictures
@@ -366,6 +376,7 @@ class Camera:
         self.motion_box = None      # (x1, y1, x2, y2) 0-1: the biggest patch of movement just now
         self._fg = None             # the last movement map (small picture, 255 where it moved)
         self._doubts = collections.deque(maxlen=30)   # (time, box) doubtful people seen
+        self._spots = []            # [{"box", "first", "last", "looks"}] "people" that never shift
         self._quiet_until = 0.0     # ignore motion until then: the camera itself is turning
         self._patrol_pause_until = 0.0
         self._patrol_i = -1
@@ -917,7 +928,8 @@ class Camera:
                         bg, streak, faint_streak = None, 0, 0
                         self.motion_level = 0.0
                         self._fg = self.motion_box = None
-                        if self.detector.available and now - last_check >= 0.25:
+                        cost = float(getattr(self.detector, "cost", 0.0) or 0.0)
+                        if self.detector.available and now - last_check >= max(0.25, cost / self.DUTY):
                             last_check = now
                             objects = self._detect(frame)
                             people = self._people(objects)
@@ -948,6 +960,10 @@ class Camera:
                         interval = smart.detect_interval() if smart is not None else 1.0
                         if self.follower.active:
                             interval = 0.25
+                        if faint and not moving and not self.follower.active:
+                            interval = max(interval, self.FAINT_EVERY)
+                        cost = float(getattr(self.detector, "cost", 0.0) or 0.0)
+                        interval = max(interval, cost / self.DUTY)
                         if want and self.detector.available and now - last_check >= interval:
                             last_check = now
                             objects = self._detect(frame, focus=self.motion_box if (moving or faint) else None)
@@ -1090,6 +1106,8 @@ class Camera:
             if kind == "animal":
                 o["label"] = label
             if kind == "person":
+                if self._fixture(box, now):
+                    continue        # it's been in exactly this spot all along: not a person
                 o["moving"] = self._moved_in(box)
                 again = self._seen_before(box, now)
                 if c < sure and not self.follower.active and not again:
@@ -1101,11 +1119,23 @@ class Camera:
 
     def _people(self, objects):
         """[(conf, box)] of the people who count for recording: not in an ignore zone, and
-        either sure, or something moves where they stand."""
-        sure = float(self.motion.get("person_confidence", 0.5)) + self.SURE_MARGIN
+        something moves where they stand (a real person shifts at least a little; a parked
+        car's shape or a boat cover that the model takes for a person doesn't)."""
         return [(o["conf"], o["box"]) for o in objects or []
-                if o["kind"] == "person" and not o["ignored"]
-                and (o["conf"] >= sure or o.get("moving", True))]
+                if o["kind"] == "person" and not o["ignored"] and o.get("moving", True)]
+
+    def _fixture(self, box, now):
+        """True if box is a "person" that has stayed in exactly the same place (see FIXTURE_*).
+        Remembers this sighting."""
+        self._spots = [sp for sp in self._spots if now - sp["last"] < self.FIXTURE_FORGET]
+        for sp in self._spots:
+            if _box_iou(sp["box"], box) >= 0.8:
+                sp["last"] = now
+                sp["looks"] += 1
+                return sp["looks"] >= self.FIXTURE_LOOKS and now - sp["first"] >= self.FIXTURE_SECONDS
+        self._spots.append({"box": box, "first": now, "last": now, "looks": 1})
+        del self._spots[:-40]
+        return False
 
     def _seen_before(self, box, now):
         """A person was seen near here moments ago (the same person, seen again). Remembers
@@ -1357,6 +1387,14 @@ class Camera:
     def wait_frame(self, after_id, timeout=2.0):
         with self._frame_cond:
             self._frame_cond.wait_for(lambda: self._frame_id != after_id, timeout=timeout)
+
+
+def _box_iou(a, b):
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
 
 
 def _takes_focus(fn):

@@ -62,6 +62,7 @@ class PersonDetector:
         self._finder = (finder if finder is not None else objmod.shared()) if use_yolo else None
         self._net = None
         self._lock = threading.Lock()
+        self.cost = 0.0     # seconds a look takes, averaged (camera.py spaces looks out by it)
         if os.path.exists(PROTO) and os.path.exists(WEIGHTS):
             try:
                 self._net = cv2.dnn.readNetFromCaffe(PROTO, WEIGHTS)
@@ -124,7 +125,9 @@ class PersonDetector:
                                          need_p, vc, ac):
                     if not any(f[0] == g[0] and _iou(f[3], g[3]) > 0.4 for g in found):
                         found.append(f)
-        perf.note_detect(time.perf_counter() - t0)
+        took = time.perf_counter() - t0
+        perf.note_detect(took)
+        self.cost = took if not self.cost else 0.8 * self.cost + 0.2 * took
         h, w = frame.shape[:2]
         return [f for f in found if f[0] != "person" or _shape_ok(f[3], w, h)]
 

@@ -54,10 +54,10 @@ function toast(text, onTap) {
 
 // ---------- tabs ----------
 function showTab(name) {
-  // On phones Stats and Weather have no button of their own: they open from Who's been, so that one stays lit.
-  // Doors opens from the strip on the Live tab.
+  // On phones Stats, Weather and Server (perf) have no button of their own: they open from Who's been
+  // (Server from Stats > System health), so that one stays lit. Doors opens from the strip on the Live tab.
   const phone = matchMedia('(max-width: 760px)').matches;
-  const lit = phone && (name === 'stats' || name === 'weather') ? 'seen' : phone && name === 'doors' ? 'live' : name;
+  const lit = phone && (name === 'stats' || name === 'weather' || name === 'perf') ? 'seen' : phone && name === 'doors' ? 'live' : name;
   $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === lit));
   $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
   // Only stream live video while the Live tab is open, to save bandwidth on phones.
@@ -77,6 +77,7 @@ function showTab(name) {
   if (name === 'stats' && window.loadStats) window.loadStats();
   if (name === 'weather' && window.loadWeather) window.loadWeather();
   if (name === 'doors' && window.loadDoors) window.loadDoors();
+  if (name === 'perf' && window.loadPerf) window.loadPerf();
 }
 $$('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 // On phones the tab bar is moved out of the top bar to sit directly in the page, below the
@@ -1406,8 +1407,24 @@ function openFromHash() {
   const m = location.hash.match(/clip=([\w-]+)/);
   if (m && m[1] !== playing) goToClipFromLive(m[1]);
 }
-window.addEventListener('hashchange', openFromHash);
+window.addEventListener('hashchange', () => { lastLinkAt = Date.now(); openFromHash(); });
+
+// Phones: coming back to the app after 5 minutes or more opens on the live picture again,
+// unless a notification tap or link is opening something else.
+let lastLinkAt = 0, hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (!hiddenAt || Date.now() - hiddenAt < 300000) return;
+  if (!matchMedia('(max-width: 760px)').matches) return;
+  const back = Date.now();
+  setTimeout(() => {
+    if (lastLinkAt >= back - 1000) return;
+    if ($('#tab-live').classList.contains('hidden')) showTab('live');
+    if (window.scrollPageTop) window.scrollPageTop();
+  }, 800);
+});
 window.openTarget = function (target) {
+  lastLinkAt = Date.now();
   target = String(target || '');
   if (/^[\w-]+$/.test(target) && !/^stats$/.test(target)) { goToClipFromLive(target); return true; }
   history.replaceState(null, '', location.pathname);

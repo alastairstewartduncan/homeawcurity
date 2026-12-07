@@ -234,7 +234,9 @@
 
   function healthCard() {
     const d = health.disk;
-    const card = h(`<div class="card wide"><h2>System health</h2><div class="st-tiles st-disk"></div><div class="st-cams"></div></div>`);
+    const card = h(`<div class="card wide"><h2>System health</h2><div class="st-tiles st-disk"></div><div class="st-cams"></div>
+      <button class="pf-open-perf">Server performance: processor, memory, temperature ›</button></div>`);
+    q('.pf-open-perf', card).addEventListener('click', () => showTab('perf'));
     const room = d.levels_off ? `<b>Plenty</b><span class="muted">Keeps ${plural(d.retention_days, 'day')}, oldest deleted first</span>`
       : d.days_left != null ? `<b>${d.days_left > 999 ? '999+' : d.days_left} days</b><span class="muted">At the usual rate</span>`
         : '<b>–</b><span class="muted">Needs a day of recordings</span>';

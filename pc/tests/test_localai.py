@@ -76,9 +76,13 @@ def ollama():
 
 def test_helpers():
     assert localai.strip_thinking("<think>a\nb</think>\nHi") == "Hi"
-    assert localai.suggest({"vram_gb": 6}) == "qwen3-vl:4b"
-    assert localai.suggest({"vram_gb": 12}) == localai.suggest(None) == "qwen3-vl:8b"
-    assert localai.clean_settings({"model": "bad model!"})["model"] == "qwen3-vl:8b"
+    assert localai.suggest({"vram_gb": 6}) == localai.suggest(None) == "qwen3-vl:4b-instruct"
+    assert localai.suggest({"vram_gb": 12}) == "qwen3-vl:8b-instruct"
+    assert localai.clean_settings({"model": "bad model!"})["model"] == "qwen3-vl:8b-instruct"
+    assert localai.thinks("qwen3-vl:8b") and localai.thinks("qwen3-vl:4b-thinking")
+    assert not localai.thinks("qwen3-vl:8b-instruct") and not localai.thinks("gemma3:4b")
+    assert localai.strip_thinking("<think>still going") == ""
+    assert localai.strip_thinking("<think>a</think> Hi") == "Hi"
     assert localai.clean_settings({"base_url": "ftp://x"})["base_url"] == ""
 
 
@@ -96,7 +100,7 @@ def test_local_ai_end_to_end(tmp_path, ollama):
     client.put("/api/ai/local", json={"base_url": "http://127.0.0.1:9"})
     st = client.get("/api/ai/local").json()
     assert not st["running"] and "ollama.com/download" in st["error"]
-    assert st["settings"]["model"] == "qwen3-vl:8b" and not st["enabled"]
+    assert st["settings"]["model"] == "qwen3-vl:8b-instruct" and not st["enabled"]
 
     client.put("/api/ai/local", json={"base_url": ollama.url})
     st = client.get("/api/ai/local").json()
@@ -117,15 +121,15 @@ def test_local_ai_end_to_end(tmp_path, ollama):
     cfg = json.loads(cfg_path.read_text())["ai"]
     assert cfg["default_source"] == "local-ai"
     src = cfg["sources"][0]
-    assert src["kind"] == "ollama" and src["model"] == "qwen3-vl:8b" and src["base_url"] == ollama.url
+    assert src["kind"] == "ollama" and src["model"] == "qwen3-vl:8b-instruct" and src["base_url"] == ollama.url
 
     r = client.post("/api/ai/local/test").json()
-    assert r["reply"] == "Hello there" and r["model"] == "qwen3-vl:8b"
+    assert r["reply"] == "Hello there" and r["model"] == "qwen3-vl:8b-instruct"
 
     # Ask assistant answers are reworded by the model, from the app's own facts.
     ollama.reply = "Nobody came by today."
     r = client.post("/api/assistant/ask", json={"q": "who came today"}).json()
-    assert r["answer"] == "Nobody came by today." and r["ai_model"] == "qwen3-vl:8b" and r["plain_answer"]
+    assert r["answer"] == "Nobody came by today." and r["ai_model"] == "qwen3-vl:8b-instruct" and r["plain_answer"]
     assert "who came today" in ollama.chats[-1]["messages"][-1]["content"]
 
     # Model unreachable: the app's own answer is kept.
@@ -138,3 +142,16 @@ def test_local_ai_end_to_end(tmp_path, ollama):
     cfg = json.loads(cfg_path.read_text())["ai"]
     assert not any(s["id"] == "local-ai" for s in cfg["sources"]) and cfg["default_source"] == ""
     assert cfg["local"]["assistant"] is False
+
+
+def test_switches_to_an_installed_model_when_the_chosen_one_is_removed(tmp_path, ollama):
+    url = ollama.url
+    hub, _ = make_hub(tmp_path)
+    la = localai.LocalAI(hub)
+    la._gpu_checked = True
+    la.save({"enabled": True, "base_url": url, "model": "qwen3-vl:8b"})
+    ollama.models = ["qwen3-vl:4b-instruct"]
+    st = la.status()
+    assert st["switched"] == "qwen3-vl:4b-instruct" and st["model_ready"]
+    assert la.source()["model"] == "qwen3-vl:4b-instruct"
+    assert not st["advice"]  # the right model for a PC without a graphics card

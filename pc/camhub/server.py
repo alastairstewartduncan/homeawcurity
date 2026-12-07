@@ -10,7 +10,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from . import BUILT, COMMIT, __version__, auth, backup, fastweb, glance
+from . import BUILT, COMMIT, __version__, auth, backup, fastweb, glance, perf
 
 log = logging.getLogger("camhub.server")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -80,7 +80,9 @@ def create_app(hub):
             if path.startswith("/api/"):
                 return JSONResponse({"error": "login required"}, status_code=401)
             return RedirectResponse("/login?next=/tv" if path == "/tv" else "/login")
+        t0 = time.perf_counter()
         response = await call_next(request)
+        perf.note_request(path, time.perf_counter() - t0)
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -648,6 +650,9 @@ def create_app(hub):
     if getattr(hub, "doors", None):
         from .doors import add_routes as add_door_routes
         add_door_routes(app, hub)
+    if getattr(hub, "perf", None) is not None:
+        from .perf import add_routes as add_perf_routes
+        add_perf_routes(app, hub)
     if getattr(hub, "climate", None):
         from .climate import add_routes as add_climate_routes
         add_climate_routes(app, hub)
@@ -668,6 +673,9 @@ def create_app(hub):
     if getattr(hub, "config", None) is not None:
         from .assistant import add_routes as add_assistant_routes
         add_assistant_routes(app, hub)
+        # Ask AI: the security agent, which looks things up across the app itself (agent.py).
+        from .agent import add_routes as add_agent_routes
+        add_agent_routes(app, hub)
     if getattr(hub, "tv", None):
         from .tv import add_routes as add_tv_routes
         add_tv_routes(app, hub)

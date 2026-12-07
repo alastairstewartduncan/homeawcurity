@@ -82,6 +82,9 @@ class Hub:
         # Stats: activity, visitors, hot spots, system health and the weekly report.
         from .stats import Stats
         self.stats = Stats(self)
+        # Server performance: processor, memory, video in, detection speed, now and over time (perf.py).
+        from .perf import Performance
+        self.perf = Performance(self)
         self.cameras = {}
         self.started = False
         for c in config.cameras:
@@ -185,6 +188,7 @@ class Hub:
         self.captions.start()
         self.deliveries.start()
         self.stats.start()
+        self.perf.start()
         self.updater.start()
         self.home_links.start()
         self.routine.start()
@@ -217,6 +221,7 @@ class Hub:
         self.captions.stop()
         self.deliveries.stop()
         self.stats.stop()
+        self.perf.stop()
         self.night.stop()
         self.tv.stop_all()
         self.updater.stop()

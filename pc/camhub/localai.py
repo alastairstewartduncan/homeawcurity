@@ -1,12 +1,13 @@
 """Local AI model: one place to run an AI model on this PC with Ollama (no cloud, no API key).
 
-Qwen3-VL 8B is the suggested model: it reads pictures as well as text, so the same model can
-describe recordings and answer questions. Settings live in config.json under ai.local:
-    {"model": "qwen3-vl:8b", "base_url": "", "assistant": False}
+Qwen3-VL is the suggested model: it reads pictures as well as text, so the same model can
+describe recordings and answer questions. The 8B "instruct" version with a graphics card, the 4B one
+without (it then runs on the processor). Settings live in config.json under ai.local:
+    {"model": "qwen3-vl:8b-instruct", "base_url": "", "assistant": False}
 
 Turning it on adds (or updates) an AI source with id "local-ai" of kind "ollama" and makes it the
-default source, so agents, recording descriptions and the digest use it too. "assistant" makes the
-Ask button reword its answers with the model; the facts still come from the app's own records.
+default source, so agents, recording descriptions and the digest use it too. "assistant" lets Ask AI use
+the model as a security agent (agent.py) that looks things up across the app to answer.
 """
 import json
 import logging
@@ -23,18 +24,27 @@ from . import ai
 log = logging.getLogger("camhub.localai")
 
 SOURCE_ID = "local-ai"
-DEFAULT_MODEL = "qwen3-vl:8b"
+DEFAULT_MODEL = "qwen3-vl:8b-instruct"
+SMALL_MODEL = "qwen3-vl:4b-instruct"
 DEFAULTS = {"model": DEFAULT_MODEL, "base_url": "", "assistant": False}
 
 # The choices offered on the AI tab. size_gb is the download, vram_gb the graphics memory it runs
-# well in (it still works on a slower CPU-only PC, just more slowly).
+# well in (it still works on a slower CPU-only PC, just more slowly). The "instruct" models answer
+# straight away; the plain qwen3-vl tags are "thinking" models that write pages of reasoning
+# first, which takes minutes on a PC without a graphics card.
 MODELS = [
-    {"id": "qwen3-vl:8b", "name": "Qwen3-VL 8B", "size_gb": 6.1, "vram_gb": 8, "pictures": True,
-     "note": "Suggested. Sees pictures and answers questions well.",
+    {"id": "qwen3-vl:8b-instruct", "name": "Qwen3-VL 8B", "size_gb": 6.1, "vram_gb": 8, "pictures": True,
+     "note": "Sees pictures and answers questions well. Best with a graphics card.",
+     "link": "https://ollama.com/library/qwen3-vl:8b-instruct"},
+    {"id": "qwen3-vl:4b-instruct", "name": "Qwen3-VL 4B", "size_gb": 3.3, "vram_gb": 4, "pictures": True,
+     "note": "Smaller and about twice as fast. Best for PCs without a graphics card.",
+     "link": "https://ollama.com/library/qwen3-vl:4b-instruct"},
+    {"id": "qwen3-vl:2b-instruct", "name": "Qwen3-VL 2B", "size_gb": 1.9, "vram_gb": 2, "pictures": True,
+     "note": "The quickest, for slow PCs. Simpler answers.",
+     "link": "https://ollama.com/library/qwen3-vl:2b-instruct"},
+    {"id": "qwen3-vl:8b", "name": "Qwen3-VL 8B Thinking", "size_gb": 6.1, "vram_gb": 8, "pictures": True,
+     "thinking": True, "note": "Thinks before it answers: careful, but very slow without a graphics card.",
      "link": "https://ollama.com/library/qwen3-vl:8b"},
-    {"id": "qwen3-vl:4b", "name": "Qwen3-VL 4B", "size_gb": 3.3, "vram_gb": 4, "pictures": True,
-     "note": "Smaller and faster, for PCs without a strong graphics card.",
-     "link": "https://ollama.com/library/qwen3-vl:4b"},
     {"id": "gemma3:12b", "name": "Gemma 3 12B", "size_gb": 8.1, "vram_gb": 12, "pictures": True,
      "note": "Google's model. Good answers, needs a bigger graphics card.",
      "link": "https://ollama.com/library/gemma3:12b"},
@@ -67,10 +77,7 @@ def clean_settings(b, current=None):
     return out
 
 
-def strip_thinking(text):
-    """Some local models write their reasoning in <think> tags; only the answer is wanted."""
-    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
-    return text.split("</think>")[-1].strip()
+strip_thinking = ai.strip_thinking
 
 
 def graphics_card():
@@ -91,9 +98,18 @@ def graphics_card():
 def suggest(gpu):
     """The model id that best fits the graphics card."""
     vram = (gpu or {}).get("vram_gb") or 0
-    if vram and vram < 7:
-        return "qwen3-vl:4b"
+    if vram < 7:   # no NVIDIA card (the model runs on the processor) or a small one
+        return SMALL_MODEL
     return DEFAULT_MODEL
+
+
+def thinks(model):
+    """True for models that reason at length before answering (slow without a graphics card)."""
+    m = str(model or "").lower()
+    if "instruct" in m:
+        return False
+    return "thinking" in m or bool(re.fullmatch(r"qwen3-vl(:(2b|4b|8b|30b|32b|latest))?", m)) or \
+        m.startswith(("deepseek-r1", "qwq"))
 
 
 def _same_model(a, b):
@@ -185,10 +201,35 @@ class LocalAI:
             out["installed"] = [m.get("name", "") for m in tags.get("models", []) if m.get("name")]
             out["running"] = True
             out["model_ready"] = any(_same_model(n, s["model"]) for n in out["installed"])
+            if not out["model_ready"] and not self.pull["running"]:
+                # The chosen model was removed (say, the slow thinking one swapped for a faster one):
+                # use the best one of ours that is there.
+                have = [m["id"] for m in MODELS if not m.get("thinking")
+                        and any(_same_model(n, m["id"]) for n in out["installed"])]
+                if have:
+                    best = out.get("suggested") if out.get("suggested") in have else have[0]
+                    log.info("The model %s isn't on this PC any more; using %s", s["model"], best)
+                    self.save({"model": best})
+                    s = self.settings
+                    out["settings"], out["model_ready"] = s, True
+                    out["switched"] = best
         except ai.AIError as e:
             out["error"] = ("Ollama isn't running on this PC. Install it from ollama.com/download, "
                             "then open it once." if "Couldn't reach" in str(e) else str(e))
+        if not quick:
+            out["advice"] = self.advice(out.get("gpu"))
         return out
+
+    def advice(self, gpu):
+        """A plain warning when the chosen model will be very slow on this PC, else ""."""
+        model = self.settings["model"]
+        if gpu is None and thinks(model):
+            return (f"{model} thinks at length before every answer, and with no graphics card that can take "
+                    f"minutes. Choose Qwen3-VL 4B ({SMALL_MODEL}) for answers in seconds.")
+        if gpu is None and model == DEFAULT_MODEL:
+            return (f"This PC has no graphics card the model can use, so it runs on the processor. "
+                    f"Qwen3-VL 4B ({SMALL_MODEL}) answers about twice as fast.")
+        return ""
 
     # ---- downloading a model --------------------------------------------------------
 
@@ -248,8 +289,12 @@ class LocalAI:
         src = self.source() or {"kind": "ollama", "base_url": self.settings["base_url"],
                                 "model": self.settings["model"]}
         t = time.time()
-        reply = strip_thinking(ai.chat(src, "Reply in five words or fewer.", "Say hello to the camera owner.",
-                                       max_tokens=40))
+        with ai.foreground():
+            reply = strip_thinking(ai.chat(src, "Reply in five words or fewer.", "Say hello to the camera owner.",
+                                           max_tokens=300 if thinks(src.get("model")) else 40, timeout=600))
+        if not reply:
+            raise ai.AIError("The model only thought and gave no answer. Choose one of the faster models "
+                             f"({SMALL_MODEL}) above.")
         return {"reply": reply, "seconds": round(time.time() - t, 1), "model": src.get("model")}
 
     def reword(self, question, result):

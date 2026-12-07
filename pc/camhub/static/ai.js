@@ -67,6 +67,7 @@ function localCard() {
         <label class="lother" ${custom ? '' : 'hidden'}>Model name<input name="lcustom" value="${custom ? esc(sel) : ''}" placeholder="for example llama3.2-vision"></label>
       </div>
       <p class="muted small lnote" style="margin:4px 0 8px"></p>
+      ${st.advice ? `<p class="small" style="margin:0 0 8px;color:var(--warn,#d97706)">⚠ ${esc(st.advice)}</p>` : ''}
       <div class="small" style="margin-bottom:8px">${st.model_ready ? '✓ This model is downloaded and ready.'
         : st.running ? 'This model isn\'t downloaded yet.' : ''}</div>
       ${p.running || p.error || (p.finished && p.model) ? `<div class="small" style="margin-bottom:8px">
@@ -76,7 +77,7 @@ function localCard() {
       <label class="inline"><input type="checkbox" name="lenabled" ${st.enabled ? 'checked' : ''}> Use the local model for the app's AI
         (agents, recording descriptions, digest)</label>
       <label class="inline"><input type="checkbox" name="lassist" ${s.assistant ? 'checked' : ''} ${st.enabled ? '' : 'disabled'}>
-        Let it word the Ask assistant's answers</label>
+        Use it for Ask AI: a security agent that looks up anything in the app (recordings, settings, stats) to answer</label>
       <label class="inline"><input type="checkbox" name="lrec" ${st.enabled ? '' : 'disabled'}> Describe each new recording with it</label>
       <details style="margin-top:8px"><summary class="small muted">Advanced</summary>
         <label class="small">Ollama address<input name="lurl" value="${esc(s.base_url)}" placeholder="http://localhost:11434"></label></details>
@@ -114,7 +115,7 @@ function localCard() {
       refresh();
     });
     $('.ltest', body).addEventListener('click', async (ev) => {
-      const done = busy(ev.target, 'Thinking… (first time can take a minute)');
+      const done = busy(ev.target, 'Thinking… (the first answer loads the model, which can take a minute)');
       try { const r = await api('/api/ai/local/test', {method: 'POST', body: '{}'});
         $('.lresult', body).textContent = `"${r.reply}" in ${r.seconds}s from ${r.model}`; }
       catch (e) { $('.lresult', body).textContent = e.message; }

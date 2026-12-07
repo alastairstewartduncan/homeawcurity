@@ -6,9 +6,12 @@ Runs on the CPU and only when motion has been seen, so the load stays small.
 import logging
 import os
 import threading
+import time
 
 import cv2
 import numpy as np
+
+from . import perf
 
 log = logging.getLogger("camhub.detector")
 
@@ -58,8 +61,10 @@ class PersonDetector:
             return []
         blob = cv2.dnn.blobFromImage(cv2.resize(frame, (300, 300)), 0.007843, (300, 300), 127.5)
         with self._lock:
+            t0 = time.perf_counter()
             self._net.setInput(blob)
             out = self._net.forward()
+            perf.note_detect(time.perf_counter() - t0)
         found = []
         for i in range(out.shape[2]):
             cls = int(out[0, 0, i, 1])

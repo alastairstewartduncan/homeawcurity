@@ -395,13 +395,13 @@ nav button span { white-space: nowrap; }
 nav { align-self: center; }
 .tv-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; }
 .tv-btn svg { width: 18px; height: 18px; }
-@media (min-width: 761px) and (max-width: 1180px) {
+@media (min-width: 761px) and (max-width: 1540px) {
   header { gap: 12px; padding-left: 14px; padding-right: 14px; }
   .brand-text small { display: none; }
   nav button { padding: 8px 10px; gap: 6px; }
-  #logout span, .tv-btn span { display: none; }
+  #logout span, .tv-btn span, .ask-btn span { display: none; }
 }
-@media (min-width: 761px) and (max-width: 1100px) {
+@media (min-width: 761px) and (max-width: 1300px) {
   /* Narrow PC windows: icons only, except the open tab. */
   nav button:not(.active) span { display: none; }
   .brand-text { display: none; }

@@ -1,0 +1,65 @@
+/* The Weather tab: daylight and darkness, sunshine, rain and snow from the camera, and temperature over time. */
+:root { --wx-light: #c08a14; --wx-dark: #5a74d6; --wx-rain: #3d7fe0; --wx-snow: #24a89a; --wx-temp: #e76624; }
+:root[data-look="light"] { --wx-light: #b97c08; --wx-dark: #3a55b8; --wx-rain: #1f6fd1; --wx-snow: #1a9aa8; --wx-temp: #f47230; }
+
+.wx-now .wx-sky b { display: inline-flex; align-items: center; gap: 8px; font-size: 22px; }
+.wx-now .wx-sky svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.wx-now .st-tile .small, .wx-tiles .st-tile .small { font-size: 12px; }
+.wx-tiles { margin-bottom: 12px; }
+
+/* Today's strip: light and dark through the day, with sunshine, rain and snow under it */
+.wx-strip { position: relative; margin: 6px 0 4px; }
+.wx-bar, .wx-wbar { position: relative; height: 28px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
+.wx-wbar { height: 10px; margin-top: 4px; background: transparent; }
+.wx-bar i, .wx-wbar i { position: absolute; top: 0; bottom: 0; }
+.wx-bar i.light { background: var(--wx-light); }
+.wx-bar i.dark { background: var(--wx-dark); }
+.wx-bar i.light.est { background: repeating-linear-gradient(45deg, var(--wx-light) 0 4px, transparent 4px 8px); }
+.wx-bar i.dark.est { background: repeating-linear-gradient(45deg, var(--wx-dark) 0 4px, transparent 4px 8px); }
+.wx-bar i.none { background: transparent; }
+.wx-wbar i { border-radius: 3px; }
+.wx-wbar i.sun { background: var(--wx-light); }
+.wx-wbar i.rain { background: var(--wx-rain); }
+.wx-wbar i.snow { background: var(--wx-snow); }
+.wx-mark { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--text); opacity: .55; }
+.wx-nowmark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 2px var(--panel); }
+.wx-ticks { position: relative; height: 16px; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.wx-ticks span { position: absolute; transform: translateX(-50%); }
+.wx-ticks span:first-child { transform: none; }
+.wx-ticks span:last-child { transform: translateX(-100%); }
+
+/* Legend keys */
+.wx-key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--panel-2); }
+.wx-key.light { background: var(--wx-light); }
+.wx-key.dark { background: var(--wx-dark); }
+.wx-key.light.est { background: repeating-linear-gradient(45deg, var(--wx-light) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--wx-light); }
+.wx-key.dark.est { background: repeating-linear-gradient(45deg, var(--wx-dark) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--wx-dark); }
+.wx-key.none { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+.wx-key.sun { background: var(--wx-light); }
+.wx-key.rain { background: var(--wx-rain); }
+.wx-key.snow { background: var(--wx-snow); }
+.wx-key.tick { height: 2px; border-radius: 1px; background: var(--text); }
+.wx-key.wx-temp { background: var(--wx-temp); }
+.wx-key.wx-avg { height: 2px; border-radius: 1px; background: var(--text); }
+.wx-key.frost { height: 0; border-top: 2px dashed #5aa9ff; background: none; border-radius: 0; }
+
+/* Bars per day */
+.st-chart .light { fill: var(--wx-light); }
+.st-chart .dark { fill: var(--wx-dark); }
+.st-chart .light.est, .st-chart .dark.est { fill-opacity: .4; }
+.st-chart .none { fill: var(--panel-2); }
+.st-chart .sun { fill: var(--wx-light); }
+.st-chart .rain { fill: var(--wx-rain); }
+.st-chart .snow { fill: var(--wx-snow); }
+.st-chart .wx-tick { stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
+.st-chart .wx-temp { fill: var(--wx-temp); fill-opacity: .85; }
+.st-chart .wx-avg { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Records */
+.wx-rec { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.wx-rec li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--panel-2); }
+.wx-rec li > span:first-child { font-size: 12.5px; color: var(--muted); }
+.wx-rec b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.wx-rec .muted { font-size: 12px; }
+.wx-garden:empty { display: none; }
+.wx-garden { display: contents; }

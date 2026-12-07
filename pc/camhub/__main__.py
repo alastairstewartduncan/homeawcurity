@@ -119,6 +119,12 @@ class Hub:
         # Garden temperature and humidity from Sonoff sensors, and frost alerts (climate.py).
         from .climate import Climate
         self.climate = Climate(self)
+        # Daylight log: hours of daylight and darkness each day, as the camera sees it (daylight.py).
+        from .daylight import Daylight
+        self.daylight = Daylight(self)
+        # The Weather tab: temperature history, trends and records (weather.py).
+        from .weather import Weather
+        self.weather = Weather(self)
         # Your area: local crime, Met Office warnings and wind, sunrise and sunset, flood warnings
         # (area.py). Off until a postcode is set.
         from .area import Area
@@ -188,6 +194,7 @@ class Hub:
         self.routine.start()
         self.response.start()
         self.climate.start()
+        self.daylight.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -222,6 +229,7 @@ class Hub:
         self.routine.stop()
         self.response.stop()
         self.climate.stop()
+        self.daylight.stop()
         self.area.stop()
         self.doors.stop()
         self.ring.stop()

@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/static/smart.css">
 <link rel="stylesheet" href="/static/sightings.css">
 <link rel="stylesheet" href="/static/stats.css">
+<link rel="stylesheet" href="/static/weather.css">
 <link rel="stylesheet" href="/static/perf.css">
 <link rel="stylesheet" href="/static/doors.css">
 <link rel="stylesheet" href="/static/vehinfo.css">
@@ -36,6 +37,7 @@
     <button data-tab="smart"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/></svg><span>Smart</span></button>
     <button data-tab="seen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Who's been</span></button>
     <button data-tab="stats" class="wide-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Stats</span></button>
+    <button data-tab="weather" class="wide-only"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3.5"/><path d="M9 2.5v1.5M2.5 9H4M4.4 4.4l1 1M13.6 4.4l-1 1M7 20h10a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.6 1.2A3 3 0 0 0 7 20z"/></svg><span>Weather</span></button>
     <button data-tab="doors" class="wide-only"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="1.5"/><circle cx="14.5" cy="12" r="1"/></svg><span>Doors</span></button>
     <button data-tab="perf" class="wide-only"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M6.5 11.5l2.5-3 2.5 2 3-4 3 3"/></svg><span>Server</span></button>
     <button data-tab="ai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span>AI</span></button>
@@ -101,6 +103,10 @@
 
   <section id="tab-stats" class="hidden">
     <div class="settings" id="stats"></div>
+  </section>
+
+  <section id="tab-weather" class="hidden">
+    <div class="settings" id="weather"></div>
   </section>
 
   <section id="tab-perf" class="hidden">
@@ -255,6 +261,7 @@
 <script src="/static/area.js"></script>
 <script src="/static/sightings.js"></script>
 <script src="/static/stats.js"></script>
+<script src="/static/weather.js"></script>
 <script src="/static/perf.js"></script>
 <script src="/static/doors.js"></script>
 <script src="/static/assistant.js"></script>

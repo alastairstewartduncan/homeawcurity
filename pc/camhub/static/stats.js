@@ -40,10 +40,9 @@
     wrap = $('#stats'); if (!wrap) return;
     if (!wrap.children.length) wrap.innerHTML = '<div class="card wide muted">Working out the stats…</div>';
     try {
-      [data, health, climate, area] = await Promise.all([
+      [data, health, area] = await Promise.all([
         api(`/api/stats?${new URLSearchParams({days: st.days, camera: st.camera})}`),
         api('/api/stats/health'),
-        api(`/api/climate?hours=${st.climateHours}`).catch(() => null),
         api('/api/area').catch(() => null)]);
     } catch (e) { wrap.innerHTML = `<div class="card wide">${esc(e.message)}</div>`; return; }
     render();
@@ -53,7 +52,8 @@
   function render() {
     wrap.innerHTML = '';
     const areaCard = window.areaStatsCard ? window.areaStatsCard(area) : null;
-    wrap.append(toolbar(), tiles(), ...gardenCards(), ...(areaCard ? [areaCard] : []), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard(), monthlyCard());
+    // Garden temperature lives in the Weather tab now (weather.js asks for it with window.gardenCardsInto).
+    wrap.append(toolbar(), tiles(), ...(areaCard ? [areaCard] : []), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard(), monthlyCard());
   }
 
   let resizeTimer = null;
@@ -335,7 +335,14 @@
     return box;
   }
 
-  // ---------- garden temperature and humidity (Sonoff sensors) ----------
+  // ---------- garden temperature and humidity (Sonoff sensors), shown in the Weather tab ----------
+  let gardenBox = null;
+  const renderGarden = () => { if (gardenBox) gardenBox.replaceChildren(...gardenCards()); };
+  window.gardenCardsInto = async (box) => {
+    gardenBox = box;
+    try { climate = await api(`/api/climate?hours=${st.climateHours}`); } catch (e) { climate = null; }
+    renderGarden();
+  };
   function gardenCards() {
     if (!climate || !climate.sensors.length) return [];
     return climate.sensors.map(gardenCard);
@@ -366,7 +373,7 @@
       b.classList.toggle('active', +b.dataset.h === climate.hours);
       b.addEventListener('click', async () => {
         st.climateHours = +b.dataset.h;
-        try { climate = await api(`/api/climate?hours=${st.climateHours}`); render(); } catch (e) { toast(e.message); }
+        try { climate = await api(`/api/climate?hours=${st.climateHours}`); renderGarden(); } catch (e) { toast(e.message); }
       });
     });
     q('.cl-temp', card).appendChild(timeChart(sen.points, 'temperature', fmtT, cs.frost_alert ? cs.frost_below : null));
@@ -377,7 +384,7 @@
       try {
         climate.settings = await api('/api/climate/settings', {method: 'PUT', body: JSON.stringify({
           frost_alert: on.checked, frost_below: Number(below.value), frost_switch: sw.value})});
-        toast('Saved'); render();
+        toast('Saved'); renderGarden();
       } catch (e) { toast(e.message); }
     };
     on.addEventListener('change', save); below.addEventListener('change', save); sw.addEventListener('change', save);
@@ -524,9 +531,10 @@
     return card;
   }
 
-  // ---------- Who's been | Stats switch (phones) ----------
+  // ---------- Who's been | Stats | Weather switch (phones) ----------
   function addSwitch(section, active) {
-    const s = h(`<div class="seg st-switch" role="group" aria-label="Show"><button data-t="seen">Who's been</button><button data-t="stats">Stats</button></div>`);
+    if (!section) return;
+    const s = h(`<div class="seg st-switch" role="group" aria-label="Show"><button data-t="seen">Who's been</button><button data-t="stats">Stats</button><button data-t="weather">Weather</button></div>`);
     qa('button', s).forEach(b => {
       b.classList.toggle('active', b.dataset.t === active);
       b.addEventListener('click', () => { if (b.dataset.t !== active) showTab(b.dataset.t); });
@@ -535,6 +543,7 @@
   }
   addSwitch($('#tab-seen'), 'seen');
   addSwitch($('#tab-stats'), 'stats');
+  addSwitch($('#tab-weather'), 'weather');
 
   // A tap on the weekly report notification opens #stats; the monthly one's Download button
   // opens #report=2026-11, which opens Stats and downloads that month's PDF.

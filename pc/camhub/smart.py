@@ -63,6 +63,7 @@ import os
 import queue
 import re
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -123,7 +124,9 @@ DEFAULT_CAMERA_SMART = {"parcel": {"enabled": False, "area": []}, "lines": [], "
 SECTIONS = ("faces", "vehicles", "parcels", "bodies", "visitors", "log", "learn", "tracking", "behaviour")
 
 VISIT_GAP = 30          # seconds without a person before a visit is over
-LOOK_EVERY = 1.5        # seconds between face checks during a visit
+LOOK_EVERY = 1.5        # seconds between face checks during a visit (at least)
+FACE_DUTY = 0.35        # face checks (full quality picture + finding faces) take at most this share
+                        # of the time, so a slow PC isn't kept flat out while someone is about
 TRACK_MEMORY = 15       # keep looking for people this long after the last one was seen
 WHAT = ("person", "vehicle", "both")
 PLATE_TRIES = 5         # looks at a stopped vehicle's number plate, until one is clear
@@ -903,7 +906,7 @@ class CameraWatcher:
                           "pace": t.get("pace") if t else None,
                           "height": heights.ratio(o["box"]) if ok and not follow else None})
         if self.hub.look_for_faces(self, v["id"], frame, looks):
-            v["next_look"] = now + LOOK_EVERY
+            v["next_look"] = now + max(LOOK_EVERY, (getattr(self.hub, "face_cost", 0.0) or 0.0) / FACE_DUTY)
 
     @staticmethod
     def _vtrack(v, tid):
@@ -1794,6 +1797,7 @@ class SmartHub:
         self._load_activity()
         self._ensure_section()
         self._jobs = queue.Queue(maxsize=3)
+        self.face_cost = 0.0    # seconds a face check usually takes on this PC (smoothed)
         self._photo_jobs = queue.Queue(maxsize=10)
         self._photo_thread = None
         if start_worker:
@@ -2248,10 +2252,13 @@ class SmartHub:
     def _work(self):
         while True:
             job = self._jobs.get()
+            t0 = time.monotonic()
             try:
                 self.run_face_job(*job)
             except Exception:
                 log.exception("Face check failed")
+            took = time.monotonic() - t0
+            self.face_cost = took if not self.face_cost else self.face_cost * 0.7 + took * 0.3
 
     def run_face_job(self, watcher, visit_id, frame, looks):
         looks = [lk if isinstance(lk, dict) else {"box": lk, "track": None, "body": False} for lk in looks]

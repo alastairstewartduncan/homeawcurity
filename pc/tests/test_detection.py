@@ -112,7 +112,9 @@ def test_still_doubtful_person_does_not_start_recording(tmp_path):
              "moving": cam._moved_in((0.8, 0.2, 0.9, 0.7))}
     sure_still = {**still, "conf": 0.9}
     assert moving["moving"] and not still["moving"]
-    assert [b for _, b in cam._people([moving, still, sure_still])] == [(0.4, 0.2, 0.5, 0.7), (0.8, 0.2, 0.9, 0.7)]
+    # Only the one where something moves counts, however sure the model is about the others
+    # (a parked car or a boat cover taken for a person never moves).
+    assert [b for _, b in cam._people([moving, still, sure_still])] == [(0.4, 0.2, 0.5, 0.7)]
 
 
 def test_biggest_patch_and_focus(tmp_path):
@@ -137,3 +139,45 @@ def test_still_person_keeps_recording_going(tmp_path):
     now = time.monotonic()
     cam._still_person(now, [(0.9, (0.4, 0.2, 0.5, 0.7))])
     assert cam.last_activity == now and cam.last_person[0] == now
+
+
+def test_person_that_never_shifts_becomes_a_fixture(tmp_path):
+    box = (0.6, 0.5, 0.7, 0.9)
+    cam = make_cam(tmp_path, [("person", 0.9, box)])
+    t = 1000.0
+    looks = [cam._fixture(box, t + i * 10) for i in range(6)]
+    assert looks == [False, False, False, True, True, True]
+    # Someone somewhere else still counts.
+    assert cam._fixture((0.1, 0.2, 0.2, 0.6), t + 60) is False
+    # Forgotten after a long time unseen.
+    assert cam._fixture(box, t + 60 + cam.FIXTURE_FORGET + 1) is False
+    # And _detect drops it.
+    cam2 = make_cam(tmp_path, [("person", 0.9, box)])
+    seen = []
+    for _ in range(6):
+        for sp in cam2._spots:
+            sp["first"] -= 30
+        seen.append(len(cam2._detect(FRAME)))
+    assert seen[0] == 1 and seen[-1] == 0
+
+
+def test_detector_cost_is_tracked():
+    finder = FakeFinder([("person", 0.9, (0.1, 0.1, 0.2, 0.5))])
+    d = det_mod.PersonDetector(finder=finder)
+    assert d.cost == 0.0
+    d.detect_all(FRAME, 0.5, 0.5, None)
+    assert d.cost > 0.0
+
+
+def test_smart_rules_only_get_still_people_during_a_visit(tmp_path):
+    cam = make_cam(tmp_path, [])
+    still = {"kind": "person", "conf": 0.8, "box": (0.1, 0.1, 0.2, 0.5), "moving": False}
+    walker = {**still, "moving": True}
+    car = {"kind": "vehicle", "conf": 0.9, "box": (0.5, 0.5, 0.9, 0.9)}
+    # A still "person" on its own: not passed on (vehicles still are).
+    assert cam._for_smart([still, car], 1000.0) == [car]
+    # Someone walks up, then stands still: still looked at for a minute.
+    assert cam._for_smart([walker], 1010.0) == [walker]
+    assert cam._for_smart([still], 1050.0) == [still]
+    assert cam._for_smart([still], 1080.0) == []
+    assert cam._for_smart(None, 1080.0) is None

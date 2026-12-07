@@ -130,6 +130,20 @@ class ObjectFinder:
 
 
 
+_shared = None
+_shared_lock = threading.Lock()
+
+
+def shared():
+    """One ObjectFinder for the whole program (person detection, the wildlife log and the smart
+    rules all use it), so the model is in memory once."""
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            _shared = ObjectFinder()
+        return _shared
+
+
 def _grid(size):
     grids, strides = [], []
     for s in (8, 16, 32):

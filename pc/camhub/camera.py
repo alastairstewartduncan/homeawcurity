@@ -10,6 +10,7 @@ Nothing is written to disk unless a clip is being recorded.
 """
 import collections
 import datetime
+import inspect
 import json
 import logging
 import os
@@ -298,6 +299,17 @@ def sharpness(img):
 
 class Camera:
     ANALYZE_FPS = 5
+    # Movement smaller than the setting, down to this share of it, still gets a look for
+    # people (someone far away moves only a few dots), though only a person found records it.
+    FAINT_SHARE = 0.35
+    FAINT_STREAK = 3
+    # A person found with less certainty than the setting plus this is "doubtful": it only
+    # counts once seen again near the same place within DOUBT_SECONDS (a shadow or a bush
+    # that looks like someone for a moment isn't seen twice), and only starts a recording
+    # if something actually moves where it stands (a statue or a coat on a hook doesn't).
+    SURE_MARGIN = 0.1
+    DOUBT_SECONDS = 4.0
+    STILL_SHARE = 0.03
     LIVE_FPS = 10
     HIRES_REUSE = 0.8     # seconds a full quality picture is reused for
     PHOTO_QUALITY = 90    # JPEG quality of alert photos and recording pictures
@@ -351,6 +363,9 @@ class Camera:
         self._mask_key = None
         self.motion_level = 0.0
         self.motion_x = 0.5         # where across the picture the movement is (0 left, 1 right)
+        self.motion_box = None      # (x1, y1, x2, y2) 0-1: the biggest patch of movement just now
+        self._fg = None             # the last movement map (small picture, 255 where it moved)
+        self._doubts = collections.deque(maxlen=30)   # (time, box) doubtful people seen
         self._quiet_until = 0.0     # ignore motion until then: the camera itself is turning
         self._patrol_pause_until = 0.0
         self._patrol_i = -1
@@ -581,6 +596,7 @@ class Camera:
                 "follow_motion": bool(self.ptz_cfg.get("follow_motion")),
                 "following": self.follower.status() if self.ptz else None,
                 "person_detection": self.detector.available,
+                "person_model": getattr(self.detector, "model", None),
             }
 
     def problem(self):
@@ -845,6 +861,7 @@ class Camera:
             bg = None
             bg_key = None
             streak = 0
+            faint_streak = 0
             last_analyze = 0.0
             last_check = 0.0
             failures = 0
@@ -891,16 +908,21 @@ class Camera:
                     objects = None
                     if turning:
                         # The camera is turning, so everything "moves". Start afresh afterwards.
-                        bg, streak = None, 0
+                        bg, streak, faint_streak = None, 0, 0
                         self.motion_level = 0.0
+                        self._fg = self.motion_box = None
                     elif steering:
                         # We're turning the camera to follow someone: motion can't be measured,
-                        # so just keep looking for them.
-                        bg, streak = None, 0
+                        # so just keep looking for them, and keep recording while they're seen.
+                        bg, streak, faint_streak = None, 0, 0
                         self.motion_level = 0.0
+                        self._fg = self.motion_box = None
                         if self.detector.available and now - last_check >= 0.25:
                             last_check = now
                             objects = self._detect(frame)
+                            people = self._people(objects)
+                            if people:
+                                self._on_motion(frame, now, people)
                     else:
                         if bg is None or key != bg_key:
                             var = float(np.interp(m["sensitivity"], [1, 10], [60, 8]))
@@ -909,24 +931,36 @@ class Camera:
                             streak = 0
                         level = self._motion_level(bg, frame)
                         self.motion_level = level
-                        moving = level >= float(m["min_area_percent"])
+                        need = float(m["min_area_percent"])
+                        moving = level >= need
                         streak = streak + 1 if moving else 0
                         moving = streak >= 2
+                        # Small movement (someone far off) is looked at too, but only records
+                        # if a person is found.
+                        faint = level >= need * self.FAINT_SHARE and self.motion_box is not None
+                        faint_streak = faint_streak + 1 if faint else 0
+                        faint = faint_streak >= self.FAINT_STREAK
                         # Look for people (and vehicles) about once a second while things move,
                         # and also while the smart rules are following someone who stands still.
                         smart = self.smart
-                        want = moving or (smart is not None and smart.wants_detection(now)) or self.follower.active
+                        want = (moving or faint or (smart is not None and smart.wants_detection(now))
+                                or self.follower.active)
                         interval = smart.detect_interval() if smart is not None else 1.0
                         if self.follower.active:
                             interval = 0.25
                         if want and self.detector.available and now - last_check >= interval:
                             last_check = now
-                            objects = self._detect(frame)
+                            objects = self._detect(frame, focus=self.motion_box if (moving or faint) else None)
+                        people = self._people(objects)
                         if moving:
                             self._follow(now)
-                            people = [(o["conf"], o["box"]) for o in objects or []
-                                      if o["kind"] == "person" and not o["ignored"]]
                             self._on_motion(frame, now, people)
+                        elif people and faint:
+                            # Someone far away: the movement was small, but it's a person.
+                            self._on_motion(frame, now, people)
+                        elif people:
+                            # Someone standing still: keep an open recording going while they're there.
+                            self._still_person(now, people)
                     if self.wildlife is not None:
                         try:
                             self.wildlife.tick(now)
@@ -1006,6 +1040,8 @@ class Camera:
         if cols.sum():
             self.motion_x = float((cols * np.arange(len(cols))).sum() / cols.sum() / max(1, len(cols) - 1))
         level = 100.0 * np.count_nonzero(fg) / area
+        self._fg = fg
+        self.motion_box = _biggest_patch(fg)
         # Stats: where in the picture things move (hot spots).
         hook = getattr(self, "on_motion_mask", None)
         if hook is not None and level >= float(self.motion["min_area_percent"]):
@@ -1029,28 +1065,80 @@ class Camera:
         found = self.detector.detect(frame, float(self.motion.get("person_confidence", 0.5)))
         return [d for d in found if not self._in_ignore_zone(d[1])]
 
-    def _detect(self, frame):
+    def _detect(self, frame, focus=None):
         """People and vehicles in the picture: [{"kind", "conf", "box", "ignored"}].
-        "ignored" means standing in an ignore zone."""
+        "ignored" means standing in an ignore zone. focus: where something small moved, looked
+        at closer if nobody is found there at first."""
         conf = float(self.motion.get("person_confidence", 0.5))
         out = []
         moved = self.view.active
         wild = self.wildlife
         every = getattr(self.detector, "detect_all", None)
         if every is not None and wild is not None:
-            found = every(frame, conf, max(0.4, conf), 0.45)
+            extra = {"focus": focus} if focus is not None and _takes_focus(every) else {}
+            found = every(frame, conf, max(0.4, conf), 0.45, **extra)
         else:
-            found = [(k, k, c, b) for k, c, b in self.detector.detect_objects(frame, conf, max(0.4, conf))]
+            some = self.detector.detect_objects
+            extra = {"focus": focus} if focus is not None and _takes_focus(some) else {}
+            found = [(k, k, c, b) for k, c, b in some(frame, conf, max(0.4, conf), **extra)]
+        now = time.monotonic()
+        sure = conf + self.SURE_MARGIN
         for kind, label, c, box in found:
             # Where they are in the camera's usual view, which is what the drawn areas are for.
             home = self.view.box_to_home(box) if moved else box
             o = {"kind": kind, "conf": c, "box": box, "home": home, "ignored": self._in_ignore_zone(home)}
             if kind == "animal":
                 o["label"] = label
+            if kind == "person":
+                o["moving"] = self._moved_in(box)
+                again = self._seen_before(box, now)
+                if c < sure and not self.follower.active and not again:
+                    continue        # a doubtful first sighting: wait to see it again
             out.append(o)
         if wild is not None:
             out = self._sort_animals(frame, out, wild)
         return out
+
+    def _people(self, objects):
+        """[(conf, box)] of the people who count for recording: not in an ignore zone, and
+        either sure, or something moves where they stand."""
+        sure = float(self.motion.get("person_confidence", 0.5)) + self.SURE_MARGIN
+        return [(o["conf"], o["box"]) for o in objects or []
+                if o["kind"] == "person" and not o["ignored"]
+                and (o["conf"] >= sure or o.get("moving", True))]
+
+    def _seen_before(self, box, now):
+        """A person was seen near here moments ago (the same person, seen again). Remembers
+        this sighting for next time."""
+        cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        seen = False
+        for t, b in self._doubts:
+            if now - t > self.DOUBT_SECONDS:
+                continue
+            bx, by = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+            if abs(cx - bx) < 0.12 and abs(cy - by) < 0.12:
+                seen = True
+                break
+        self._doubts.append((now, box))
+        return seen
+
+    def _moved_in(self, box):
+        """Something moved inside box just now. True when motion isn't being measured."""
+        fg = self._fg
+        if fg is None:
+            return True
+        h, w = fg.shape[:2]
+        x1, y1 = int(box[0] * w), int(box[1] * h)
+        x2, y2 = max(x1 + 1, int(np.ceil(box[2] * w))), max(y1 + 1, int(np.ceil(box[3] * h)))
+        part = fg[y1:y2, x1:x2]
+        return part.size > 0 and np.count_nonzero(part) / part.size >= self.STILL_SHARE
+
+    def _still_person(self, now, people):
+        """Someone seen but hardly moving: an open recording carries on, none is started."""
+        self.last_person = (now, people)
+        with self._lock:
+            if self.clip is not None:
+                self.last_activity = max(self.last_activity, now)
 
     def _sort_animals(self, frame, objects, wild):
         """Animals aren't people: "people" that are really an animal are dropped, the animals
@@ -1269,3 +1357,23 @@ class Camera:
     def wait_frame(self, after_id, timeout=2.0):
         with self._frame_cond:
             self._frame_cond.wait_for(lambda: self._frame_id != after_id, timeout=timeout)
+
+
+def _takes_focus(fn):
+    try:
+        return "focus" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _biggest_patch(fg):
+    """The biggest patch of movement in a movement map, as a 0-1 box, or None."""
+    if fg is None or not np.count_nonzero(fg):
+        return None
+    n, _, stats, _ = cv2.connectedComponentsWithStats(cv2.dilate(fg, np.ones((5, 5), np.uint8)), connectivity=8)
+    if n <= 1:
+        return None
+    i = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    x, y, bw, bh = (int(v) for v in stats[i, :4])
+    h, w = fg.shape[:2]
+    return (x / w, y / h, (x + bw) / w, (y + bh) / h)

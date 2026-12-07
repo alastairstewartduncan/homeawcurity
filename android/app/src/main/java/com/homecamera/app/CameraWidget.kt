@@ -85,6 +85,7 @@ class CameraWidget : AppWidgetProvider() {
             val status = JSONObject(request(prefs, "/api/status", "GET", null))
             status.optJSONObject("presence")?.let { savePresence(st, it) }
             saveClimate(st, status.optJSONArray("climate"))
+            saveWeather(st, prefs)
             val cams = status.optJSONArray("cameras")
             if (cams == null || cams.length() == 0) {
                 st.edit().putString(K_ERROR, "No cameras set up yet").apply()
@@ -135,6 +136,9 @@ class CameraWidget : AppWidgetProvider() {
         private const val K_TEMP_NAME = "temp_name"
         private const val K_TEMP_FROST = "temp_frost"
         private const val K_TEMP_AT = "temp_at"
+        private const val K_WX1 = "wx1"
+        private const val K_WX2 = "wx2"
+        private const val K_WARN = "wx_warn"
         private const val PICTURE_FILE = "widget_picture.jpg"
         private const val MAX_WIDTH = 720
 
@@ -193,6 +197,27 @@ class CameraWidget : AppWidgetProvider() {
                 break
             }
             if (!found) e.remove(K_TEMP).remove(K_TEMP_NAME).remove(K_TEMP_FROST).remove(K_TEMP_AT)
+            e.apply()
+        }
+
+        /** Today's weather lines from the PC (an older PC without /api/weather/now shows none). */
+        private fun saveWeather(st: android.content.SharedPreferences, prefs: Prefs) {
+            val e = st.edit()
+            try {
+                val b = JSONObject(request(prefs, "/api/weather/now", "GET", null))
+                val lines = b.optJSONArray("lines")
+                e.putString(K_WX1, lines?.optString(0, "") ?: "")
+                    .putString(K_WX2, if ((lines?.length() ?: 0) > 1) lines!!.optString(1, "") else "")
+                    .putString(K_WARN, b.optString("warning", ""))
+                // Let the PC's fresher reading (with frost) win over the one in /api/status.
+                if (!b.isNull("temperature")) {
+                    e.putFloat(K_TEMP, b.optDouble("temperature").toFloat())
+                        .putBoolean(K_TEMP_FROST, b.optBoolean("frosty", false))
+                }
+            } catch (ex: Exception) {
+                Log.d(TAG, "No weather: ${ex.message}")
+                e.remove(K_WX1).remove(K_WX2).remove(K_WARN)
+            }
             e.apply()
         }
 
@@ -325,6 +350,21 @@ class CameraWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.w_temp, View.GONE)
             }
 
+            val wx1 = st.getString(K_WX1, "") ?: ""
+            val wx2 = st.getString(K_WX2, "") ?: ""
+            val warn = st.getString(K_WARN, "") ?: ""
+            if (wx1.isEmpty() && wx2.isEmpty() && warn.isEmpty()) {
+                v.setViewVisibility(R.id.w_weather, View.GONE)
+            } else {
+                v.setViewVisibility(R.id.w_weather, View.VISIBLE)
+                v.setTextViewText(R.id.w_warn, warn)
+                v.setViewVisibility(R.id.w_warn, if (warn.isEmpty()) View.GONE else View.VISIBLE)
+                v.setTextViewText(R.id.w_wx1, wx1)
+                v.setViewVisibility(R.id.w_wx1, if (wx1.isEmpty()) View.GONE else View.VISIBLE)
+                v.setTextViewText(R.id.w_wx2, wx2)
+                v.setViewVisibility(R.id.w_wx2, if (wx2.isEmpty()) View.GONE else View.VISIBLE)
+            }
+
             val alertText = st.getString(K_ALERT_TEXT, "") ?: ""
             val alertAt = st.getLong(K_ALERT_AT, 0)
             v.setTextViewText(
@@ -339,6 +379,7 @@ class CameraWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_alert_box, MonitorService.openApp(context, clip.ifEmpty { null }))
             v.setOnClickPendingIntent(R.id.w_refresh, broadcast(context, ACTION_REFRESH, 1))
             v.setOnClickPendingIntent(R.id.w_temp, broadcast(context, ACTION_REFRESH, 1))
+            v.setOnClickPendingIntent(R.id.w_weather, MonitorService.openApp(context, null))
             v.setOnClickPendingIntent(R.id.w_mode, broadcast(context, ACTION_MODE, 2))
             v.setOnClickPendingIntent(R.id.w_camera_box, broadcast(context, ACTION_NEXT_CAMERA, 3))
             manager.updateAppWidget(ids, v)

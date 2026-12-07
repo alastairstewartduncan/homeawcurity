@@ -28,7 +28,7 @@ import numpy as np
 from . import perf, privacy
 from .follow import Follower
 from .tamper import TamperWatch
-from .tsbuffer import PreRollBuffer, TsPacketizer, TsStream
+from .tsbuffer import PreRollBuffer, TsPacketizer, TsStream, count_pictures
 from .viewmotion import FULL_FRAME, ViewTracker, project_masks
 
 log = logging.getLogger("camhub.camera")
@@ -1262,14 +1262,11 @@ class Camera:
                 gops = gops[-2:]
             else:
                 gops = gops[-1:]
-            data = self.ts.headers() + b"".join(bytes(g[1]) for g in gops)
-        cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0", "-an",
-               "-vf", "select='not(mod(n\\,3))'", "-fps_mode", "vfr",
-               "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "pipe:1"]
-        try:
-            out = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout,
-                                 creationflags=NO_WINDOW).stdout
-        except (OSError, subprocess.TimeoutExpired):
+            body = b"".join(bytes(g[1]) for g in gops)
+            data = self.ts.headers() + body
+            total = count_pictures(body, self.ts.video_pid)
+        out = self._hires_jpegs(data, total, timeout)
+        if out is None:
             return None
         starts = [m.start() for m in re.finditer(b"\xff\xd8\xff", out)]
         if not starts:
@@ -1298,6 +1295,35 @@ class Camera:
         if img is None:
             return None
         return privacy.apply_to_frame(img, self.privacy_recent())
+
+    HIRES_KEEP = 15    # only the last this many pictures are made into JPEGs (every third of them)
+
+    @staticmethod
+    def _hires_select(total, keep):
+        """The ffmpeg picture filter: every third picture, and only of the last `keep` when we
+        know how many there are. Every picture from the keyframe on has to be decoded anyway,
+        but making each one into a full size JPEG costs about a third as much again."""
+        if total and total > keep:
+            first = total - keep
+            return f"select='gte(n\\,{first})*not(mod(n-{first}\\,3))'"
+        return "select='not(mod(n\\,3))'"
+
+    def _hires_jpegs(self, data, total, timeout):
+        """Decodes the held main stream into JPEGs (bytes, one after another), or None."""
+        def run(select):
+            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0", "-an",
+                   "-vf", select, "-fps_mode", "vfr",
+                   "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "pipe:1"]
+            try:
+                return subprocess.run(cmd, input=data, capture_output=True, timeout=timeout,
+                                      creationflags=NO_WINDOW).stdout
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+        out = run(self._hires_select(total, self.HIRES_KEEP))
+        if not out and total and total > self.HIRES_KEEP:
+            # Counted wrong (a camera that splits pictures over packets): make them all instead.
+            out = run(self._hires_select(None, self.HIRES_KEEP))
+        return out
 
     def photo_jpeg(self, boxes=None, quality=None, timeout=8):
         """A full quality photo from the main stream as a JPEG, with boxes (0 to 1) marked on

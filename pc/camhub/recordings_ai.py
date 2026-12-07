@@ -14,7 +14,7 @@ import re
 import threading
 import time
 
-from . import ai
+from . import ai, quiet
 
 log = logging.getLogger("camhub.recordings_ai")
 
@@ -122,12 +122,14 @@ class RecordingAI:
         return self._q.qsize()
 
     def _work(self):
+        quiet.background_thread()
         while not self._stop.is_set():
             try:
                 clip_id = self._q.get(timeout=1)
             except queue.Empty:
                 continue
             try:
+                quiet.wait_until_quiet(self.hub, self._stop, "describing recordings")
                 self.describe(clip_id)
             except ai.AIError as e:
                 log.warning("Couldn't describe %s: %s", clip_id, e)

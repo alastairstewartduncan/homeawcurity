@@ -25,7 +25,7 @@ import subprocess
 import threading
 import time
 
-from . import privacy
+from . import privacy, quiet
 
 log = logging.getLogger("camhub.shrink")
 
@@ -93,9 +93,10 @@ def encode_cmd(src, dst, size="full"):
 
 
 class Shrinker:
-    def __init__(self, config, storage, busy=None):
+    def __init__(self, config, storage, busy=None, hub=None):
         self.config = config
         self.storage = storage
+        self.hub = hub     # for how busy the PC is (quiet.py): shrinking waits for a quieter time
         self.busy = busy or (lambda clip_id: False)   # True while a clip is still being written
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -271,6 +272,9 @@ class Shrinker:
                 break
             if self.busy(clip_id):
                 continue
+            if self.hub is not None and quiet.busy(self.hub):
+                log.info("The PC is busy, so shrinking recordings waits for a quieter time")
+                break
             if self.shrink(clip_id, base):
                 done += 1
             if (limit and done >= limit) or time.monotonic() - started > budget_seconds:

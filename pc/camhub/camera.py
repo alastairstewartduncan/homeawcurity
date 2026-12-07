@@ -377,6 +377,7 @@ class Camera:
         self._fg = None             # the last movement map (small picture, 255 where it moved)
         self._doubts = collections.deque(maxlen=30)   # (time, box) doubtful people seen
         self._spots = []            # [{"box", "first", "last", "looks"}] "people" that never shift
+        self._moving_person_at = -1e9   # when a person last moved (for the smart rules)
         self._quiet_until = 0.0     # ignore motion until then: the camera itself is turning
         self._patrol_pause_until = 0.0
         self._patrol_i = -1
@@ -989,7 +990,7 @@ class Camera:
                             log.exception("[%s] Following failed", self.id)
                     if self.smart is not None:
                         try:
-                            self.smart.on_frame(frame, now, streak >= 2, objects, turning, follow=steering)
+                            self.smart.on_frame(frame, now, streak >= 2, self._for_smart(objects, now), turning, follow=steering)
                         except Exception:
                             log.exception("[%s] Smart detection failed", self.id)
                 if is_file:
@@ -1123,6 +1124,24 @@ class Camera:
         car's shape or a boat cover that the model takes for a person doesn't)."""
         return [(o["conf"], o["box"]) for o in objects or []
                 if o["kind"] == "person" and not o["ignored"] and o.get("moving", True)]
+
+    # A visit stays "on" for the smart rules this long after a person last moved, so someone
+    # who walks up and then stands still at the door is still looked at.
+    VISIT_STILL = 60.0
+
+    def _for_smart(self, objects, now):
+        """The smart rules (faces, visitors, loitering) only get people who move, or who stand
+        still during a visit that began with someone moving. A still "person" on its own (a
+        jittery box at night, a shape in a hedge) would otherwise keep them looking, and each
+        face look decodes a full 5MP picture."""
+        if not objects:
+            return objects
+        if any(o["kind"] == "person" and o.get("moving", True) for o in objects):
+            self._moving_person_at = now
+            return objects
+        if now - self._moving_person_at < self.VISIT_STILL:
+            return objects
+        return [o for o in objects if o["kind"] != "person" or o.get("moving", True)]
 
     def _fixture(self, box, now):
         """True if box is a "person" that has stayed in exactly the same place (see FIXTURE_*).

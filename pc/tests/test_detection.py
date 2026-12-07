@@ -167,3 +167,17 @@ def test_detector_cost_is_tracked():
     assert d.cost == 0.0
     d.detect_all(FRAME, 0.5, 0.5, None)
     assert d.cost > 0.0
+
+
+def test_smart_rules_only_get_still_people_during_a_visit(tmp_path):
+    cam = make_cam(tmp_path, [])
+    still = {"kind": "person", "conf": 0.8, "box": (0.1, 0.1, 0.2, 0.5), "moving": False}
+    walker = {**still, "moving": True}
+    car = {"kind": "vehicle", "conf": 0.9, "box": (0.5, 0.5, 0.9, 0.9)}
+    # A still "person" on its own: not passed on (vehicles still are).
+    assert cam._for_smart([still, car], 1000.0) == [car]
+    # Someone walks up, then stands still: still looked at for a minute.
+    assert cam._for_smart([walker], 1010.0) == [walker]
+    assert cam._for_smart([still], 1050.0) == [still]
+    assert cam._for_smart([still], 1080.0) == []
+    assert cam._for_smart(None, 1080.0) is None

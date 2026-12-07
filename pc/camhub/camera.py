@@ -24,7 +24,7 @@ import time
 import cv2
 import numpy as np
 
-from . import privacy
+from . import perf, privacy
 from .follow import Follower
 from .tamper import TamperWatch
 from .tsbuffer import PreRollBuffer, TsPacketizer, TsStream
@@ -665,6 +665,7 @@ class Camera:
                     break
                 now = time.monotonic()
                 self.last_packet_at = now
+                perf.note_video(self.id, len(data), self.clip is not None)
                 with self._lock:
                     self.preroll.seconds = self.motion["pre_seconds"]
                     for pkt in packets.feed(data):

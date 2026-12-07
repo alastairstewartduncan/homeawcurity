@@ -354,6 +354,20 @@ PC: nothing is sent anywhere.
   choose 7 to 365), and you can delete one entry, everything about one person or plate, or the
   whole log. People need *Recognise faces* on; plates work on their own and don't send alerts.
 
+## Server performance
+
+The **Server** tab (on phones: Stats > System health > Server performance) shows how hard the PC and
+the recorder are working. At the top it says whether things are running smoothly, working hard or
+struggling, and why. Below that, live numbers refreshed every 5 seconds with the last 15 minutes as a
+small graph: the PC's processor, memory and temperature, the recorder's own processor and memory, video
+coming in from the cameras and going into recordings, how long person detection takes per picture, how
+quickly the viewer answers, and disk space free. Then each camera's pictures a second and video rate.
+
+History graphs cover the last hour, 24 hours, 7 days, 30 days or year, with averages and peaks.
+Readings are kept in `stats/perf.db` (each minute for 8 days, each hour for 400 days).
+**What's using the PC?** lists the programs using the most processor and memory right now, marking
+the ones that belong to this app. Nothing is sent anywhere.
+
 ## Stats, and the weekly and monthly reports
 
 The **Stats** tab (on a phone: **Who's been > Stats**) shows, for the last 7, 30 or 90 days:

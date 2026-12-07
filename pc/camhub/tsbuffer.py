@@ -124,6 +124,21 @@ class TsStream:
         return (self.pat or b"") + (self.pmt or b"")
 
 
+def count_pictures(data, video_pid):
+    """How many video pictures the TS bytes hold: each picture starts a new PES packet on the
+    video PID (cameras send one picture per PES packet). None if it can't be told."""
+    if video_pid is None:
+        return None
+    n = 0
+    view = memoryview(data)
+    for i in range(0, len(data) - PACKET + 1, PACKET):
+        if view[i] != SYNC:
+            return None      # not lined up on packets: can't count
+        if view[i + 1] & 0x40 and ((view[i + 1] & 0x1F) << 8 | view[i + 2]) == video_pid:
+            n += 1
+    return n
+
+
 class PreRollBuffer:
     """Keeps the last `seconds` of stream in memory, starting on a keyframe."""
 

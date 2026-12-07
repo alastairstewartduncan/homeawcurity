@@ -527,6 +527,16 @@
     }
   }).observe(tab, {attributes: true, attributeFilter: ['class']});
 
+  // The page hidden (app in the background, tab behind others): no live video until it's back.
+  document.addEventListener('visibilitychange', () => {
+    if (!s.on) return;
+    if (document.hidden) {
+      qa('.gv-tile img', tiles).forEach(img => { if (/live\.mjpg/.test(img.getAttribute('src') || '')) img.removeAttribute('src'); });
+    } else if (liveTabOpen()) {
+      if (s.head == null) showLive(); else sync(true);
+    }
+  });
+
   // Shows the Each camera / Grid choice once there's more than one camera.
   function onStatus() {
     const many = cams().length > 1;

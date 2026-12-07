@@ -61,7 +61,7 @@ class Hub:
         self.backup = Backup(config, self.storage, self.events)
         # Older recordings are made smaller after a few days (shrink.py).
         from .shrink import Shrinker
-        self.shrinker = Shrinker(config, self.storage, busy=self._clip_busy)
+        self.shrinker = Shrinker(config, self.storage, busy=self._clip_busy, hub=self)
         self.detector = PersonDetector()
         # Smart alerts: strangers and family, your cars, parcels, lines and loitering.
         from .smart import SmartHub

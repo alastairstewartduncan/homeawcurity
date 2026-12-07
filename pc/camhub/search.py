@@ -32,6 +32,7 @@ import time
 
 import numpy as np
 
+from . import quiet
 from .detector import MODEL_DIR
 
 log = logging.getLogger("camhub.search")
@@ -257,6 +258,9 @@ class ClipModel:
 
 # ---- picking pictures from a recording ----------------------------------------------------------
 
+SEEK_GAP = 15   # pictures: further than this ahead, seek instead of reading through
+
+
 def clip_pictures(path, count=FRAMES_PER_CLIP, max_width=1920):
     """A few pictures spread through a recording: [(seconds into it, BGR picture)]."""
     import cv2
@@ -282,6 +286,11 @@ def clip_pictures(path, count=FRAMES_PER_CLIP, max_width=1920):
         spots = sorted({int(total * (i + 0.5) / count) for i in range(count)}) if total else []
         n = 0
         for pos in spots:
+            if pos - n > 2 * SEEK_GAP:
+                # Jump near it rather than decode every picture on the way: a full quality
+                # recording costs seconds of processor time to read through.
+                cap.set(cv2.CAP_PROP_POS_FRAMES, pos)
+                n = pos
             while n < pos:
                 if not cap.grab():
                     break
@@ -420,6 +429,7 @@ class ClipSearch:
                 self.add(e["clip"])
 
     def _work(self):
+        quiet.background_thread()
         # Wait a little first, so the cameras are up before the model loads.
         if self._stop.wait(90):
             return
@@ -441,6 +451,7 @@ class ClipSearch:
                 if self.is_indexed(clip_id):
                     self._queued.discard(clip_id)
                     continue
+                quiet.wait_until_quiet(self.hub, self._stop, "search indexing")
                 try:
                     self.index_clip(clip_id)
                 except Exception as e:

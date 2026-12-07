@@ -31,7 +31,7 @@ import time
 
 import numpy as np
 
-from . import glance
+from . import glance, quiet
 
 log = logging.getLogger("camhub.captions")
 
@@ -385,6 +385,7 @@ class Captioner:
                 self.schedule(e["clip"])
 
     def _work(self):
+        quiet.background_thread()
         if self._stop.wait(120):
             return
         next_backfill = 0.0

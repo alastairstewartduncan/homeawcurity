@@ -1409,6 +1409,19 @@ function openFromHash() {
 }
 window.addEventListener('hashchange', () => { lastLinkAt = Date.now(); openFromHash(); });
 
+// No live video while the page can't be seen (the app in the background, a browser tab behind
+// others, a PC screen locked): the PC stops making pictures for it, and the phone saves data.
+document.addEventListener('visibilitychange', () => {
+  const grid = window.gridActive && window.gridActive();
+  if (grid) return;     // grid.js looks after its own pictures
+  const open = !$('#tab-live').classList.contains('hidden');
+  $$('#live img').forEach(img => {
+    if (!img.dataset.src) return;
+    if (document.hidden) img.removeAttribute('src');
+    else if (open && !img.getAttribute('src')) img.src = img.dataset.src + '?t=' + Date.now();
+  });
+});
+
 // Phones: coming back to the app after 5 minutes or more opens on the live picture again,
 // unless a notification tap or link is opening something else.
 let lastLinkAt = 0, hiddenAt = 0;

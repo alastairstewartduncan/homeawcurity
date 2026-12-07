@@ -33,6 +33,7 @@
       <span class="hs-badge" aria-hidden="true"></span>
       <div class="hs-text"><h1 class="hs-head"></h1><p class="hs-detail"></p></div>
       <div class="hs-actions">
+        <div class="hs-climate hidden"></div>
         <button class="hs-seen hidden" title="Mark every alert here as seen">Mark all seen</button>
         <button class="hs-more icon-btn ghost hidden" aria-expanded="true" aria-label="Show or hide the list" title="Show or hide the list">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -78,6 +79,7 @@
       : '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>';
     $('.hs-head', box).textContent = H.headline;
     $('.hs-detail', box).textContent = H.detail + (H.away && !check ? ' Everyone is out, alerts are on.' : '');
+    drawClimate();
     const list = $('.hs-checks', box);
     const checks = H.checks || [];
     // On phones the list starts folded so the live picture stays the main thing; tap the arrow to open it.
@@ -116,6 +118,45 @@
         });
       }
     }
+  }
+
+  // ---------- garden temperature (Sonoff sensors), tap for the graphs on Stats ----------
+  const THERMO = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/></svg>';
+  const SNOW = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/></svg>';
+  function drawClimate() {
+    const el = $('.hs-climate', box);
+    const list = (H.climate || []).filter(c => c.temperature != null || c.humidity != null);
+    el.classList.toggle('hidden', !list.length);
+    el.innerHTML = '';
+    const deg = (v) => `${Number(v).toFixed(1)}°`;
+    for (const c of list) {
+      const old = c.age > 30 * 60;
+      const b = document.createElement('button');
+      b.className = 'hs-temp' + (c.frosty ? ' frosty' : '') + (old ? ' old' : '');
+      const bits = [];
+      if (c.humidity != null) bits.push(`${Math.round(c.humidity)}%`);
+      if (c.low != null && c.high != null) bits.push(`${deg(c.low)} to ${deg(c.high)} today`);
+      if (old) bits.push('at ' + new Date(c.t * 1000).toTimeString().slice(0, 5));
+      b.title = `${c.name}: ${c.temperature != null ? deg(c.temperature) + 'C' : ''}${c.frosty ? ', frost' : ''}. Tap for the graph.`;
+      b.innerHTML = `${c.frosty ? SNOW : THERMO}
+        <span class="ht-text"><b>${c.temperature != null ? e(deg(c.temperature)) + '<small>C</small>' : '–'}</b>
+          <span class="ht-sub">${e(c.name)}${bits.length ? ' · ' + e(bits.join(' · ')) : ''}</span></span>`;
+      b.addEventListener('click', openGarden);
+      el.appendChild(b);
+    }
+  }
+
+  function openGarden() {
+    showTab('stats');
+    window.scrollPageTop && window.scrollPageTop();
+    // Stats draws itself after loading, so wait for the garden card to appear.
+    let tries = 0;
+    const find = () => {
+      const card = document.querySelector('#tab-stats .st-garden');
+      if (card) { card.scrollIntoView({behavior: 'smooth', block: 'start'}); return; }
+      if (++tries < 20) setTimeout(find, 250);
+    };
+    setTimeout(find, 150);
   }
 
   function openThing(c) {

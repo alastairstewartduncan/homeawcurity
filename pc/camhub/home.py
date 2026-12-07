@@ -271,7 +271,18 @@ class Home:
         else:
             detail = "Nothing has happened today."
         return {"date": day, "state": "check" if n else "quiet", "headline": headline, "detail": detail,
-                "checks": checks, "events": events, "away": self._away()}
+                "checks": checks, "events": events, "away": self._away(), "climate": self._climate()}
+
+    def _climate(self):
+        """Garden temperature (Sonoff sensors) shown on the status card."""
+        cl = getattr(self.hub, "climate", None)
+        if cl is None:
+            return []
+        try:
+            return cl.current()
+        except Exception as err:
+            log.debug("No garden temperature: %s", err)
+            return []
 
 
 def add_routes(app, hub):

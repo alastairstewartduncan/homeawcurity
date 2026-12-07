@@ -10,6 +10,7 @@ It goes off once when the temperature drops below frost_below, as a health alert
 phones), and clears when it is back 1°C above. It also sends a "frost" event, so smart home rules
 can use it too.
 """
+import datetime
 import logging
 import os
 import sqlite3
@@ -188,6 +189,38 @@ class Climate:
                     for d in (self.hub.home_links.data["devices"] if getattr(self.hub, "home_links", None) else [])
                     if "off" in _actions(d)]
         return {"sensors": out, "settings": self.settings, "switches": switches, "hours": hours}
+
+    def current(self):
+        """The reading now for each sensor, with today's low and high, for the home screen."""
+        now = int(self.clock())
+        day = datetime.datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0)
+        since = int(day.timestamp())
+        out = []
+        for dev in self.sensors():
+            latest = self.latest.get(dev["id"])
+            with self._lock:
+                rows = [r for r in self._buffer if r[1] == dev["id"]]
+                if not latest:
+                    # Just restarted: use the last saved reading if it's recent.
+                    r = self.db.execute("SELECT t, temperature, humidity FROM climate WHERE device = ? "
+                                        "AND t >= ? ORDER BY t DESC LIMIT 1",
+                                        (dev["id"], now - 6 * 3600)).fetchone()
+                    if rows and (not r or rows[-1][0] >= r[0]):
+                        r = (rows[-1][0], rows[-1][2], rows[-1][3])
+                    if r:
+                        latest = {"t": r[0], "temperature": r[1], "humidity": r[2]}
+                lo, hi = self.db.execute("SELECT MIN(temperature), MAX(temperature) FROM climate "
+                                         "WHERE device = ? AND t >= ?", (dev["id"], since)).fetchone()
+            temps = [r[2] for r in rows if r[0] >= since and r[2] is not None]
+            temps += [v for v in (lo, hi) if v is not None]
+            if not latest or latest.get("temperature") is None and latest.get("humidity") is None:
+                continue
+            out.append({"id": dev["id"], "name": dev.get("name") or "Sonoff", "t": latest["t"],
+                        "age": max(0, now - int(latest["t"])),
+                        "temperature": _r(latest.get("temperature")), "humidity": _r(latest.get("humidity"), 0),
+                        "low": _r(min(temps)) if temps else None, "high": _r(max(temps)) if temps else None,
+                        "frosty": dev["id"] in self.frosty})
+        return out
 
     # ---- running -------------------------------------------------------------------------
 

@@ -84,3 +84,24 @@ def test_frost_event_for_rules():
     from camhub.homelinks import event_keys
 
     assert event_keys({"type": "frost"}) == {"frost"}
+
+
+def test_current_reading_for_home_screen(tmp_path):
+    rs = [{"on": True, "temperature": t, "humidity": 70} for t in (4.0, 2.5, 6.0)]
+    cl, hub, _, _, now = make(tmp_path, rs)
+    assert cl.current() == []
+    for _ in range(3):
+        cl.sample()
+        now[0] += 60
+    c = cl.current()[0]
+    assert c["name"] == "Garden" and c["temperature"] == 6.0 and c["humidity"] == 70
+    assert c["low"] == 2.5 and c["high"] == 6.0 and c["age"] == 60 and c["frosty"] is False
+    # After a restart it uses the last saved reading.
+    cl.flush()
+    cl.latest.clear()
+    c = cl.current()[0]
+    assert c["temperature"] == 6.0 and c["low"] == 2.5
+    # Too old: nothing shown.
+    cl.latest.clear()
+    now[0] += 7 * 3600
+    assert cl.current() == []

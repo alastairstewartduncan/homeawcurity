@@ -119,3 +119,19 @@
   .tv-date { display: none; }
 }
 .hs-checks .swipe-wrap { border-radius: 12px; list-style: none; }
+
+/* Phones open on the live picture: the camera comes first, then what to check,
+   then doors and the latest recordings. (.live-layout's own children join the column.) */
+@media (max-width: 760px) {
+  #tab-live:not(.hidden) { display: flex; flex-direction: column; }
+  #tab-live > .live-layout { display: contents; }
+  #tab-live .live-bar { order: 1; margin-bottom: 8px; }
+  #tab-live #live, #tab-live #grid-view { order: 2; margin-bottom: 12px; }
+  /* TV mode is for a spare screen, not the phone: with one camera the bar above the picture goes. */
+  #tab-live .live-bar .tvmode-btn { display: none; }
+  #tab-live .live-bar:has(.view-seg.hidden) { display: none; }
+  #tab-live > .home-status { order: 3; }
+  #tab-live > .doors-strip { order: 4; }
+  #tab-live > .health-banner { order: 5; }
+  #tab-live .live-events { order: 6; }
+}

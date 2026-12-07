@@ -667,6 +667,9 @@ def create_app(hub):
     if getattr(hub, "config", None) is not None:
         from .assistant import add_routes as add_assistant_routes
         add_assistant_routes(app, hub)
+        # Ask AI: the security agent, which looks things up across the app itself (agent.py).
+        from .agent import add_routes as add_agent_routes
+        add_agent_routes(app, hub)
     if getattr(hub, "tv", None):
         from .tv import add_routes as add_tv_routes
         add_tv_routes(app, hub)

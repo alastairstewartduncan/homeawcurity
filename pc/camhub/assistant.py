@@ -96,6 +96,9 @@ HELP = ("Ask me about what the cameras saw, in your own words. For example: \"Wh
 SUGGESTIONS = ["Who came to the door today?", "Any parcels today?", "What happened last night?",
                "Cars yesterday", "Anything worth a look this week?", "Summarise today"]
 
+# With the AI agent on (agent.py), Ask can take on anything in the app.
+AGENT_SUGGESTIONS = ["What happened today?", "Who was at the door last?", "Is anyone outside right now?",
+                     "How is the PC doing?", "How do motion zones work?", "Anything worth a look this week?"]
 
 # ---- reading the question ------------------------------------------------------------------
 
@@ -1036,6 +1039,13 @@ class EveningSummary:
 
 # ---- web routes ---------------------------------------------------------------------------
 
+def _agent_state(hub):
+    """Whether Ask is answered by the AI security agent (agent.py) and with which model."""
+    agent = getattr(hub, "agent", None)
+    src = agent.source() if agent is not None else None
+    return {"on": bool(src), "model": (src or {}).get("model") or ""}
+
+
 def add_routes(app, hub):
     import asyncio
 
@@ -1048,8 +1058,9 @@ def add_routes(app, hub):
                              "evening": hub.config.data.get("assistant", {}).get("evening")},
                 "evening": evening.latest() if evening is not None else None,
                 "stories": [dict(r, when=_fmt_time(r.get("start"), now)) for r in recent[:20]],
-                "suggestions": SUGGESTIONS,
-                "search": bool(getattr(getattr(hub, "search", None), "available", False))}
+                "suggestions": AGENT_SUGGESTIONS if _agent_state(hub)["on"] else SUGGESTIONS,
+                "search": bool(getattr(getattr(hub, "search", None), "available", False)),
+                "agent": _agent_state(hub)}
 
     @app.get("/api/assistant")
     def assistant_state():

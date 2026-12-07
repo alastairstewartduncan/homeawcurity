@@ -7,11 +7,13 @@ Each "AI source" in Settings is a dict:
 needs installing on the PC.
 """
 import base64
+import contextlib
 import json
 import logging
 import re
 import urllib.error
 import urllib.parse
+import threading
 import urllib.request
 
 log = logging.getLogger("camhub.ai")
@@ -25,12 +27,88 @@ KINDS = {
     "gemini": {"label": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
                "model": "gemini-2.0-flash", "needs_key": True},
     "ollama": {"label": "Ollama (runs on your own PC)", "base_url": "http://localhost:11434",
-               "model": "qwen3-vl:8b", "needs_key": False},
+               "model": "qwen3-vl:8b-instruct", "needs_key": False},
     "openai_compatible": {"label": "Other (OpenAI-compatible: LM Studio, OpenRouter, Groq...)",
                           "base_url": "http://localhost:1234/v1", "model": "", "needs_key": False},
 }
 
 TIMEOUT = 90
+OLLAMA_IMAGE_WIDTH = 1024   # wider pictures cost the model minutes on a PC without a graphics card
+
+# A model on this PC (Ollama) answers one request at a time. While someone is waiting for an answer
+# (Ask AI, Try it), background work (recording descriptions, agents) holds back so it doesn't queue
+# in front of them. foreground() marks the calls a person is waiting for.
+_fg_count = 0
+_fg_cv = threading.Condition()
+_fg_local = threading.local()
+
+
+@contextlib.contextmanager
+def foreground():
+    global _fg_count
+    with _fg_cv:
+        _fg_count += 1
+    _fg_local.on = getattr(_fg_local, "on", 0) + 1
+    try:
+        yield
+    finally:
+        _fg_local.on -= 1
+        with _fg_cv:
+            _fg_count -= 1
+            _fg_cv.notify_all()
+
+
+def wait_for_foreground(limit=600):
+    """Background callers wait (up to `limit` seconds) while a person is waiting on the local model."""
+    if getattr(_fg_local, "on", 0):
+        return
+    with _fg_cv:
+        _fg_cv.wait_for(lambda: _fg_count == 0, timeout=limit)
+
+
+_ollama_lock = threading.Lock()
+BUSY_WAIT = 900   # how long background work waits its turn before giving up on this one
+
+
+@contextlib.contextmanager
+def ollama_turn():
+    """One request to the model on this PC at a time, so each one's time limit only counts while
+    it's actually being answered (not while it waits behind others). Background work waits for
+    anyone asking a question first, and gives up if it waits too long."""
+    fg = getattr(_fg_local, "on", 0)
+    if not fg:
+        wait_for_foreground()
+    if not _ollama_lock.acquire(timeout=-1 if fg else BUSY_WAIT):
+        raise AIError("The AI model on this PC was busy for too long, so this was skipped.")
+    try:
+        yield
+    finally:
+        _ollama_lock.release()
+
+
+def strip_thinking(text):
+    """Thinking models write their reasoning in <think> tags first; only the answer is wanted.
+    If the reasoning never finished (it ran out of room), there is no answer."""
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    text = text.split("</think>")[-1]
+    if "<think>" in text:
+        text = text.split("<think>")[0]
+    return text.strip()
+
+
+def _shrink(jpg, width=OLLAMA_IMAGE_WIDTH):
+    try:
+        import cv2
+        import numpy as np
+        img = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+        if img is None or img.shape[1] <= width:
+            return jpg
+        h = round(img.shape[0] * width / img.shape[1])
+        ok, buf = cv2.imencode(".jpg", cv2.resize(img, (width, h), interpolation=cv2.INTER_AREA),
+                               [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return buf.tobytes() if ok else jpg
+    except Exception:
+        return jpg
 
 
 class AIError(Exception):
@@ -142,6 +220,8 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
         return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", [])).strip()
 
     if kind == "ollama":
+        if pics:
+            pics = [base64.b64encode(_shrink(i)).decode() for i in images if i]
         msgs = []
         if system:
             msgs.append({"role": "system", "content": system})
@@ -149,9 +229,10 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
         if pics:
             msg["images"] = pics
         msgs.append(msg)
-        j = _post(url + "/api/chat", {"model": model, "messages": msgs, "stream": False,
-                                      "options": {"num_predict": max_tokens}}, {}, timeout=timeout or 300)
-        return (j.get("message") or {}).get("content", "").strip()
+        with ollama_turn():
+            j = _post(url + "/api/chat", {"model": model, "messages": msgs, "stream": False, "keep_alive": "30m",
+                                          "options": {"num_predict": max_tokens}}, {}, timeout=timeout or 300)
+        return strip_thinking((j.get("message") or {}).get("content", ""))
 
     # OpenAI and everything compatible with it.
     content = [{"type": "text", "text": prompt}] + [

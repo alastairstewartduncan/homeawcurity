@@ -54,3 +54,12 @@
   .as-suggest { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .as-suggest .chip { flex: none; }
 }
+/* Ask AI agent: what it's doing while it works, and how it found the answer. */
+.as-live-steps { align-self: flex-start; display: grid; gap: 3px; margin: -4px 0 0 4px; font-size: 12.5px; color: var(--muted); }
+.as-live-steps p { margin: 0; }
+.as-live-steps p.done::before { content: "✓ "; color: var(--ok, var(--accent)); }
+.as-live-steps p.now::before { content: "• "; color: var(--accent); }
+.as-msg p + p { margin-top: 8px; }
+.as-steps { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.as-steps summary { cursor: pointer; }
+.as-steps p { margin: 4px 0 0 12px; }

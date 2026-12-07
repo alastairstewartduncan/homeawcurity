@@ -8,7 +8,7 @@
   const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const q = (s, el) => el.querySelector(s);
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/><path d="M8.5 8.5h7M8.5 11.5h4.5"/></svg>';
-  let data = null, wrap = null, busy = false;
+  let data = null, wrap = null, busy = false, steps = [];
   let chat = [];
   try { chat = JSON.parse(sessionStorage.getItem('asd-chat') || '[]'); } catch (e) { chat = []; }
   const keep = () => { try { sessionStorage.setItem('asd-chat', JSON.stringify(chat.slice(-30))); } catch (e) { /* private window */ } };
@@ -16,7 +16,7 @@
   // The section and the Ask button in the top bar.
   const section = h('<section id="tab-assistant" class="hidden"><div class="assistant" id="assistant"></div></section>');
   $('main').appendChild(section);
-  const btn = h(`<button class="tv-btn ghost ask-btn" title="Ask about what the cameras saw" aria-label="Ask">${ICON}<span>Ask</span></button>`);
+  const btn = h(`<button class="tv-btn ghost ask-btn" title="Ask AI about anything in the app" aria-label="Ask AI">${ICON}<span>Ask AI</span></button>`);
   $('.header-right').prepend(btn);
   btn.addEventListener('click', () => open());
 
@@ -51,14 +51,27 @@
     const list = q('.as-chat', wrap);
     list.innerHTML = '';
     if (!chat.length) {
-      list.appendChild(h(`<div class="as-hello">
+      const ag = data && data.agent && data.agent.on;
+      list.appendChild(h(ag ? `<div class="as-hello">
+        <p><b>Ask AI about anything in the app.</b></p>
+        <p class="muted">What happened, what's in a recording, people and cars, the settings, how something works,
+          PC health and more. For example "What was the man at the door at 2pm carrying?", "Why didn't I get an
+          alert last night?" or "How full is the disk?". The AI runs on your PC (${esc(data.agent.model)}), so
+          nothing leaves the house.</p></div>` : `<div class="as-hello">
         <p><b>Ask about anything the cameras saw.</b></p>
         <p class="muted">For example "Who came to the door today?", "Show me the van from Tuesday" or
-          "When did Sarah last come?". It's all worked out on this PC.</p></div>`));
+          "When did Sarah last come?". It's all worked out on this PC.</p>
+        <p class="muted">Turn on the local AI model on the AI tab and tick "Use it for Ask AI" to ask about anything
+          in the app, including what happens in a recording.</p></div>`));
     }
     for (const m of chat) {
       if (m.who === 'me') { list.appendChild(h(`<div class="as-msg me">${esc(m.text)}</div>`)); continue; }
-      const msg = h(`<div class="as-msg bot"><p>${esc(m.text)}</p></div>`);
+      const msg = h(`<div class="as-msg bot">${String(m.text || '').split(/\n{2,}/).map(p => `<p>${esc(p)}</p>`).join('')}</div>`);
+      if (m.steps && m.steps.length) {
+        const d = h(`<details class="as-steps"><summary>How I found this${m.seconds ? ` (${Math.round(m.seconds)}s)` : ''}</summary></details>`);
+        m.steps.forEach(s => d.appendChild(h(`<p>${esc(s)}</p>`)));
+        msg.appendChild(d);
+      }
       if (m.items && m.items.length) {
         const items = h('<div class="as-items"></div>');
         m.items.slice(0, 12).forEach(it => items.appendChild(itemCard(it)));
@@ -67,7 +80,14 @@
       }
       list.appendChild(msg);
     }
-    if (busy) list.appendChild(h('<div class="as-msg bot as-typing"><span></span><span></span><span></span></div>'));
+    if (busy) {
+      list.appendChild(h('<div class="as-msg bot as-typing"><span></span><span></span><span></span></div>'));
+      if (steps.length) {
+        const s = h('<div class="as-live-steps"></div>');
+        steps.forEach((t, i) => s.appendChild(h(`<p class="${i === steps.length - 1 ? 'now' : 'done'}">${esc(t)}</p>`)));
+        list.appendChild(s);
+      }
+    }
     const last = chat[chat.length - 1];
     const sugg = q('.as-suggest', wrap);
     sugg.innerHTML = '';
@@ -85,12 +105,31 @@
     chat.push({who: 'me', text});
     busy = true; renderChat();
     try {
-      const r = await api('/api/assistant/ask', {method: 'POST', body: JSON.stringify({q: text})});
-      chat.push({who: 'bot', text: r.answer, items: r.items || [], suggestions: r.suggestions});
+      if (data && data.agent && data.agent.on) await askAgent(text);
+      else {
+        const r = await api('/api/assistant/ask', {method: 'POST', body: JSON.stringify({q: text})});
+        chat.push({who: 'bot', text: r.answer, items: r.items || [], suggestions: r.suggestions});
+      }
     } catch (e) {
       chat.push({who: 'bot', text: "Sorry, that didn't work: " + e.message});
     }
-    busy = false; keep(); renderChat();
+    busy = false; steps = []; keep(); renderChat();
+  }
+
+  // The AI agent works through the question on the PC; show what it's doing until it answers.
+  async function askAgent(text) {
+    const history = chat.slice(0, -1).slice(-6).map(m => ({who: m.who, text: m.text}));
+    let j = await api('/api/assistant/agent', {method: 'POST', body: JSON.stringify({q: text, history})});
+    const started = Date.now();
+    while (!j.done) {
+      await new Promise(r => setTimeout(r, 1200));
+      try { j = await api('/api/assistant/agent/' + encodeURIComponent(j.id)); }
+      catch (e) { if (Date.now() - started > 6 * 60000) throw e; continue; }
+      const now = (j.steps || []).map(s => s.text);
+      if (now.join('|') !== steps.join('|')) { steps = now; renderChat(); }
+    }
+    chat.push({who: 'bot', text: j.answer, items: j.items || [], suggestions: j.suggestions,
+      steps: (j.steps || []).filter(s => s.tool).map(s => s.text), seconds: j.seconds});
   }
 
   function eveningCard() {
@@ -173,11 +212,11 @@
     try { data = await api('/api/assistant'); } catch (e) { wrap.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
     wrap.innerHTML = '';
     const chatCard = h(`<div class="card as-chat-card">
-      <h2>Ask</h2>
+      <h2>${data.agent && data.agent.on ? 'Ask AI' : 'Ask'}</h2>
       <div class="as-chat" aria-live="polite"></div>
       <div class="as-suggest"></div>
       <form class="as-form" autocomplete="off">
-        <input name="q" type="text" maxlength="300" placeholder="Who came to the door today?" aria-label="Your question" enterkeyhint="send">
+        <input name="q" type="text" maxlength="500" placeholder="${data.agent && data.agent.on ? 'Ask anything about your home or the app' : 'Who came to the door today?'}" aria-label="Your question" enterkeyhint="send">
         <button class="primary" type="submit" aria-label="Ask"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l16-8-6 16-2.5-6.5z"/></svg></button>
       </form>
       ${chat.length ? '<button class="link as-clear" type="button">Clear chat</button>' : ''}

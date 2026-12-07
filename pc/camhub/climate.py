@@ -64,6 +64,7 @@ class Climate:
         self._buffer = []          # rows not written yet
         self.latest = {}           # device id -> {"t", "temperature", "humidity", "on", "name"}
         self.frosty = set()        # device ids with a frost alert going
+        self._noted = set()        # device ids whose missing reading has been logged
         self._stop = threading.Event()
 
     @property
@@ -97,11 +98,14 @@ class Climate:
             try:
                 st = self._read(dev)
             except Exception as err:
-                log.debug("Couldn't read %s: %s", dev.get("name"), err)
+                self._note(dev, f"couldn't read it: {err}")
                 continue
             temp, hum = st.get("temperature"), st.get("humidity")
             if temp is None and hum is None:
+                self._note(dev, "no temperature in its answer" if st.get("on") is not None
+                           else "it hasn't answered yet")
                 continue
+            self._noted.discard(dev["id"])
             on = st.get("on")
             row = (now, dev["id"], temp, hum, None if on is None or st.get("guessed") else int(bool(on)))
             with self._lock:
@@ -110,6 +114,12 @@ class Climate:
                                           "name": dev.get("name") or "Sonoff"}
             if temp is not None:
                 self.check_frost(dev, float(temp))
+
+    def _note(self, dev, why):
+        """Says once in the log (not every 5 minutes) why a sensor gave no reading."""
+        if dev["id"] not in self._noted:
+            self._noted.add(dev["id"])
+            log.info("No temperature from %s yet: %s", dev.get("name") or "the Sonoff", why)
 
     def flush(self):
         with self._lock:

@@ -132,9 +132,12 @@ def _query(name):
     return struct.pack("!6H", 0, 0, 1, 0, 0, 0) + q + struct.pack("!HH", 12, 1)
 
 
+FRESH_SECONDS = 120    # an answer older than this: ask again
 _heard = {}            # device id -> {host, port, txt, time}: announcements picked up by listen()
 _sent = {}             # device id -> (on, time): the last command sent, while no announcement is newer
 _listening = threading.Lock()
+_sock = None           # the listener's socket (port 5353), also used to ask switches for their state
+_joined = set()        # local addresses the listener has joined the mDNS group on
 
 
 def _remember(buf, sender):
@@ -143,21 +146,67 @@ def _remember(buf, sender):
         _heard[rec["id"]] = rec
 
 
-def listen():
-    """Keeps listening for switches announcing themselves (they do when they're switched, and every
-    so often). Some switches don't answer questions, so this is how their state is known."""
+def local_ip(towards=None):
+    """This PC's address on the network that reaches `towards` (a switch's address), or on the
+    network with the internet if none is given. Windows otherwise sends mDNS out of whichever
+    adapter it likes best, which can be an unplugged one, and the switch never hears us."""
+    for target in ([towards] if towards else []) + ["192.168.0.1", "8.8.8.8"]:
+        try:
+            u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                u.connect((str(target), 5353))
+                ip = u.getsockname()[0]
+            finally:
+                u.close()
+            if ip and not ip.startswith(("0.", "127.")):
+                return ip
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _join(s, ip):
+    """Hear mDNS on the adapter with address `ip`, and send from it."""
+    if not ip or ip in _joined:
+        return
+    try:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                     socket.inet_aton("224.0.0.251") + socket.inet_aton(ip))
+    except OSError:
+        pass
+    try:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+    except OSError:
+        pass
+    _joined.add(ip)
+
+
+def listen(towards=None):
+    """Keeps listening for switches announcing themselves, and answering when asked. Listens on the
+    adapter that reaches the switch (`towards`), not just Windows' favourite."""
+    global _sock
+    if _sock is not None:
+        _join(_sock, local_ip(towards))
+        return
     if not _listening.acquire(blocking=False):
         return
-
-    def run():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("", 5353))
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
         try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            s.bind(("", 5353))
             s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
                          socket.inet_aton("224.0.0.251") + socket.inet_aton("0.0.0.0"))
         except OSError:
-            return
+            pass
+        _join(s, local_ip(towards))
+    except OSError:
+        _listening.release()
+        return
+    _sock = s
+
+    def run():
         while True:
             try:
                 buf, addr = s.recvfrom(9000)
@@ -170,14 +219,44 @@ def listen():
     threading.Thread(target=run, name="sonoff-mdns", daemon=True).start()
 
 
+def ask(host=None, wait=2.5, since=None, device=None):
+    """Asks switches for their state from port 5353 on the right adapter (some, like the TH16,
+    only answer a question sent that way), to the group and straight to `host`. Waits up to `wait`
+    seconds for a new answer. Returns True if one came."""
+    listen(host)
+    s = _sock
+    if s is None:
+        return False
+    since = time.time() if since is None else since
+    q = _query(SERVICE)
+    for target in [("224.0.0.251", 5353)] + ([(str(host), 5353)] if host else []):
+        try:
+            s.sendto(q, target)
+        except OSError:
+            pass
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        recs = [_heard.get(device, {})] if device else list(_heard.values())
+        if any(r.get("time", 0) >= since for r in recs):
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def browse(wait=2.5, sock_factory=None):
     """Asks the network for eWeLink switches. Returns {device id: {host, port, txt}}."""
+    if sock_factory is None:
+        ask(wait=0)        # also ask from port 5353 on the right adapter; answers land in _heard
     s = (sock_factory or (lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM)))()
     found = dict(_heard)
     try:
         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
         s.settimeout(0.3)
         s.bind(("", 0))
+        if sock_factory is None:
+            ip = local_ip()
+            if ip:
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
         for _ in range(2):
             s.sendto(_query(SERVICE), ("224.0.0.251", 5353))
         end = time.monotonic() + wait
@@ -195,6 +274,9 @@ def browse(wait=2.5, sock_factory=None):
         pass
     finally:
         s.close()
+    for k, rec in _heard.items():
+        if k not in found or rec.get("time", 0) > found[k].get("time", 0):
+            found[k] = rec
     return found
 
 
@@ -448,9 +530,19 @@ def state(dev, browse_fn=browse):
             return _from_params(data)
         except SonoffError:
             pass
+    dev_id = str(dev.get("deviceid") or "")
     if browse_fn is browse:
-        listen()            # a switch added since the recorder started: start hearing it now
-    rec = browse_fn().get(str(dev.get("deviceid") or ""))
+        host = dev.get("host")
+        listen(host)        # a switch added since the recorder started: start hearing it now
+        rec = _heard.get(dev_id)
+        if rec is None or time.time() - rec.get("time", 0) > FRESH_SECONDS:
+            # Ask it directly: the TH16 only says its temperature when asked (from port 5353).
+            ask(host, since=time.time(), device=dev_id)
+            rec = _heard.get(dev_id)
+        if rec is None:
+            rec = browse_fn().get(dev_id)
+    else:
+        rec = browse_fn().get(dev_id)
     sent = _sent.get(str(dev.get("deviceid") or dev.get("host")))
     if rec is not None:
         out = _from_params(txt_state(rec["txt"], dev.get("device_key")))

@@ -55,9 +55,9 @@ function toast(text, onTap) {
 // ---------- tabs ----------
 function showTab(name) {
   // On phones Stats has no button of its own: it opens from Who's been, so that one stays lit.
-  // Doors opens from the strip on the Live tab.
+  // Doors opens from the strip on the Live tab; Server (perf) from Stats > System health.
   const phone = matchMedia('(max-width: 760px)').matches;
-  const lit = phone && name === 'stats' ? 'seen' : phone && name === 'doors' ? 'live' : name;
+  const lit = phone && (name === 'stats' || name === 'perf') ? 'seen' : phone && name === 'doors' ? 'live' : name;
   $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === lit));
   $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
   // Only stream live video while the Live tab is open, to save bandwidth on phones.
@@ -76,6 +76,7 @@ function showTab(name) {
   if (name === 'seen' && window.loadSightings) window.loadSightings();
   if (name === 'stats' && window.loadStats) window.loadStats();
   if (name === 'doors' && window.loadDoors) window.loadDoors();
+  if (name === 'perf' && window.loadPerf) window.loadPerf();
 }
 $$('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 // On phones the tab bar is moved out of the top bar to sit directly in the page, below the

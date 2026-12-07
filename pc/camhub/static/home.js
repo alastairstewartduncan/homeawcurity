@@ -80,7 +80,8 @@
     $('.hs-detail', box).textContent = H.detail + (H.away && !check ? ' Everyone is out, alerts are on.' : '');
     const list = $('.hs-checks', box);
     const checks = H.checks || [];
-    if (open === null) open = true;
+    // On phones the list starts folded so the live picture stays the main thing; tap the arrow to open it.
+    if (open === null) open = !window.matchMedia('(max-width: 760px)').matches;
     const more = $('.hs-more', box);
     more.classList.toggle('hidden', !checks.length);
     more.setAttribute('aria-expanded', String(open));

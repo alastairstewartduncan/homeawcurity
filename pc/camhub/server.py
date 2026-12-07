@@ -651,6 +651,12 @@ def create_app(hub):
     if getattr(hub, "climate", None):
         from .climate import add_routes as add_climate_routes
         add_climate_routes(app, hub)
+    if getattr(hub, "daylight", None) is not None:
+        from .daylight import add_routes as add_daylight_routes
+        add_daylight_routes(app, hub)
+    if getattr(hub, "weather", None) is not None:
+        from .weather import add_routes as add_weather_routes
+        add_weather_routes(app, hub)
     if getattr(hub, "area", None) is not None:
         from .area import add_routes as add_area_routes
         add_area_routes(app, hub)

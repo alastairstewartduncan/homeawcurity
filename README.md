@@ -354,6 +354,29 @@ PC: nothing is sent anywhere.
   choose 7 to 365), and you can delete one entry, everything about one person or plate, or the
   whole log. People need *Recognise faces* on; plates work on their own and don't send alerts.
 
+## Weather: the camera as a weather detector
+
+The **Weather** tab (on a phone: **Who's been > Weather**) keeps a log, on this PC only, of:
+
+- **Daylight and darkness**: once a minute the camera's picture is looked at. Night vision on (a
+  black and white picture), or a very dim colour picture, is dark. A change only counts after 5
+  minutes, so headlights or a porch light don't turn night into day. Each day shows its hours of
+  daylight and darkness, when it got light and dark, and (with a postcode in **Settings > Your
+  area**) sunrise and sunset. Minutes the camera couldn't be seen are filled in from sunrise and
+  sunset and marked as worked out.
+- **Sunshine, rain and snow**: sunshine from hard shadows in a bright picture; rain and snow from
+  tiny specks falling through the picture (lit up by the infrared at night), well above what that
+  camera usually sees; snow lying from the ground turning white. The garden sensor's temperature
+  tells rain from snow (1°C or below is snow). These are rules of thumb: a dirty or wet lens,
+  insects or a spider's web can fool them.
+- **Temperature over time** (with a Sonoff sensor): daily lows and highs, the trend (this week
+  against last, the last 30 days, which way it's heading, the same week last year), records
+  (hottest, coldest, frosts and the longest frosty run) and month-by-month figures. Each day is
+  kept for good in `stats/weather.db`; the daylight log is in `stats/daylight.db`.
+
+Under **Weather camera** you can pick which camera to look at (one that sees sky or garden, away
+from lights) and how dim counts as dark.
+
 ## Stats, and the weekly and monthly reports
 
 The **Stats** tab (on a phone: **Who's been > Stats**) shows, for the last 7, 30 or 90 days:

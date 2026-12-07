@@ -54,10 +54,10 @@ function toast(text, onTap) {
 
 // ---------- tabs ----------
 function showTab(name) {
-  // On phones Stats has no button of its own: it opens from Who's been, so that one stays lit.
+  // On phones Stats and Weather have no button of their own: they open from Who's been, so that one stays lit.
   // Doors opens from the strip on the Live tab.
   const phone = matchMedia('(max-width: 760px)').matches;
-  const lit = phone && name === 'stats' ? 'seen' : phone && name === 'doors' ? 'live' : name;
+  const lit = phone && (name === 'stats' || name === 'weather') ? 'seen' : phone && name === 'doors' ? 'live' : name;
   $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === lit));
   $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
   // Only stream live video while the Live tab is open, to save bandwidth on phones.
@@ -75,6 +75,7 @@ function showTab(name) {
   if (name === 'smart' && window.loadSmart) window.loadSmart();
   if (name === 'seen' && window.loadSightings) window.loadSightings();
   if (name === 'stats' && window.loadStats) window.loadStats();
+  if (name === 'weather' && window.loadWeather) window.loadWeather();
   if (name === 'doors' && window.loadDoors) window.loadDoors();
 }
 $$('nav button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));

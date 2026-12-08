@@ -50,7 +50,7 @@
     const garden = h('<div class="wx-garden"></div>');
     // Garden jobs, the Met Office comparison, rain gauge and on this day (wxmore.js) fill these two.
     const more = h('<div class="wx-more"></div>'), moreSet = h('<div class="wx-more-set"></div>');
-    wrap.append(toolbar(), nowCard(), reviewCard(), more, todayCard(), daylightCard(), skyCard(), lapseCard(), noiseCard(), tempCard(), garden, settingsCard(), moreSet, extrasCard(), siteCard());
+    wrap.append(toolbar(), nowCard(), reviewCard(), more, todayCard(), daylightCard(), skyCard(), lapseCard(), noiseCard(), tempCard(), garden, ...(window.fridgeCards ? window.fridgeCards() : []), settingsCard(), moreSet, extrasCard(), siteCard());
     startNoiseMeter();
     if (window.wxMoreInto) window.wxMoreInto(more, moreSet);
     if (window.gardenCardsInto) window.gardenCardsInto(garden);

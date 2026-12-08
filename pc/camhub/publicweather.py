@@ -31,7 +31,7 @@ from . import upnp
 log = logging.getLogger("camhub.publicweather")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "public")
-FILES = {"site.js": "application/javascript", "site.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
+FILES = {"site.js": "application/javascript", "site.css": "text/css", "pint.js": "application/javascript", "pint.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
          "more.js": "application/javascript"}
 FIREWALL_RULE = "Home Camera weather website"
 MAPPING_NAME = "Home Camera weather website"
@@ -382,6 +382,13 @@ def build(hub, settings, now=None):
     except Exception:
         log.exception("Couldn't work out the beer garden forecast")
         pub = None
+    pint = None
+    bf = getattr(hub, "beer_fridge", None)
+    if bf is not None:
+        try:   # Pint of the day (beerfridge.py, pint.py): the stock only shows if that's ticked
+            pint = bf.public({"temperature": temperature, "daylight": daylight, "forecast": forecast})
+        except Exception:
+            log.exception("Couldn't pick the pint of the day")
     review = None
     rv = getattr(hub, "weather_review", None)
     if rv is not None:
@@ -406,7 +413,7 @@ def build(hub, settings, now=None):
             log.exception("Couldn't read the weather extras for the website")
     return {
         "more": more,
-        "pub": pub, "review": review, "skies": skies,
+        "pub": pub, "pint": pint, "review": review, "skies": skies,
         "site": {"title": settings.get("title") or DEFAULTS["title"], "place": settings.get("place", ""),
                  "about": settings.get("about", "")},
         "updated": now.isoformat(timespec="seconds"), "today": today.isoformat(),

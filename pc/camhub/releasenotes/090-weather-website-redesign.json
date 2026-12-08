@@ -1,0 +1,9 @@
+{
+  "pr": 90,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "better",
+  "title": "A.S.D Weather: new look with moving graphics",
+  "text": "The weather website has a new animated A.S.D Weather logo, live rain, snow, stars or sunshine moving behind the page, a scrolling ticker of the latest numbers, and charts that draw themselves in as you scroll.",
+  "where": "Weather website"
+}

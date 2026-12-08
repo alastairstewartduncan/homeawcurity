@@ -107,16 +107,18 @@
     if (night) {
       let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
       for (let i = 0; i < 70; i++) s += `<circle class="star" cx="${(rnd() * 600).toFixed(0)}" cy="${(rnd() * 220).toFixed(0)}" r="${(rnd() * 1.3 + .3).toFixed(1)}" fill="#fff" style="animation-delay:${(rnd() * 4).toFixed(1)}s"/>`;
-      s += '<circle cx="470" cy="80" r="34" fill="#f4f1de"/><circle cx="486" cy="70" r="32" fill="#0d1636"/>';
+      s += '<g class="moon"><circle cx="470" cy="80" r="34" fill="#f4f1de"/><circle cx="486" cy="70" r="32" fill="#0d1636"/></g>';
     } else if (!grey) {
       s += '<g class="sunbody"><circle cx="470" cy="85" r="120" fill="url(#sung)"/><circle cx="470" cy="85" r="36" fill="#fff3b0"/></g>';
     }
     const clouds = grey ? 5 : sunny ? 1 : night ? 0 : 3;
     const cloud = (x, y, k, o, cls) => `<g class="cloud ${cls}" transform="translate(${x} ${y}) scale(${k})" opacity="${o}"><path d="M20 60h120a30 30 0 0 0 0-60 42 42 0 0 0-80 10 26 26 0 0 0-40 50z" fill="${night ? '#2c375e' : rain ? '#6c7891' : snow ? '#eef2fa' : '#fff'}"/></g>`;
-    for (let i = 0; i < clouds; i++) s += cloud(60 + i * 130, 40 + (i % 2) * 60, 0.9 + (i % 3) * 0.25, grey ? 0.95 : 0.7, `c${i % 3}`);
+    for (let i = 0; i < clouds; i++) s += cloud(250 + i * 70 - (i % 2) * 40, 18 + (i % 3) * 38, 0.5 + (i % 3) * 0.14, grey ? 0.9 : 0.7, `c${i % 3}`);
     if (rain) for (let i = 0; i < 60; i++) s += `<line class="drop" x1="${(i * 37) % 600}" y1="${120 + (i * 53) % 120}" x2="${(i * 37) % 600 - 6}" y2="${136 + (i * 53) % 120}" stroke="#cfe3ff" stroke-width="1.6" style="animation-delay:${(i % 10) / 10}s"/>`;
     if (snow) for (let i = 0; i < 70; i++) s += `<circle class="flake" cx="${(i * 41) % 600}" cy="${(i * 29) % 300}" r="${1.5 + (i % 3)}" fill="#fff" style="animation-delay:${(i % 12) / 3}s"/>`;
-    s += `<path d="M0 300 Q150 270 300 295 T600 285 V340 H0z" fill="${night ? '#0a1230' : '#1f3d2a'}" opacity=".85"/></svg>`;
+    s += `<path d="M0 300 Q150 270 300 295 T600 285 V340 H0z" fill="${night ? '#0a1230' : '#1f3d2a'}" opacity=".85"/>
+      <defs><linearGradient id="scrim" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#020617" stop-opacity="${night ? .1 : .42}"/><stop offset=".6" stop-color="#020617" stop-opacity="0"/></linearGradient></defs>
+      <rect width="600" height="340" fill="url(#scrim)"/></svg>`;
     return s;
   }
 
@@ -873,6 +875,7 @@
     $('#range').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.range = +b.dataset.v; render(); });
     $('#heat').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.heat = b.dataset.v; render(); });
     wireTips(app);
+    if (window.asdFx) window.asdFx.after(d);
   }
 
   let lastOk = 0;
@@ -901,4 +904,154 @@
   let rt = null;
   addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 200); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+})();
+
+// ---------- moving graphics: live weather particles, the ticker, reveals and draw-ins ----------
+(function () {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cv = document.getElementById('fx');
+  const ctx = cv && cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1, mode = 'clear', parts = [], shoot = null, last = 0, raf = 0;
+
+  function size() {
+    if (!cv) return;
+    dpr = Math.min(2, devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    seed();
+  }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  function seed() {
+    const area = W * H / 1e6;
+    parts = [];
+    const n = mode === 'rain' ? 220 : mode === 'snow' ? 160 : mode === 'night' ? 180 : mode === 'sun' ? 70 : 50;
+    for (let i = 0; i < Math.round(n * Math.max(.5, area)); i++) parts.push(make(true));
+  }
+  function make(anywhere) {
+    const p = {x: rnd(0, W), y: anywhere ? rnd(0, H) : -20};
+    if (mode === 'rain') Object.assign(p, {vx: -1.6, vy: rnd(11, 18), l: rnd(10, 22), a: rnd(.15, .45)});
+    else if (mode === 'snow') Object.assign(p, {vx: rnd(-.4, .4), vy: rnd(.5, 1.6), r: rnd(1, 3.4), a: rnd(.4, .95), ph: rnd(0, 6.3)});
+    else if (mode === 'night') Object.assign(p, {y: rnd(0, H), vx: 0, vy: 0, r: rnd(.3, 1.5), a: rnd(.2, 1), ph: rnd(0, 6.3), sp: rnd(.5, 2)});
+    else if (mode === 'sun') Object.assign(p, {y: anywhere ? rnd(0, H) : H + 10, vx: rnd(-.15, .15), vy: rnd(-.5, -.15), r: rnd(1, 3), a: rnd(.15, .5), ph: rnd(0, 6.3)});
+    else Object.assign(p, {y: anywhere ? rnd(0, H) : H + 10, vx: rnd(-.1, .1), vy: rnd(-.3, -.08), r: rnd(.8, 2), a: rnd(.08, .25), ph: rnd(0, 6.3)});
+    return p;
+  }
+  function frame(t) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(50, t - (last || t)) / 16.7; last = t;
+    ctx.clearRect(0, 0, W, H);
+    const light = matchMedia('(prefers-color-scheme: light)').matches;
+    for (const p of parts) {
+      if (mode === 'rain') {
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        ctx.strokeStyle = light ? `rgba(37,125,224,${p.a})` : `rgba(170,205,255,${p.a})`; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.vx * 1.4, p.y - p.l); ctx.stroke();
+        if (p.y > H + 20) Object.assign(p, make(false), {x: rnd(0, W + 60)});
+      } else if (mode === 'night') {
+        const a = p.a * (.55 + .45 * Math.sin(t / 1000 * p.sp + p.ph));
+        ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.3); ctx.fill();
+      } else {
+        p.ph += .01 * dt; p.x += (p.vx + Math.sin(p.ph) * (mode === 'snow' ? .6 : .2)) * dt; p.y += p.vy * dt;
+        const c = mode === 'snow' ? (light ? '120,150,200' : '255,255,255') : mode === 'sun' ? '255,210,90' : (light ? '90,120,200' : '180,200,255');
+        ctx.fillStyle = `rgba(${c},${p.a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.3); ctx.fill();
+        if (p.y > H + 20 || p.y < -20 || p.x < -30 || p.x > W + 30) Object.assign(p, make(false));
+      }
+    }
+    if (mode === 'night') {   // now and then a shooting star
+      if (!shoot && Math.random() < .003) shoot = {x: rnd(W * .2, W), y: rnd(0, H * .4), l: 0};
+      if (shoot) {
+        shoot.l += 14 * dt;
+        const g = ctx.createLinearGradient(shoot.x, shoot.y, shoot.x - shoot.l, shoot.y + shoot.l * .45);
+        g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = g; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(shoot.x, shoot.y); ctx.lineTo(shoot.x - shoot.l, shoot.y + shoot.l * .45); ctx.stroke();
+        shoot.x -= 10 * dt; shoot.y += 4.5 * dt;
+        if (shoot.l > 260) shoot = null;
+      }
+    }
+  }
+  function setMode(m) {
+    if (!cv || m === mode && parts.length) return;
+    mode = m; document.body.dataset.sky = m; seed();
+    if (still) { cancelAnimationFrame(raf); frame(0); cancelAnimationFrame(raf); }
+  }
+  if (cv) {
+    size(); addEventListener('resize', size);
+    if (!still) raf = requestAnimationFrame(frame);
+    document.addEventListener('visibilitychange', () => {
+      cancelAnimationFrame(raf);
+      if (!document.hidden && !still) { last = 0; raf = requestAnimationFrame(frame); }
+    });
+  }
+
+  // Numbers that count up to their value the first time.
+  function countUp(el, to, places, ms) {
+    if (still || to == null || isNaN(to)) return;
+    const t0 = performance.now(), from = Math.min(0, to);
+    const step = (t) => { const f = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - f, 3); el.firstChild.nodeValue = (from + (to - from) * e).toFixed(places); if (f < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+
+  // Cards rise in as they scroll into view; their lines draw themselves and their bars grow.
+  const io = 'IntersectionObserver' in window && !still ? new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); animateIn(e.target); }
+  }, {rootMargin: '0px 0px -8% 0px', threshold: .06}) : null;
+  function animateIn(card) {
+    card.querySelectorAll('svg path[fill="none"][stroke-width="2.5"], svg path[fill="none"][stroke-width="3"], svg polyline').forEach(p => {
+      try { const L = p.getTotalLength(); p.style.strokeDasharray = L; p.style.strokeDashoffset = L; p.getBoundingClientRect(); p.style.transition = 'stroke-dashoffset 1.6s cubic-bezier(.2,.7,.2,1)'; p.style.strokeDashoffset = 0; setTimeout(() => { p.style.strokeDasharray = ''; }, 1700); } catch (e) { /* not drawable */ }
+    });
+    card.querySelectorAll('svg rect[data-tip]').forEach((r, i) => { r.classList.add('grow'); r.style.animationDelay = Math.min(900, i * 12) + 'ms'; });
+    card.querySelectorAll('.tile .g circle[stroke-dasharray], svg circle[stroke-dasharray]').forEach(c => c.classList.add('sweep'));
+  }
+
+  function ticker(d) {
+    const el = document.getElementById('ticker');
+    if (!el) return;
+    const T = d.temperature || {}, N = T.now || {}, td = T.today || {}, S = (d.daylight || {}).sun_today || {}, items = [];
+    const f1 = (v) => v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1);
+    if (N.temperature != null) items.push(['🌡️', `Now ${f1(N.temperature)}°C`]);
+    if (td.high != null) items.push(['⬆', `High ${f1(td.high)}°C`], ['⬇', `Low ${f1(td.low)}°C`]);
+    if (N.humidity != null) items.push(['💧', `Humidity ${Math.round(N.humidity)}%`]);
+    if (S.sunrise) items.push(['🌅', `Sunrise ${S.sunrise}`], ['🌇', `Sunset ${S.sunset}`]);
+    const sky = ((d.daylight || {}).now || {}).words; if (sky) items.push(['☁️', sky]);
+    const nz = d.noise && d.noise.now; if (nz && nz.db != null) items.push(['🔊', `${Math.round(nz.db)} dB`]);
+    for (const x of d.extras || []) if (x.now != null) items.push([/fridge|beer/i.test(x.name) ? '🍺' : '📟', `${x.name} ${f1(x.now)}${x.unit}`]);
+    if (d.pub && d.pub.score) items.push(['🍻', `Beer garden ${d.pub.score.value}/10`]);
+    const R = T.records; if (R) items.push(['🏆', `Record high ${f1(R.highest.value)}°C`], ['🥶', `Record low ${f1(R.lowest.value)}°C`]);
+    for (const n of (d.insights || []).slice(0, 3)) items.push(['✨', n.text]);
+    const html = items.map(([e, t]) => `<span><b aria-hidden="true">${e}</b>${t.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]))}</span>`).join('');
+    el.innerHTML = html + html;   // twice, so the loop is seamless
+    el.style.animationDuration = Math.max(30, items.length * 5) + 's';
+  }
+
+  // The sky scene leans with the mouse.
+  function tilt() {
+    const sc = document.querySelector('.hero .scene');
+    if (!sc || still || sc.dataset.tilt) return;
+    sc.dataset.tilt = 1;
+    sc.addEventListener('mousemove', (e) => {
+      const r = sc.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      sc.querySelectorAll('.sunbody, .cloud, .moon').forEach((g, i) => { g.style.translate = `${(x * (10 + i * 4)).toFixed(1)}px ${(y * 8).toFixed(1)}px`; });
+    });
+  }
+
+  let first = true;
+  window.asdFx = {
+    after(d) {
+      const sky = (d.daylight || {}).now || {}, w = sky.words || '';
+      setMode(w === 'Raining' ? 'rain' : /Snow/.test(w) ? 'snow' : (sky.light === false || w === 'Dark') ? 'night' : w === 'Sunny' ? 'sun' : 'clear');
+      ticker(d);
+      tilt();
+      const big = document.querySelector('.bigtemp');
+      if (first && big && big.firstChild) countUp(big, parseFloat(big.firstChild.nodeValue), 1, 1400);
+      const pn = document.querySelector('.pub-num');
+      if (first && pn && pn.firstChild) countUp(pn, parseFloat(pn.firstChild.nodeValue), 0, 1200);
+      document.querySelectorAll('#app > section, #app > .tiles > .tile, #app > .rangebar').forEach((c, i) => {
+        if (!first || !io) { c.classList.add('in'); return; }
+        c.style.setProperty('--d', `${Math.min(6, i) * 70}ms`);
+        io.observe(c);
+      });
+      first = false;
+    },
+  };
 })();

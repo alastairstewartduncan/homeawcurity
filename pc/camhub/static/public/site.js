@@ -4,7 +4,7 @@
 (function () {
   const $ = (s, el) => (el || document).querySelector(s);
   const app = $('#app');
-  const st = {range: 30, heat: 'temp', data: null};
+  const st = {range: 30, heat: 'temp', data: null, sky: ''};
   const NS = 'http://www.w3.org/2000/svg';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const fmt1 = (v) => v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1);
@@ -253,6 +253,21 @@
       <p class="rv-sum">${esc(R.summary)}</p>
       ${R.points && R.points.length ? `<ul class="rv-pts">${R.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
       ${R.outlook ? `<p class="rv-out"><b>Next:</b> ${esc(R.outlook)}</p>` : ''}</section>`;
+  }
+
+  // The sky time-lapse: the day's sky from first light to last, when the station shares it.
+  function skyLapse(d) {
+    const S = d.skies || []; if (!S.length) return '';
+    if (!S.some(x => x.date === st.sky)) st.sky = S[0].date;
+    const cur = S.find(x => x.date === st.sky);
+    const grad = (c) => c && c.length ? `<div class="sky-cols" style="background:linear-gradient(90deg,${c.map(esc).join(',')})"></div>` : '';
+    return `<section class="card span12 skylapse"><header><h2>${icon('sun', css('--sun'))} The day's sky</h2><p>A time-lapse from first light to last, made each evening</p></header>
+      <video id="sky-video" controls playsinline muted loop preload="metadata" ${cur.picture ? `poster="/sky/${esc(cur.date)}.jpg"` : ''} src="/sky/${esc(cur.date)}.mp4"></video>
+      <p class="sky-txt"><b>${esc(day(cur.date, {weekday: 'long', day: 'numeric', month: 'long'}))}</b> · ${esc(cur.text || '')}</p>
+      ${grad(cur.colours)}
+      ${S.length > 1 ? `<div class="sky-days" id="sky-days">${S.map(x => `<button data-v="${esc(x.date)}" class="${x.date === st.sky ? 'on' : ''}">
+        ${x.picture ? `<img src="/sky/${esc(x.date)}.jpg" alt="" loading="lazy">` : ''}<span>${esc(day(x.date))}</span>${grad(x.colours)}</button>`).join('')}</div>` : ''}
+    </section>`;
   }
 
   function warnings(d) {
@@ -839,7 +854,8 @@
     $('#about').textContent = d.site.about || '';
     const T = d.temperature, has = d.has || {};
     const extraCharts = (d.extras || []).filter(x => x.h48 && x.h48.length > 2);
-    app.innerHTML = `${warnings(d)}${hero(d)}<section class="card span12 core" id="core"></section>${tiles(d)}${reviewCard(d)}${pubCard(d)}${notes(d)}
+    const oldSky = $('#sky-video'), skyWas = oldSky ? {src: oldSky.getAttribute('src'), t: oldSky.currentTime, playing: !oldSky.paused} : null;
+    app.innerHTML = `${warnings(d)}${hero(d)}<section class="card span12 core" id="core"></section>${tiles(d)}${reviewCard(d)}${skyLapse(d)}${pubCard(d)}${notes(d)}
       ${has.temperature ? `<section class="card span8"><header><h2>Last 48 hours</h2><p>Temperature${T.sensor ? ' · ' + esc(T.sensor) : ''}, every half hour</p></header><div class="chart" id="c-48"></div></section>` : ''}
       <section class="card span4"><header><h2>Today, round the clock</h2><p>Hover for times</p></header><div class="chart" id="c-ring"></div></section>
       ${T.h48 && T.h48.some(p => p[2] != null) ? `<section class="card span12"><header><h2>Humidity</h2><p>Last 48 hours</p></header><div class="chart" id="c-hum"></div></section>` : ''}
@@ -884,6 +900,12 @@
     (d.extras || []).forEach((x, i) => { const el2 = $('#c-exd' + i); if (el2) extraDays(el2, x); });
     $('#range').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.range = +b.dataset.v; render(); });
     $('#heat').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.heat = b.dataset.v; render(); });
+    const sv = $('#sky-video');
+    if (sv && skyWas && skyWas.src === sv.getAttribute('src')) { sv.currentTime = skyWas.t; if (skyWas.playing) sv.play().catch(() => {}); }
+    if ($('#sky-days')) $('#sky-days').addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return; st.sky = b.dataset.v; render();
+      const v = $('#sky-video'); if (v) v.play().catch(() => {});
+    });
     wireTips(app);
     if (window.asdFx) window.asdFx.after(d);
   }

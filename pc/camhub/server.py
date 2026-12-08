@@ -683,6 +683,9 @@ def create_app(hub):
     if getattr(hub, "extras", None) is not None:
         from .extras import add_routes as add_extra_routes
         add_extra_routes(app, hub)
+    if getattr(hub, "sky_lapse", None) is not None:
+        from .skylapse import add_routes as add_skylapse_routes
+        add_skylapse_routes(app, hub)
     if getattr(hub, "public_weather", None) is not None:
         from .publicweather import add_routes as add_site_routes
         add_site_routes(app, hub)

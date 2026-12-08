@@ -1,0 +1,9 @@
+{
+  "pr": 95,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Sky time-lapse of each day",
+  "text": "Each evening the weather camera's day, from first light to last, becomes a short video with the temperature and the sky (sunny, cloudy, raining) on it, plus a strip of the day's sky colours. You can keep just the top of the picture, and choose to show the videos on the weather website (off unless you tick it).",
+  "where": "Weather › Sky time-lapse"
+}

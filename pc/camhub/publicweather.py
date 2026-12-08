@@ -9,7 +9,8 @@ its own long key, and only answers questions out loud.
 What goes out is boiled down on purpose: temperatures, humidity, daylight and darkness, sunshine,
 rain and snow minutes, garden noise in decibels, sunrise and sunset, and (when Your area has a
 Met Office key) the forecast, plus last night's written weather review (weatherai.py, words only).
-No camera pictures, no sensor or camera ids, no postcode, no settings.
+No live pictures or recordings, no sensor or camera ids, no postcode, no settings. The one
+exception is the sky time-lapse videos (skylapse.py), and only when "Show on the website" is ticked.
 
 The summary is worked out at most once a minute however many people look, and each address may ask
 for 120 things a minute. Plain http, because a self-made certificate scares visitors off; put it
@@ -387,8 +388,15 @@ def build(hub, settings, now=None):
             review = rv.public()
         except Exception:
             log.exception("Couldn't read the weather review for the website")
+    skies = []
+    sl = getattr(hub, "sky_lapse", None)
+    if sl is not None:
+        try:
+            skies = sl.public()
+        except Exception:
+            log.exception("Couldn't list the sky time-lapses for the website")
     return {
-        "pub": pub, "review": review,
+        "pub": pub, "review": review, "skies": skies,
         "site": {"title": settings.get("title") or DEFAULTS["title"], "place": settings.get("place", ""),
                  "about": settings.get("about", "")},
         "updated": now.isoformat(timespec="seconds"), "today": today.isoformat(),
@@ -435,6 +443,11 @@ class PublicWeather:
             data = build(self.hub, self.cfg)
             self._cache = (time.monotonic(), data)
             return data
+
+    def forget(self):
+        """Drops the cached summary, so a change shows at once."""
+        with self._cache_lock:
+            self._cache = (0.0, None)
 
     def visits_since(self, seconds):
         cut = time.time() - seconds
@@ -609,7 +622,7 @@ class PublicWeather:
 # ---- the public web app (its own, so nothing else can be reached) ----------------------------------
 
 HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; "
                                "connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; "
                                "frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
@@ -650,15 +663,6 @@ def make_app(site):
         return FileResponse(os.path.join(STATIC, "index.html"), media_type="text/html",
                             headers={"Cache-Control": "no-cache"})
 
-    @app.get("/{name}")
-    def asset(name: str):
-        if name == "robots.txt":
-            return PlainTextResponse("User-agent: *\nAllow: /\n")
-        if name not in FILES:
-            return PlainTextResponse("Not found", status_code=404)
-        return FileResponse(os.path.join(STATIC, name), media_type=FILES[name],
-                            headers={"Cache-Control": "public, max-age=300"})
-
     @app.get("/history.csv")
     async def history():
         w = getattr(site.hub, "weather", None)
@@ -667,6 +671,25 @@ def make_app(site):
         text = await asyncio.to_thread(w.history_csv)
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="weather-history.csv"', "Cache-Control": "public, max-age=600"})
+
+    @app.get("/sky/{date}.{ext}")
+    def sky_file(date: str, ext: str):
+        """A sky time-lapse video or picture, only for days the station chose to show."""
+        sl = getattr(site.hub, "sky_lapse", None)
+        p = sl.public_file(date, "." + ext) if sl is not None else None
+        if not p:
+            return Response(status_code=404)
+        return FileResponse(p, media_type="video/mp4" if ext == "mp4" else "image/jpeg",
+                            headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/{name}")
+    def asset(name: str):
+        if name == "robots.txt":
+            return PlainTextResponse("User-agent: *\nAllow: /\n")
+        if name not in FILES:
+            return PlainTextResponse("Not found", status_code=404)
+        return FileResponse(os.path.join(STATIC, name), media_type=FILES[name],
+                            headers={"Cache-Control": "public, max-age=300"})
 
     @app.get("/api/weather.json")
     async def data():

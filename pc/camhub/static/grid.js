@@ -508,7 +508,7 @@
 
   // ---------- keeping up to date ----------
   setInterval(() => {
-    if (!s.on || !liveTabOpen()) return;
+    if (!s.on || !liveTabOpen() || document.hidden) return;
     build();
     if (s.day === today() && !s.dragging && s.head == null && Date.now() - s.loadedAt > 30e3) load(true);
     else if (!s.dragging) render();

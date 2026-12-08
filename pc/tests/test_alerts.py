@@ -308,3 +308,19 @@ def test_alert_api(tmp_path):
     assert json.loads(path.read_text())["health"]["disk_alerts"] is False
     assert client.delete("/api/presence/phones/abc-123").status_code == 200
     assert client.delete("/api/presence/phones/abc-123").status_code == 404
+
+
+def test_bookkeeping_events_dont_crowd_out_alerts():
+    """A caption catch-up sends lots of clip_captioned events: phones don't get them, and they
+    don't push real alerts out of the catch-up list."""
+    from camhub.events import EventBus
+
+    bus = EventBus(keep=5)
+    phone = bus.subscribe()
+    viewer = bus.subscribe(bookkeeping=True)
+    bus.publish({"type": "clip_started", "clip": "a"})
+    for i in range(300):
+        bus.publish({"type": "clip_captioned", "clip": f"c{i}"})
+    assert [e["type"] for e in bus.since(0)] == ["clip_started"]
+    assert phone.qsize() == 1 and phone.get_nowait()["type"] == "clip_started"
+    assert viewer.qsize() == 200      # full of captions, which is fine for the viewer

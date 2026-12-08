@@ -197,9 +197,8 @@ class ClipModel:
             self.error = "ONNX Runtime isn't installed"
             return False
         try:
-            opts = ort.SessionOptions()
-            opts.intra_op_num_threads = self.threads
-            opts.inter_op_num_threads = 1
+            from .quiet import ort_options
+            opts = ort_options(self.threads)
             opts.log_severity_level = 3
             prov = ["CPUExecutionProvider"]
             self._vision = ort.InferenceSession(self.paths[0], opts, providers=prov)

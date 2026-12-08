@@ -424,7 +424,7 @@
   setInterval(() => {
     for (const s of all) {
       if (!document.body.contains(s.el)) continue;
-      if (!liveTabOpen()) continue;
+      if (!liveTabOpen() || document.hidden) continue;
       if (s.day === today() && !s.dragging && Date.now() - s.loadedAt > 30e3) load(s, true);
       else if (!s.dragging) render(s);
     }

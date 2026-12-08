@@ -706,7 +706,9 @@ def create_app(hub):
 
     @app.get("/api/events")
     async def events(request: Request, since: int = 0):
-        q = hub.events.subscribe()
+        # The viewer (signed in with a cookie) gets the bookkeeping events too, to update its
+        # lists; the phone app (a key in the Authorization header) only wants alerts.
+        q = hub.events.subscribe(bookkeeping="authorization" not in request.headers)
 
         async def stream():
             try:

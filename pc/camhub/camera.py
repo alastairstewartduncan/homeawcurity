@@ -1231,10 +1231,15 @@ class Camera:
             if self.clip is not None:
                 self.clip.add_seen(label)
 
-    def hires_frame(self, timeout=10, sharpest=False):
+    def hires_frame(self, timeout=10, sharpest=False, quick=False):
         """A full quality picture from the main stream, made from the last second or two held
         in memory. Used to recognise faces, which are too small in the live picture.
-        sharpest: of the last few pictures, the least blurred (people move, the camera turns)."""
+        sharpest: of the last few pictures, the least blurred (people move, the camera turns).
+        quick: the latest keyframe, which may be a couple of seconds old, but takes decoding one
+        picture rather than up to a few dozen (for the timelapse, where a moment doesn't matter)."""
+        if quick:
+            with self._hires_lock:
+                return self._make_hires(timeout, False, quick=True)
         with self._hires_lock:
             when, was_sharpest, img = self._hires_last
             if img is not None and time.monotonic() - when < self.HIRES_REUSE and (was_sharpest or not sharpest):
@@ -1252,7 +1257,7 @@ class Camera:
         with self._hires_lock:
             return self._make_hires(timeout, False, burst=True) or []
 
-    def _make_hires(self, timeout, sharpest, burst=False):
+    def _make_hires(self, timeout, sharpest, burst=False, quick=False):
         with self._lock:
             if not self.stream_online or not self.preroll.gops:
                 return None
@@ -1265,7 +1270,7 @@ class Camera:
             body = b"".join(bytes(g[1]) for g in gops)
             data = self.ts.headers() + body
             total = count_pictures(body, self.ts.video_pid)
-        out = self._hires_jpegs(data, total, timeout)
+        out = self._hires_jpegs(data, total, timeout, quick=quick)
         if out is None:
             return None
         starts = [m.start() for m in re.finditer(b"\xff\xd8\xff", out)]
@@ -1308,18 +1313,26 @@ class Camera:
             return f"select='gte(n\\,{first})*not(mod(n-{first}\\,3))'"
         return "select='not(mod(n\\,3))'"
 
-    def _hires_jpegs(self, data, total, timeout):
-        """Decodes the held main stream into JPEGs (bytes, one after another), or None."""
+    def _hires_jpegs(self, data, total, timeout, quick=False):
+        """Decodes the held main stream into JPEGs (bytes, one after another), or None.
+        quick: only the first keyframe."""
         def run(select):
-            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0", "-an",
-                   "-vf", select, "-fps_mode", "vfr",
-                   "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "pipe:1"]
+            if quick:
+                cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-skip_frame", "nokey", "-f", "mpegts",
+                       "-i", "pipe:0", "-an", "-frames:v", "1",
+                       "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "pipe:1"]
+            else:
+                cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "mpegts", "-i", "pipe:0", "-an",
+                       "-vf", select, "-fps_mode", "vfr",
+                       "-c:v", "mjpeg", "-q:v", "2", "-f", "image2pipe", "pipe:1"]
             try:
                 return subprocess.run(cmd, input=data, capture_output=True, timeout=timeout,
                                       creationflags=NO_WINDOW).stdout
             except (OSError, subprocess.TimeoutExpired):
                 return None
         out = run(self._hires_select(total, self.HIRES_KEEP))
+        if quick:
+            return out
         if not out and total and total > self.HIRES_KEEP:
             # Counted wrong (a camera that splits pictures over packets): make them all instead.
             out = run(self._hires_select(None, self.HIRES_KEEP))

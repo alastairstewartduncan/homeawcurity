@@ -159,8 +159,8 @@ def similar(a, b):
 
 def _session(path):
     import onnxruntime as ort
-    opts = ort.SessionOptions()
-    opts.intra_op_num_threads = 2
+    from .quiet import ort_options
+    opts = ort_options(2)
     return ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
 
 

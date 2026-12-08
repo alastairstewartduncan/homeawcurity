@@ -362,7 +362,8 @@ MS_TO_MPH = 2.23694
 
 def parse_forecast(d, now_utc=None):
     """Met Office DataHub hourly site-specific forecast -> [{"time" (UTC iso), "temp", "low",
-    "wind", "gust"}] for the next 36 hours, winds in mph."""
+    "wind", "gust", "rain_prob" (%), "rain_mm", "code" (Met Office weather code)}] for the next
+    36 hours, winds in mph."""
     now_utc = now_utc or datetime.datetime.now(datetime.timezone.utc)
     try:
         series = d["features"][0]["properties"]["timeSeries"]
@@ -384,7 +385,9 @@ def parse_forecast(d, now_utc=None):
         out.append({"time": t.isoformat(timespec="minutes"), "temp": num("screenTemperature"),
                     "low": num("minScreenAirTemp") if h.get("minScreenAirTemp") is not None else num("screenTemperature"),
                     "wind": num("windSpeed10m", MS_TO_MPH),
-                    "gust": None if gust is None else round(float(gust) * MS_TO_MPH, 1)})
+                    "gust": None if gust is None else round(float(gust) * MS_TO_MPH, 1),
+                    "rain_prob": num("probOfPrecipitation"), "rain_mm": num("totalPrecipAmount"),
+                    "code": None if h.get("significantWeatherCode") is None else int(h["significantWeatherCode"])})
     return out
 
 

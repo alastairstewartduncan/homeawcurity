@@ -67,6 +67,8 @@ _FRIDGE = re.compile(r"\b(fridge|beer|beers|garage|shed)\b")
 _TEMP = re.compile(r"\b(cold|colder|warm|warmer|hot|chilly|temperature|temp|degrees|frost|frosty|freezing|humid|humidity)\b")
 _WEATHER = re.compile(r"\b(weather|rain|raining|rainy|sunny|sunshine|snow|snowing|wind|windy|gusts?|sunrise|sunset|"
                       r"forecast|warnings?|storm)\b")
+_GARDEN = re.compile(r"\b(mow|mowing|lawn|grass|watering|water the (garden|plants|pots)|garden jobs?|jobs in the garden|"
+                     r"cover the plants|plant (out|things out)|washing (out|line)|hang (the )?washing|grit)\b")
 _DOORS = re.compile(r"\b(doors?|windows?|gates?|letterbox)\b")
 _DOOR_NOW = re.compile(r"\b(shut|closed|open|locked|unlocked|left open)\b")
 _PAST = re.compile(r"\b(today|yesterday|tonight|last|ago|this (morning|afternoon|evening|week)|on (mon|tues|wednes|thurs|fri|satur|sun)day|"
@@ -306,6 +308,19 @@ def answer_briefing(hub):
     return " ".join(out) or "Nothing to report."
 
 
+def answer_garden(hub):
+    """Garden jobs out loud (wxinsights.py): the ones to do or good to go first."""
+    wm = getattr(hub, "wx_more", None)
+    try:
+        jobs = wm.jobs() if wm is not None else []
+    except Exception:
+        jobs = []
+    if not jobs:
+        return "I don't have enough garden readings yet to suggest any jobs."
+    keep = [j for j in jobs if j["state"] in ("do", "go")][:3] or jobs[:2]
+    return " ".join(f"{j['title']}. {j['text']}" for j in keep)
+
+
 def topic_of(question):
     q = " ".join(str(question or "").lower().replace("’", "'").split())
     q = re.sub(r"^(alexa,?\s+)?(ask \w+ (to |about )?)?", "", q)
@@ -319,6 +334,8 @@ def topic_of(question):
         return "away"
     if _DOORS.search(q) and _DOOR_NOW.search(q) and not _PAST.search(q) and "opened" not in q:
         return "doors"
+    if _GARDEN.search(q):
+        return "garden"
     if _TEMP.search(q):
         return "temperature"
     if _WEATHER.search(q):
@@ -344,6 +361,8 @@ def answer(hub, question):
         text = answer_temperature(hub)
     elif topic == "weather":
         text = answer_weather(hub)
+    elif topic == "garden":
+        text = answer_garden(hub)
     else:
         from . import assistant
         res = assistant.answer(hub, q)

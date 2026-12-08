@@ -1,0 +1,9 @@
+{
+  "pr": 97,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Garden jobs, rain gauge, Met Office check and spoken warnings",
+  "text": "The Weather tab and website now show garden jobs (when to water, mow, cover plants, grit the path or hang washing out), a rain gauge from the camera with monthly totals and dry spells, your garden side by side with the Met Office forecast and the nearest weather station (with how often the forecast was right), and this date in years gone by. Met Office warnings, frost, gales and the first snow can be spoken on an Echo, never in quiet hours. You can also ask Alexa \"should I mow the lawn?\".",
+  "where": "Weather"
+}

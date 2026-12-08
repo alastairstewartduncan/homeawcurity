@@ -718,3 +718,18 @@ img.zoomable { cursor: zoom-in; }
 /* Recordings marked Keep (never shrunk or deleted automatically). */
 .clip .badge.keep { top: auto; bottom: 6px; left: auto; right: 6px; background: #f5c542; color: #2a1d00; }
 #keep.on svg path { fill: currentColor; }
+
+/* Settings > Smart home > Ask Alexa (alexa.js) */
+.al-card h3 { margin: 18px 0 8px; font-size: 1rem; }
+.al-try input[name="q"] { flex: 1 1 220px; min-width: 0; }
+.al-answer { padding: 10px 12px; border-radius: 10px; background: var(--card2, rgba(127,127,127,.1)); }
+.al-q { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(0, 1.4fr) auto; gap: 10px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+.al-link { font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
+.al-how ol { padding-left: 20px; line-height: 1.5; }
+.al-rec { display: grid; gap: 2px; padding: 6px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); }
+@media (max-width: 760px) {
+  .al-q { grid-template-columns: 1fr auto; }
+  .al-link { grid-column: 1 / -1; grid-row: 2; }
+}
+.al-card .al-sub { margin: -4px 0 8px 26px; }

@@ -75,7 +75,9 @@ def create_app(hub):
         # /tv/<key>/... is for a Chromecast, which can't sign in: it checks its own key instead.
         public = (path in ("/login", "/api/login", "/favicon.svg", "/manifest.json", "/ewelink/callback")
                   or path.startswith("/static/")
-                  or path.startswith("/tv/"))
+                  or path.startswith("/tv/")
+                  # Ask Alexa links carry their own key (alexa.py).
+                  or path.startswith("/alexa/"))
         if not public and not authed(request):
             if path.startswith("/api/"):
                 return JSONResponse({"error": "login required"}, status_code=401)
@@ -698,6 +700,9 @@ def create_app(hub):
         # Ask AI: the security agent, which looks things up across the app itself (agent.py).
         from .agent import add_routes as add_agent_routes
         add_agent_routes(app, hub)
+        # Ask Alexa: questions answered out loud through Voice Monkey (alexa.py).
+        from .alexa import add_routes as add_alexa_routes
+        add_alexa_routes(app, hub)
     if getattr(hub, "tv", None):
         from .tv import add_routes as add_tv_routes
         add_tv_routes(app, hub)

@@ -979,6 +979,7 @@ async function buildSettings() {
   if (window.alertCards) for (const card of await window.alertCards()) groups.alerts.push(card);
   if (window.ringCard) groups.ring.push(await window.ringCard());
   if (window.homeLinksCard) groups.smarthome.push(await window.homeLinksCard());
+  if (window.alexaCard) { try { const c = await window.alexaCard(); if (c) groups.smarthome.push(c); } catch (e) { /* older PC */ } }
   if (window.areaSettingsCard) { try { groups.area.push(await window.areaSettingsCard()); } catch (e) { /* older PC */ } }
   if (window.vehicleInfoCard) { try { groups.vehicles.push(await window.vehicleInfoCard()); } catch (e) { /* older PC */ } }
   if (window.companyCard) { try { groups.vehicles.push(await window.companyCard()); } catch (e) { /* older PC */ } }

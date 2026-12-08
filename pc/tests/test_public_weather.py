@@ -191,3 +191,20 @@ def test_extra_days_kept_for_good_and_history_csv(tmp_path):
     hub.weather = Weather(hub, folder=str(tmp_path / "stats"))
     csv = hub.weather.history_csv()
     assert csv.splitlines()[0].startswith("day,") and "Beer fridge average" in csv and "2026-01-01" in csv
+
+
+def test_beer_garden_forecast():
+    from camhub import pubgarden as pg
+
+    warm = pg.advise({"temperature": {"now": {"temperature": 21.0, "humidity": 60}},
+                      "daylight": {"now": {"light": True, "words": "Sunny"}},
+                      "extras": [{"name": "Beer fridge", "now": 4.2}], "forecast": []})
+    assert warm["score"]["value"] >= 9 and warm["where"]["place"].startswith("The garden")
+    assert warm["beer"]["style"] == "Lager and pilsner" and warm["beer"]["name"] == "Beer fridge"
+    assert "Sun cream" in warm["wear"] and any("Barbecue" in f for f in warm["food"])
+    cold_wet = pg.advise({"temperature": {"now": {"temperature": 4.0}}, "daylight": {"now": {"light": False, "words": "Raining"}},
+                          "extras": [{"name": "Garage", "now": 11.0}, {"name": "Beer fridge", "now": 12.0}]})
+    assert cold_wet["score"]["value"] <= 2 and cold_wet["where"]["place"] == "The garage"
+    assert cold_wet["beer"]["style"] == "Bitter, stout and porter" and any("waterproof" in w for w in cold_wet["wear"])
+    assert pg.advise({"temperature": {"now": {}}})["score"] is None
+    assert pg.beer_for(20)["style"] == "Too warm" and pg.beer_for(None) is None

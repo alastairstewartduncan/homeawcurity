@@ -370,7 +370,15 @@ def build(hub, settings, now=None):
     smart = insights({"temperature": {**temperature, "now": temperature["now"]}, "days": days,
                       "daylight": {**daylight, "days": [d for d in dl_days if d["day"] < today.isoformat()]},
                       "noise": noise}, today, now.hour)
+    try:
+        from .pubgarden import advise
+        pub = advise({"temperature": temperature, "daylight": daylight, "forecast": forecast,
+                      "extras": extras, "sensors": others})
+    except Exception:
+        log.exception("Couldn't work out the beer garden forecast")
+        pub = None
     return {
+        "pub": pub,
         "site": {"title": settings.get("title") or DEFAULTS["title"], "place": settings.get("place", ""),
                  "about": settings.get("about", "")},
         "updated": now.isoformat(timespec="seconds"), "today": today.isoformat(),

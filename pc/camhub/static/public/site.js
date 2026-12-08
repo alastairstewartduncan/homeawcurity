@@ -744,6 +744,70 @@
     wireTips(host);
   }
 
+  // ---------- the beer garden forecast ----------
+  function pint(score) {
+    const f = Math.max(0, Math.min(1, (score || 0) / 10));
+    const top = 18, bot = 168, y = bot - (bot - top - 14) * f;
+    const glass = 'M30 14 L130 14 L118 168 Q117 176 108 176 L52 176 Q43 176 42 168 Z';
+    let bubbles = '';
+    for (let i = 0; i < 14; i++) bubbles += `<circle class="bub" cx="${48 + (i * 37) % 64}" cy="${170 - (i * 13) % 40}" r="${1.2 + (i % 3) * .6}" fill="#fff6d6" opacity=".7" style="animation-delay:${(i * .37).toFixed(2)}s;animation-duration:${(2.2 + (i % 4) * .5).toFixed(1)}s"/>`;
+    return `<svg class="pint" viewBox="0 0 160 186" role="img" aria-label="Beer garden score ${score} out of 10">
+      <defs><clipPath id="pc"><path d="${glass}"/></clipPath>
+        <linearGradient id="beer" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffcf4a"/><stop offset="1" stop-color="#c97a0a"/></linearGradient></defs>
+      <g clip-path="url(#pc)">
+        <rect x="0" y="0" width="160" height="186" fill="rgba(255,255,255,.06)"/>
+        ${f > 0 ? `<rect x="0" y="${y.toFixed(1)}" width="160" height="${(186 - y).toFixed(1)}" fill="url(#beer)"/>
+        <path class="foam" d="M20 ${(y + 2).toFixed(1)} q10 -14 22 -4 q10 -12 22 -2 q12 -12 24 -2 q10 -12 22 -2 q12 -10 30 0 V${(y + 10).toFixed(1)} H20Z" fill="#fffaf0"/>
+        <g clip-path="url(#pc)">${bubbles}</g>` : ''}
+      </g>
+      <path d="${glass}" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="3"/>
+      <path d="M40 30 L50 160" stroke="rgba(255,255,255,.25)" stroke-width="5" stroke-linecap="round"/>
+    </svg>`;
+  }
+  const chip = (e, t) => `<span class="chip"><span aria-hidden="true">${e}</span>${esc(t)}</span>`;
+  const DRINK_E = (t) => /pimm|spritz|gin|rosé|wine/i.test(t) ? '🍹' : /hot|mulled|toddy|chocolate/i.test(t) ? '☕' : /water/i.test(t) ? '💧' : /whisky|nightcap/i.test(t) ? '🥃' : /cider/i.test(t) ? '🍏' : '🍺';
+  const FOOD_E = (t) => /barbecue|burger|sausage|hot dog/i.test(t) ? '🍔' : /pizza/i.test(t) ? '🍕' : /ice cream/i.test(t) ? '🍦' : /straw/i.test(t) ? '🍓' : /salad/i.test(t) ? '🥗' : /fish/i.test(t) ? '🐟' : /curry|chilli|stew|soup/i.test(t) ? '🍲' : /marshmallow|fire/i.test(t) ? '🔥' : /pie/i.test(t) ? '🥧' : /nacho|crisps/i.test(t) ? '🥨' : '🧀';
+  const WEAR_E = (t) => /shorts|t-shirt/i.test(t) ? '👕' : /sandal/i.test(t) ? '🩴' : /sun cream/i.test(t) ? '🧴' : /sunglasses/i.test(t) ? '🕶️' : /waterproof|wellies/i.test(t) ? '☔' : /hat|glove|scarf/i.test(t) ? '🧣' : /windproof/i.test(t) ? '🌬️' : '🧥';
+
+  function fridgeGauge(b) {
+    const W = 300, H = 74, L = 8, R = 8, lo = -2, hi = 20, x = lin(lo, hi, L, W - R);
+    const cols = ['#7fb7ff', '#4dabf7', '#63e6be', '#ffd43b', '#ff922b', '#e8590c', '#e03131'];
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(b.name)}: ${b.temp}°C, good for ${esc(b.style)}">`;
+    b.scale.forEach(([a, z, n], i) => {
+      s += `<rect x="${x(a).toFixed(1)}" y="26" width="${(x(z) - x(a) - 2).toFixed(1)}" height="16" rx="5" fill="${cols[i]}" opacity="${b.style === n ? 1 : .45}" data-tip="${esc(`<b>${n}</b><br>${a < 0 ? 'below ' + z : z >= 20 ? 'above ' + a : a + '–' + z}°C`)}"/>`;
+    });
+    for (const t of [0, 4, 8, 12, 16]) s += `<text class="lbl" x="${x(t)}" y="58" text-anchor="middle">${t}°</text>`;
+    const px = x(Math.max(lo, Math.min(hi, b.temp)));
+    s += `<path d="M${px - 7} 8 h14 l-7 12z" fill="${css('--text')}"/></svg>`;
+    return s;
+  }
+
+  function pubCard(d) {
+    const P = d.pub;
+    if (!P || !P.score) return '';
+    const b = P.beer;
+    const hours = (P.hours || []).filter(h => h.score != null).slice(0, 13);
+    const best = hours.length ? hours.reduce((a, h) => h.score > a.score ? h : a, hours[0]) : null;
+    return `<section class="card span12 pub"><header><h2>🍻 Beer garden forecast</h2><p>Worked out from the garden right now</p></header>
+      <div class="pub-grid">
+        <div class="pub-score">${pint(P.score.value)}
+          <div><div class="pub-num">${P.score.value}<small>/10</small></div><div class="pub-word">${esc(P.score.word)}</div>
+          <div class="why">${(P.why || []).map(w => `<span class="w ${w.sign === '+' ? 'pos' : w.sign === '−' ? 'neg' : ''}">${esc(w.sign)} ${esc(w.text)}</span>`).join('')}</div></div></div>
+        <div class="pub-advice">
+          <div class="where"><span class="big" aria-hidden="true">📍</span><div><b>${esc(P.where.place)}</b><span class="muted">${esc(P.where.why)}</span></div></div>
+          <h3>Drink</h3><div class="chips">${P.drinks.map(t => chip(DRINK_E(t), t)).join('')}</div>
+          <h3>Eat</h3><div class="chips">${P.food.map(t => chip(FOOD_E(t), t)).join('')}</div>
+          <h3>Wear</h3><div class="chips">${P.wear.map(t => chip(WEAR_E(t), t)).join('')}</div>
+        </div>
+        ${b ? `<div class="pub-fridge"><h3>🧊 ${esc(b.name)}: ${fmt1(b.temp)}°C</h3>${fridgeGauge(b)}
+          <div class="style"><b>Perfect for: ${esc(b.style)}</b><span class="muted">${esc(b.text)}</span></div>
+          ${P.tip ? `<div class="tipline">💡 ${esc(P.tip)}</div>` : ''}
+          ${P.garage != null ? `<div class="muted small">Garage: ${fmt1(P.garage)}°C</div>` : ''}</div>` : ''}
+      </div>
+      ${hours.length ? `<h3 class="hrs-h">Best garden hours${best ? `: ${esc(best.day)} ${esc(best.hour)}` : ''}</h3><div class="hrs">${hours.map(h => `<div data-tip="${esc(`<div class="t">${h.day} ${h.hour}</div><b>${h.score}/10</b> · ${fT(h.temp)}`)}"><i style="height:${Math.max(6, h.score * 10)}%;background:${h.score >= 7 ? '#ffc53d' : h.score >= 5 ? '#d9a23a' : '#8a6a3a'}"></i><span>${h.hour.slice(0, 2)}</span></div>`).join('')}</div>` : ''}
+    </section>`;
+  }
+
   // ---------- page ----------
   function render() {
     const d = st.data; if (!d) return;
@@ -753,7 +817,7 @@
     $('#about').textContent = d.site.about || '';
     const T = d.temperature, has = d.has || {};
     const extraCharts = (d.extras || []).filter(x => x.h48 && x.h48.length > 2);
-    app.innerHTML = `${warnings(d)}${hero(d)}${tiles(d)}${notes(d)}
+    app.innerHTML = `${warnings(d)}${hero(d)}${tiles(d)}${pubCard(d)}${notes(d)}
       ${has.temperature ? `<section class="card span8"><header><h2>Last 48 hours</h2><p>Temperature${T.sensor ? ' · ' + esc(T.sensor) : ''}, every half hour</p></header><div class="chart" id="c-48"></div></section>` : ''}
       <section class="card span4"><header><h2>Today, round the clock</h2><p>Hover for times</p></header><div class="chart" id="c-ring"></div></section>
       ${T.h48 && T.h48.some(p => p[2] != null) ? `<section class="card span12"><header><h2>Humidity</h2><p>Last 48 hours</p></header><div class="chart" id="c-hum"></div></section>` : ''}

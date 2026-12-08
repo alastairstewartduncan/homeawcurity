@@ -102,6 +102,9 @@ def test_insights():
 def test_extra_readings(tmp_path):
     assert pick({"StatusSNS": {"DS18B20": {"Temperature": 4.5}}}, "StatusSNS.DS18B20.Temperature") == 4.5
     assert pick({"sensors": [{"t": "3.2 C"}]}, "sensors.0.t") == 3.2
+    fridge = b'{"current":{"fridge":4.19,"garage":6.56,"pressure":null},"history":[{"ts":301,"fridge":4.19}]}'
+    assert parse(fridge, "current.fridge") == 4.19 and parse(fridge, "current.garage") == 6.56
+    assert parse(fridge, "current.pressure") is None and parse(b'{"_dead":true,"current":{"fridge":4}}', "current.fridge") is None
     assert parse(b"  -1.25\n", "") == -1.25 and parse(b'{"temp": true}', "temp") is None
     with pytest.raises(ValueError):
         clean_reading({"name": "Fridge", "url": "ftp://x"})

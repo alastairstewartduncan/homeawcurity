@@ -641,7 +641,12 @@
       let r;
       try { r = await api('/api/extras'); } catch (e) { q('.wx-ex-list', card).textContent = e.message; return; }
       const el = q('.wx-ex-list', card);
-      if (!r.readings.length) { el.textContent = 'None yet.'; return; }
+      if (!r.readings.length) {
+        el.textContent = 'None yet.';
+        // The beer fridge's own web page gives out its reading here, so offer it ready filled in.
+        if (!val('.wx-ex-url')) { q('.wx-ex-name', card).value = 'Beer fridge'; q('.wx-ex-url', card).value = 'https://aduncan.co.uk/fridge-proxy.php'; q('.wx-ex-path', card).value = 'current.fridge'; }
+        return;
+      }
       el.innerHTML = r.readings.map(x => `<div class="st-row" data-id="${esc(x.id)}"><b>${esc(x.name)}</b>
         <span>${x.now == null ? '–' : esc(x.now + x.unit)}</span>
         <span class="muted small">${x.error ? 'Couldn\'t read it: ' + esc(x.error) : esc(x.url)}</span>

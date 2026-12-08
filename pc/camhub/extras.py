@@ -63,6 +63,8 @@ def parse(raw, path):
         data = json.loads(text)
     except ValueError:
         data = text
+    if isinstance(data, dict) and (data.get("_dead") or data.get("_stale")):
+        return None     # the gadget's own page says its sensor has stopped reporting
     return pick(data, path)
 
 

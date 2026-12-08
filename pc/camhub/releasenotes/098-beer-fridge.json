@@ -1,0 +1,9 @@
+{
+  "pr": 98,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Beer fridge alerts, graphs, beer stock and Pint of the day",
+  "text": "The beer fridge and garage now have their own card with temperature graphs, records and how often the fridge door was opened. You get a warning if the fridge gets too warm, the door looks left open (spotted from a quick temperature rise that doesn't come back down) or it's cold enough to freeze the beer. Keep a count of what's in the fridge, ask Alexa \"what beer have I got?\" or \"what's the pint of the day?\", and the weather website suggests a Pint of the day from what you have in and the forecast.",
+  "where": "Weather › Beer fridge"
+}

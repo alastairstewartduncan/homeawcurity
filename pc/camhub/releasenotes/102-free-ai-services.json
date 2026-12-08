@@ -1,0 +1,9 @@
+{
+  "pr": 102,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Gemini and other free AI services",
+  "text": "Add Google Gemini with a free key from Google AI Studio, or other free services (Groq, OpenRouter, Mistral, Cerebras, GitHub Models, Z.ai). Each says where to get its key, its daily limit and what it does with what you send. Leave Model blank and the app picks a free one, give a source a backup for when the free allowance runs out, and let Ask AI use one of them so answers come in seconds. Free-plan answers show as free in AI usage and cost.",
+  "where": "AI tab › AI sources › Free AI services"
+}

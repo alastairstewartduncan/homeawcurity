@@ -7,7 +7,8 @@ counts; when one doesn't, the count is estimated from the text (about 4 characte
 
 Prices are US dollars per million tokens, because that's how the AI services bill. The list below
 is a starting point: the person can change any price, or add one for a model we don't know, in
-Settings > AI usage and cost. Models that run on this PC (Ollama, LM Studio on localhost) are free.
+Settings > AI usage and cost. Models that run on this PC (Ollama, LM Studio on localhost) are free, and so are services used on
+their free plan (Gemini, Groq, OpenRouter :free models and others in ai.FREE_KINDS).
 """
 import calendar
 import datetime
@@ -140,7 +141,8 @@ def record(src, model, feature, tin, tout, estimated=False):
     """Adds one AI answer to today's totals."""
     global _dirty_since
     kind = src.get("kind") or "?"
-    local = 1 if is_local(src) else 0
+    # 1 = on this PC, 2 = a service's free plan, 0 = paid cloud. All but 0 cost nothing.
+    local = 1 if is_local(src) else (2 if _free(src, model) else 0)
     key = f"{kind}|{local}|{model or '?'}|{feature or 'Other'}"
     day = datetime.date.today().isoformat()
     with _lock:
@@ -154,6 +156,14 @@ def flush():
     with _lock:
         if _dirty_since:
             _save_locked()
+
+
+def _free(src, model):
+    try:
+        from . import ai
+        return ai.is_free(src, model)
+    except Exception:
+        return False
 
 
 def is_local(src):
@@ -230,20 +240,24 @@ def summary(settings=None):
     daily = {(today - datetime.timedelta(days=i)).isoformat(): blank() for i in range(29, -1, -1)}
     models, features = {}, {}
     seen_models = {}
+    free_today = {}         # service kind -> requests on its free plan today, to compare with its daily limit
     for day, rows in days.items():
         for key, r in rows.items():
             parts = key.split("|")
             if len(parts) != 4:
                 continue
             kind, local, model, feature = parts[0], parts[1] == "1", parts[2], parts[3]
-            price = price_for(model, local, overrides)
+            free = parts[1] == "2"
+            price = price_for(model, local or free, overrides)
             cost = (r["in"] * price[0] + r["out"] * price[1]) / 1e6 if price else 0.0
-            seen_models[model] = {"model": model, "kind": kind, "local": local,
+            seen_models[model] = {"model": model, "kind": kind, "local": local, "free": free,
                                   "price": list(price) if price else None,
                                   "custom": model in overrides}
             hits = ["all"]
             if day == today.isoformat():
                 hits.append("today")
+                if free:
+                    free_today[kind] = free_today.get(kind, 0) + r["calls"]
             if day >= week_start:
                 hits.append("week")
             if day.startswith(month):
@@ -254,7 +268,8 @@ def summary(settings=None):
             if day in daily:
                 targets.append(daily[day])
             if day.startswith(month):
-                targets.append(models.setdefault(model, dict(blank(), model=model, kind=kind, local=local)))
+                targets.append(models.setdefault(model, dict(blank(), model=model, kind=kind, local=local,
+                                                             free=free)))
                 targets.append(features.setdefault(feature, dict(blank(), feature=feature)))
             for t in targets:
                 t["calls"] += r["calls"]
@@ -262,7 +277,7 @@ def summary(settings=None):
                 t["out"] += r["out"]
                 t["cost"] += cost
                 t["est"] += r.get("est", 0)
-                if not local:
+                if not local and not free:
                     t["cloud"] += r["calls"]
                 if not price:
                     t["unpriced"] += r["calls"]
@@ -277,6 +292,7 @@ def summary(settings=None):
         "features": sorted(features.values(), key=lambda m: (-m["cost"], -(m["in"] + m["out"]))),
         "known_models": sorted(seen_models.values(), key=lambda m: (m["local"], m["model"])),
         "forecast": forecast,
+        "free_today": free_today,
         "settings": {"prices": overrides, "gbp_rate": settings.get("gbp_rate", 0.79),
                      "monthly_budget": settings.get("monthly_budget", 0),
                      "currency": settings.get("currency", "GBP")},

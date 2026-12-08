@@ -5,7 +5,8 @@
   const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const q = (sel, el) => el.querySelector(sel);
   const KIND = {anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Google Gemini', ollama: 'This PC (Ollama)',
-                openai_compatible: 'Other service'};
+                groq: 'Groq', openrouter: 'OpenRouter', mistral: 'Mistral', cerebras: 'Cerebras',
+                github: 'GitHub Models', zai: 'Z.ai', openai_compatible: 'Other service'};
 
   function tok(n) {
     n = Number(n) || 0;
@@ -26,6 +27,7 @@
 
   function whereOf(m) {
     if (m.local) return 'On this PC (free)';
+    if (m.free) return (KIND[m.kind] || m.kind) + ' (free plan)';
     return KIND[m.kind] || m.kind;
   }
 
@@ -68,6 +70,9 @@
       if (m.local && !s.prices[m.model]) {
         return `<tr><td>${esc(m.model)}<div class="muted small">${esc(whereOf(m))}</div></td><td colspan="2" class="muted">Free, runs on your PC</td></tr>`;
       }
+      if (m.free && !s.prices[m.model]) {
+        return `<tr><td>${esc(m.model)}<div class="muted small">${esc(whereOf(m))}</div></td><td colspan="2" class="muted">Free plan. If you pay for it, untick “free plan” for this source in the AI tab.</td></tr>`;
+      }
       return `<tr data-model="${esc(m.model)}"><td>${esc(m.model)}<div class="muted small">${esc(whereOf(m))}${m.custom ? ' · your price' : ''}</div></td>
         <td><input type="number" class="au-pin" min="0" step="0.01" value="${p ? p[0] : ''}" placeholder="?" aria-label="Input price for ${esc(m.model)}"></td>
         <td><input type="number" class="au-pout" min="0" step="0.01" value="${p ? p[1] : ''}" placeholder="?" aria-label="Output price for ${esc(m.model)}"></td></tr>`;
@@ -90,6 +95,14 @@
     return s.currency === 'USD' ? b : Math.round(b * (s.gbp_rate || 0.79) * 100) / 100;
   }
 
+  // Requests made today on each free plan, since free plans have a daily limit.
+  function freeToday(d) {
+    const f = Object.entries(d.free_today || {});
+    if (!f.length) return '';
+    return `<p class="small au-free">Free plans today: ${f.map(([k, n]) => `<b>${esc(KIND[k] || k)}</b> ${n} ${n === 1 ? 'request' : 'requests'}`).join(' · ')}.
+      Each has a daily limit; see the AI tab. Free plans may use what you send to improve their AI.</p>`;
+  }
+
   function render(card, d) {
     const s = d.settings, P = d.periods;
     const budget = Number(s.monthly_budget) || 0;
@@ -107,7 +120,8 @@
           <button type="button" data-cur="GBP" class="${s.currency !== 'USD' ? 'active' : ''}">£</button>
           <button type="button" data-cur="USD" class="${s.currency === 'USD' ? 'active' : ''}">$</button></div></div>
       <p class="muted small">Tokens are the pieces of text (and pictures) the AI reads and writes. Cloud services charge for them;
-      a model on your own PC is free.</p>
+      a model on your own PC is free, and so are services used on their free plan (Gemini, Groq and others).</p>
+      ${freeToday(d)}
       <div class="au-tiles">
         ${tile('Today', P.today, s)}
         ${tile('Last 7 days', P.week, s)}

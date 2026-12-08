@@ -46,7 +46,12 @@ def add_ai_routes(app, hub):
         sec = section()
         return {
             "kinds": {k: {"label": v["label"], "base_url": v["base_url"], "model": v["model"],
-                          "needs_key": v["needs_key"]} for k, v in ai.KINDS.items()},
+                          "needs_key": v["needs_key"], "free": bool(v.get("free")),
+                          "vision": v.get("vision"), "key_url": v.get("key_url", ""),
+                          "blurb": v.get("blurb", ""), "limits": v.get("limits", ""),
+                          "privacy": v.get("privacy", ""), "auto": bool(v.get("prefer"))}
+                      for k, v in ai.KINDS.items()},
+            "ask_source": sec.get("ask_source", ""),
             "triggers": TRIGGERS,
             "sources": [_public_source(s) for s in sec["sources"]],
             "default_source": sec.get("default_source", ""),
@@ -107,6 +112,11 @@ def add_ai_routes(app, hub):
             raise HTTPException(404, "No such AI source")
         if sec.get("default_source") == source_id:
             sec["default_source"] = sec["sources"][0]["id"] if sec["sources"] else ""
+        if sec.get("ask_source") == source_id:
+            sec["ask_source"] = ""
+        for s in sec["sources"]:
+            if s.get("backup") == source_id:
+                s["backup"] = ""
         for a in sec["agents"]:
             if a.get("source") == source_id:
                 a["source"] = ""
@@ -125,12 +135,27 @@ def add_ai_routes(app, hub):
     @app.post("/api/ai/sources/test")
     async def source_test(request: Request):
         src, _ = _merge_source(await body_of(request))
+        src = dict(src, backup="")      # test this source on its own
         try:
+            model = await asyncio.to_thread(ai.resolve_model, src)
             text = await asyncio.to_thread(
-                ai.chat, src, "", "Reply with the single word: ready", (), None, 20)
+                ai.chat, src, "", "Reply with the single word: ready", (), model, 50, None, "Testing")
         except ai.AIError as e:
             raise ai_error(e)
-        return {"ok": True, "reply": text[:200]}
+        return {"ok": True, "reply": text[:200], "model": model,
+                "auto": not (src.get("model") or ai.KINDS[src["kind"]]["model"])}
+
+    @app.post("/api/ai/ask-source")
+    async def save_ask_source(request: Request):
+        """Which AI source answers Ask AI: "" for the local model on this PC, or a source id."""
+        b = await body_of(request)
+        sid = str(b.get("source") or "")
+        sec = section()
+        if sid and not any(s["id"] == sid for s in sec["sources"]):
+            raise HTTPException(400, "No such AI source")
+        sec["ask_source"] = sid
+        config.save()
+        return {"ok": True, "ask_source": sid}
 
     # ---- skills ------------------------------------------------------------------
 

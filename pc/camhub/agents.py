@@ -91,7 +91,13 @@ def clean_source(s, existing=None):
         "base_url": str(s.get("base_url") or "").strip()[:300],
         "model": str(s.get("model") or "").strip()[:120],
         "api_key": str(s.get("api_key") or "").strip()[:500],
+        # Ticked when the person pays for a service that also has a free plan (costs then count).
+        "paid": bool(s.get("paid")),
+        # Another source to ask when this one is out of free requests, down or too slow.
+        "backup": str(s.get("backup") or "").strip()[:80],
     }
+    if out["backup"] and out["backup"] == out["id"]:
+        out["backup"] = ""
     # An empty key from the browser means "keep the saved one"; keys are never sent back out.
     if not out["api_key"] and existing and not s.get("clear_key"):
         out["api_key"] = existing.get("api_key", "")
@@ -160,6 +166,7 @@ class AgentRunner:
         ai_usage.init(os.path.dirname(self.config.path))
         self._load_activity()
         self._ensure_section()
+        ai.set_source_list(lambda: self.section["sources"])
         from .recordings_ai import RecordingAI
         self.recordings = RecordingAI(self)
 

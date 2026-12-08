@@ -1,0 +1,39 @@
+/* Settings > AI usage and cost (aiusage.js) */
+.au-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.au-head h2 { margin: 0; }
+.au-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 12px 0; }
+.au-tile { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.au-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.au-cost { font-size: 22px; font-weight: 650; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.au-cost sup { font-size: 12px; color: var(--warn); margin-left: 2px; }
+.au-sub { font-size: 12px; color: var(--muted); }
+.au-budget-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.au-budget-bar span { display: block; height: 100%; background: var(--ok); }
+.au-budget-bar.near span { background: var(--warn); }
+.au-budget-bar.over span { background: var(--rec); }
+.au-chart { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding: 4px 0;
+  border-bottom: 1px solid var(--line); }
+.au-bar { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.au-bar span { display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 0; }
+.au-bar:hover span { background: var(--accent-2); }
+.au-axis { display: flex; justify-content: space-between; margin-top: 2px; }
+.au-chart-h { margin-top: 4px; }
+.au-card h3 { margin: 16px 0 6px; font-size: 15px; }
+.au-table-wrap { overflow-x: auto; }
+.au-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.au-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 6px; }
+.au-table td { padding: 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.au-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.au-table input { width: 90px; }
+.au-prices { margin-top: 14px; }
+.au-prices summary { cursor: pointer; font-weight: 600; }
+.au-prices label { display: block; margin-top: 10px; }
+.au-prices label input { max-width: 120px; }
+@media (max-width: 760px) {
+  .au-tiles { grid-template-columns: repeat(2, 1fr); }
+  .au-tile:last-child:nth-child(odd) { grid-column: span 2; }
+  .au-table .au-n { display: none; }
+  .au-table td, .au-table th { padding: 6px 4px; }
+  .au-cost { font-size: 19px; }
+  .au-table { font-size: 13px; }
+}

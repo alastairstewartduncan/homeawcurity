@@ -291,7 +291,8 @@ class LocalAI:
         t = time.time()
         with ai.foreground():
             reply = strip_thinking(ai.chat(src, "Reply in five words or fewer.", "Say hello to the camera owner.",
-                                           max_tokens=300 if thinks(src.get("model")) else 40, timeout=600))
+                                           max_tokens=300 if thinks(src.get("model")) else 40, timeout=600,
+                                           purpose="Try it"))
         if not reply:
             raise ai.AIError("The model only thought and gave no answer. Choose one of the faster models "
                              f"({SMALL_MODEL}) above.")
@@ -311,7 +312,7 @@ class LocalAI:
                 facts.append("• " + line[:200])
         try:
             text = strip_thinking(ai.chat(src, ASSIST_SYSTEM, f"Question: {question}\n\nFacts:\n" +
-                                          "\n".join(facts), max_tokens=220, timeout=90))
+                                          "\n".join(facts), max_tokens=220, timeout=90, purpose="Ask AI"))
         except ai.AIError as e:
             log.info("Local AI couldn't reword the answer: %s", e)
             return dict(result, ai_error=str(e))

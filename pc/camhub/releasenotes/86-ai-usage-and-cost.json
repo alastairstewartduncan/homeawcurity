@@ -1,0 +1,9 @@
+{
+  "pr": 86,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "AI usage and cost",
+  "text": "See how many tokens the AI features use and what they cost, today, this month and all time, by model and by feature. Models on your own PC show as free, and you can set prices and a monthly budget.",
+  "where": "Settings › AI usage and cost"
+}

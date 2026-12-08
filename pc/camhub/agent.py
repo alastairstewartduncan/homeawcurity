@@ -291,6 +291,16 @@ class Agent:
             body["tools"] = TOOLS
         with ai.ollama_turn():
             j = ai._post(url + "/api/chat", body, {}, timeout=timeout)
+        try:
+            from . import ai_usage
+            tin, tout = ai_usage.tokens_from_reply("ollama", j)
+            est = tin is None
+            if est:
+                tin = ai_usage.estimate(json.dumps(msgs))
+                tout = ai_usage.estimate(json.dumps(j.get("message") or {}))
+            ai_usage.record(src, body["model"], "Ask AI", tin, tout, estimated=est)
+        except Exception as e:
+            log.debug("Couldn't count AI usage: %s", e)
         return j.get("message") or {}
 
     def _text_step(self, src, msgs, last, timeout=120):
@@ -300,7 +310,7 @@ class Agent:
         convo = "\n\n".join(f"{m['role'].upper()}: {m['content']}" for m in msgs[1:])
         if last:
             convo += "\n\nNow answer the question from what you found."
-        text = strip_thinking(ai.chat(src, system, convo, max_tokens=700, timeout=timeout))
+        text = strip_thinking(ai.chat(src, system, convo, max_tokens=700, timeout=timeout, purpose="Ask AI"))
         parsed = ai.parse_json(text) if "{" in text else None
         if parsed and parsed.get("tool") in TOOL_NAMES and not last:
             return text, [{"function": {"name": parsed["tool"], "arguments": parsed.get("args") or {}}}]
@@ -427,7 +437,7 @@ class Agent:
         system = ("You look at pictures from a home security camera and answer the owner's question about "
                   f"them. They are {what}. Describe only what you can see; say if you can't tell. "
                   "Two to five plain sentences.")
-        return strip_thinking(ai.chat(src, system, question, images=jpgs, max_tokens=400, timeout=180))
+        return strip_thinking(ai.chat(src, system, question, images=jpgs, max_tokens=400, timeout=180, purpose="Ask AI"))
 
     def watch(self, clip_id, question):
         base = self.hub.storage.clip_base(clip_id)

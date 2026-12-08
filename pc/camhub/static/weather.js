@@ -629,11 +629,13 @@
         <label class="check">Address <input class="wx-ex-url" placeholder="http://192.168.0.50/temp" size="30"></label>
         <label class="check">Number at <input class="wx-ex-path" placeholder="temperature (blank for a plain number)" size="22"></label>
         <label class="check">Unit <input class="wx-ex-unit num" value="°C" maxlength="8"></label>
+        <label class="check">Username <input class="wx-ex-user" autocomplete="off" placeholder="if it asks" size="12"></label>
+        <label class="check">Password <input type="password" class="wx-ex-pass" autocomplete="new-password" placeholder="if it asks" size="12"></label>
         <label class="check"><input type="checkbox" class="wx-ex-pub" checked> Show on the weather website</label>
       </div>
       <div class="st-row"><button class="wx-ex-test">Try it</button><button class="primary wx-ex-add">Add</button><span class="wx-ex-msg muted"></span></div></div>`);
     const val = (c) => q(c, card).value.trim();
-    const body = () => ({name: val('.wx-ex-name'), url: val('.wx-ex-url'), path: val('.wx-ex-path'), unit: val('.wx-ex-unit'), public: q('.wx-ex-pub', card).checked});
+    const body = () => ({name: val('.wx-ex-name'), url: val('.wx-ex-url'), path: val('.wx-ex-path'), unit: val('.wx-ex-unit'), user: val('.wx-ex-user'), password: q('.wx-ex-pass', card).value, public: q('.wx-ex-pub', card).checked});
     const msg = q('.wx-ex-msg', card);
     async function list() {
       let r;
@@ -658,11 +660,11 @@
     }
     q('.wx-ex-test', card).addEventListener('click', async () => {
       msg.textContent = 'Reading…';
-      try { const r = await api('/api/extras/test', {method: 'POST', body: JSON.stringify(body())}); msg.textContent = `Got ${r.value}${r.unit}`; }
+      try { const r = await api('/api/extras/test', {method: 'POST', body: JSON.stringify(body())}); msg.textContent = `Got ${r.value}${r.unit}. It answered: ${r.answer}`; }
       catch (e) { msg.textContent = e.message; }
     });
     q('.wx-ex-add', card).addEventListener('click', async () => {
-      try { await api('/api/extras', {method: 'POST', body: JSON.stringify(body())}); msg.textContent = 'Added'; q('.wx-ex-name', card).value = ''; q('.wx-ex-url', card).value = ''; list(); }
+      try { await api('/api/extras', {method: 'POST', body: JSON.stringify(body())}); msg.textContent = 'Added'; q('.wx-ex-name', card).value = ''; q('.wx-ex-url', card).value = ''; q('.wx-ex-pass', card).value = ''; list(); }
       catch (e) { msg.textContent = e.message; }
     });
     list();

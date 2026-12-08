@@ -2,7 +2,8 @@
 read from a web address on the home network once a minute and logged, so the Weather tab and the
 public weather website can show and graph them.
 
-Each reading is {"id", "name", "url", "path", "unit", "public"}. The address can answer with a
+Each reading is {"id", "name", "url", "path", "unit", "public", "user", "password"}; the
+username and password (basic or digest sign-in, for gadgets that ask for one) never leave this PC. The address can answer with a
 plain number ("4.2") or JSON; "path" picks the number out of JSON, like "temperature" or
 "StatusSNS.DS18B20.Temperature" (dots go down a level, a number picks from a list). Readings are
 kept for 400 days in stats/extras.db.
@@ -16,6 +17,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import urllib.error
 import urllib.request
 
 log = logging.getLogger("camhub.extras")
@@ -76,7 +78,11 @@ def clean_reading(body, current=None):
     out.update({"name": name, "url": url[:300],
                 "path": str(body.get("path", cur.get("path", "")) or "").strip()[:120],
                 "unit": str(body.get("unit", cur.get("unit", "°C")) or "").strip()[:8],
-                "public": bool(body.get("public", cur.get("public", True)))})
+                "public": bool(body.get("public", cur.get("public", True))),
+                "user": str(body.get("user", cur.get("user", "")) or "")[:80]})
+    # A blank password in a change keeps the saved one.
+    pw = body.get("password")
+    out["password"] = str(pw)[:120] if pw not in (None, "") else cur.get("password", "")
     return out
 
 
@@ -107,10 +113,27 @@ class Extras:
         return self.config.data["extra_readings"]
 
     @staticmethod
-    def _open(url):
+    def _open(url, user="", password=""):
+        handlers = []
+        if user or password:
+            pm = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+            pm.add_password(None, url, user, password)
+            handlers = [urllib.request.HTTPBasicAuthHandler(pm), urllib.request.HTTPDigestAuthHandler(pm)]
+        opener = urllib.request.build_opener(*handlers)
         req = urllib.request.Request(url, headers={"User-Agent": "HomeCamera", "Accept": "application/json, text/plain"})
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return r.read(MAX_BYTES)
+        try:
+            with opener.open(req, timeout=5) as r:
+                return r.read(MAX_BYTES)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise ValueError("It asks for a sign-in: fill in the username and password" if not (user or password)
+                                 else "The username or password wasn't accepted")
+            raise ValueError(f"It answered {e.code} {e.reason}")
+
+    def _get(self, r):
+        if r.get("user") or r.get("password"):
+            return self.opener(r["url"], r.get("user", ""), r.get("password", ""))
+        return self.opener(r["url"])
 
     # ---- settings --------------------------------------------------------------------------
 
@@ -149,7 +172,7 @@ class Extras:
     def test(self, body):
         """Reads an address once without saving, so Settings can show what it would get."""
         r = clean_reading({**body, "name": body.get("name") or "Test"})
-        raw = self.opener(r["url"])
+        raw = self._get(r)
         v = parse(raw, r["path"])
         sample = raw[:300].decode("utf-8", "replace")
         if v is None:
@@ -161,7 +184,7 @@ class Extras:
     def read_one(self, r):
         now = int(self.clock())
         try:
-            v = parse(self.opener(r["url"]), r["path"])
+            v = parse(self._get(r), r["path"])
             if v is None:
                 raise ValueError("no number in the answer")
         except Exception as e:
@@ -232,7 +255,7 @@ class Extras:
                     "highest": max(days, key=lambda d: d["high"]) if days else None}
             if not public_only:
                 item.update({"id": r["id"], "url": r["url"], "path": r["path"], "public": r.get("public", True),
-                             "error": lt.get("error")})
+                             "user": r.get("user", ""), "has_password": bool(r.get("password")), "error": lt.get("error")})
             out.append(item)
         return out
 

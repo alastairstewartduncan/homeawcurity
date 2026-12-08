@@ -122,3 +122,44 @@ def test_extra_readings(tmp_path):
     assert ex.test({"url": "http://x", "path": "temperature"})["value"] == 5.0
     ex.remove(r["id"])
     assert ex.summary() == []
+
+
+def test_extra_reading_with_a_sign_in(tmp_path):
+    import base64
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            ok = self.headers.get("Authorization") == "Basic " + base64.b64encode(b"admin:fridge").decode()
+            if not ok:
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="ESP32 Temperature"')
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"temperature": 3.5}')
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_port}/api"
+    config, _ = make_config(tmp_path)
+    ex = Extras(Hub(config), folder=str(tmp_path / "stats"))
+    try:
+        with pytest.raises(ValueError, match="sign-in"):
+            ex.test({"url": url, "path": "temperature"})
+        with pytest.raises(ValueError, match="wasn't accepted"):
+            ex.test({"url": url, "path": "temperature", "user": "admin", "password": "nope"})
+        r = ex.add({"name": "Beer fridge", "url": url, "path": "temperature", "user": "admin", "password": "fridge"})
+        assert ex.latest[r["id"]]["value"] == 3.5
+        ex.change(r["id"], {"public": True})          # a blank password keeps the saved one
+        assert ex.read_one(ex.readings[0]) == 3.5
+        for item in ex.summary() + ex.summary(public_only=True):
+            assert "password" not in item and '"fridge"' not in json.dumps(item)
+        assert "user" not in ex.summary(public_only=True)[0]
+    finally:
+        srv.shutdown()

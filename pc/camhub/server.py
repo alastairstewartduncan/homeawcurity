@@ -154,7 +154,15 @@ def create_app(hub):
             "health": hub.health.status() if getattr(hub, "health", None) else [],
             # Ring doorbells: not live cameras, but their recordings and alerts have names.
             "extra_cameras": hub.ring.camera_list() if getattr(hub, "ring", None) else [],
+            # Garden temperature (Sonoff sensors), shown on the phone's home screen widget.
+            "climate": _climate_now(),
         }
+
+    def _climate_now():
+        try:
+            return hub.climate.current() if getattr(hub, "climate", None) else []
+        except Exception:
+            return []
 
     # Home/away mode and health alerts (alerts_api.py).
     if getattr(hub, "presence", None) and getattr(hub, "health", None):

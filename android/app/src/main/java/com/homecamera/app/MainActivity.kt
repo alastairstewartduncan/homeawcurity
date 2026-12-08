@@ -635,7 +635,8 @@ class MainActivity : AppCompatActivity() {
      * Stats tab, or (for "smart=questions") the "Is this ...?" questions in the Smart tab. */
     private fun pageFor(target: String) =
         if (target.startsWith("summary=") || target == "stats" || target.startsWith("smart=") ||
-            target.startsWith("report=") || target.startsWith("presence=")) "${prefs.serverUrl}/#$target"
+            target.startsWith("report=") || target.startsWith("presence=") ||
+            target.startsWith("tab=")) "${prefs.serverUrl}/#$target"
         else "${prefs.serverUrl}/#clip=$target"
 
     private var lightLook = false

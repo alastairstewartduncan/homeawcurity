@@ -99,6 +99,19 @@
                 android:resource="@xml/widget_camera_info" />
         </receiver>
 
+        <!-- Weather widget: garden temperature, graphs, sunshine, rain and the week. -->
+        <receiver
+            android:name=".WeatherWidget"
+            android:exported="false"
+            android:label="@string/weather_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_weather_info" />
+        </receiver>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

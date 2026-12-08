@@ -1,0 +1,9 @@
+{
+  "pr": 80,
+  "version": "1.0.212",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Garden weather on the phone",
+  "text": "The camera widget shows the garden temperature and weather, and a new Garden weather widget has a 24-hour graph, sun and rain strip, tiles and the week ahead.",
+  "where": "Phone home screen widgets"
+}

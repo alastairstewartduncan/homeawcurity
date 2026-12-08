@@ -1,0 +1,9 @@
+{
+  "pr": 85,
+  "version": "1.0.213",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Public weather website",
+  "text": "A separate, read-only weather page with lots of charts that you can share (off until you turn it on), plus extra readings such as the beer fridge, safer weather history and a CSV download for every day.",
+  "where": "Weather › Weather website"
+}

@@ -128,6 +128,12 @@ class Hub:
         # Garden noise: loudness in decibels from the camera's microphone (noise.py).
         from .noise import NoiseLog
         self.noise = NoiseLog(self)
+        # Extra readings from other gadgets (the beer fridge...), read from a web address (extras.py).
+        from .extras import Extras
+        self.extras = Extras(self)
+        # The public weather website, on its own port (publicweather.py).
+        from .publicweather import PublicWeather
+        self.public_weather = PublicWeather(self)
         # Your area: local crime, Met Office warnings and wind, sunrise and sunset, flood warnings
         # (area.py). Off until a postcode is set.
         from .area import Area
@@ -199,6 +205,8 @@ class Hub:
         self.climate.start()
         self.daylight.start()
         self.noise.start()
+        self.extras.start()
+        self.weather.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -207,6 +215,22 @@ class Hub:
         self.evening.start()
         for cam in self.cameras.values():
             cam.start()
+
+    def save_logs(self):
+        """Writes the weather logs kept in memory to disk now (before an update stops us)."""
+        for name in ("climate", "daylight", "noise"):
+            part = getattr(self, name, None)
+            if part is not None and hasattr(part, "flush"):
+                try:
+                    part.flush()
+                except Exception:
+                    logging.getLogger("camhub").exception("Couldn't save the %s log", name)
+        w = getattr(self, "weather", None)
+        if w is not None:
+            try:
+                w.finish_days()
+            except Exception:
+                pass
 
     def _clip_busy(self, clip_id):
         for cam in list(getattr(self, "cameras", {}).values()):
@@ -235,6 +259,9 @@ class Hub:
         self.climate.stop()
         self.daylight.stop()
         self.noise.stop()
+        self.extras.stop()
+        self.weather.stop()
+        self.public_weather.stop()
         self.area.stop()
         self.doors.stop()
         self.ring.stop()
@@ -306,6 +333,7 @@ def cmd_run(args):
     async def serve():
         # The away-access port runs in the same loop and can be switched on and off from Settings.
         hub.remote.attach(app, asyncio.get_running_loop())
+        hub.public_weather.attach(asyncio.get_running_loop())
         await server.serve()
 
     try:

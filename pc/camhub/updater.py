@@ -356,6 +356,13 @@ class Updater:
             self.attempt = {"from": self.current, "to": version, "at": self.clock()}
             self._save()
         log.info("Installing version %s (%s)", version, reason)
+        # The installer stops the recorder abruptly: save the weather and other logs first.
+        save = getattr(self.hub, "save_logs", None)
+        if save is not None:
+            try:
+                save()
+            except Exception:
+                log.exception("Couldn't save the logs before updating")
         try:
             self.launcher(self.exe_path(), os.path.join(self.dir, "install.log"))
         except Exception as e:

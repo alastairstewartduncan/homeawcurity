@@ -62,6 +62,85 @@ class Weather:
         self.db.executescript(SCHEMA)
         self.db.commit()
 
+    def start(self):
+        """Sums up each finished day into the kept-for-good table, even when nobody looks."""
+        self._stop = threading.Event()
+
+        def loop():
+            while not self._stop.wait(3600 if getattr(self, "_ran", False) else 120):
+                self._ran = True
+                try:
+                    self.finish_days()
+                except Exception:
+                    log.exception("Couldn't sum up the temperature log")
+        threading.Thread(target=loop, name="weather-days", daemon=True).start()
+
+    def stop(self):
+        if getattr(self, "_stop", None) is not None:
+            self._stop.set()
+
+    def history_csv(self):
+        """Every day of every log, one row a day, for a spreadsheet."""
+        import csv
+        import io
+        dl = getattr(self.hub, "daylight", None)
+        nl = getattr(self.hub, "noise", None)
+        ex = getattr(self.hub, "extras", None)
+        try:
+            self.finish_days()
+        except Exception:
+            pass
+        by = {}
+        sensors = self.sensors()
+        for s in sensors:
+            for d in self._stored(s["id"]):
+                by.setdefault(d["day"], {})[s["name"]] = d
+        light = {}
+        if dl is not None:
+            first = dl._first_day()
+            if first is not None:
+                light = dl._stored(first)
+        noise = {}
+        if nl is not None:
+            first = nl._first_day()
+            if first is not None:
+                noise = {k: nl._shown(v) for k, v in nl._stored(first).items()}
+        extra = {}
+        names = []
+        if ex is not None:
+            for r in ex.readings:
+                names.append(r["name"])
+                for d in ex.days(r["id"], 100000):
+                    extra.setdefault(d["day"], {})[r["name"]] = d
+        days = sorted(set(by) | set(light) | set(noise) | set(extra))
+        out = io.StringIO()
+        w = csv.writer(out)
+        head = ["day"]
+        for s in sensors:
+            n = s["name"]
+            head += [f"{n} low °C", f"{n} high °C", f"{n} average °C", f"{n} humidity %", f"{n} low at", f"{n} high at"]
+        head += ["daylight minutes", "dark minutes", "sunrise", "sunset", "sunshine minutes", "rain minutes", "snow minutes",
+                 "snow lying minutes", "noise average dB", "noise daytime dB", "noise night dB", "noise loudest dB"]
+        for n in names:
+            head += [f"{n} low", f"{n} high", f"{n} average"]
+        w.writerow(head)
+        for day in days:
+            row = [day]
+            for s in sensors:
+                d = by.get(day, {}).get(s["name"]) or {}
+                row += [d.get("low"), d.get("high"), d.get("avg"), d.get("hum"), d.get("low_at"), d.get("high_at")]
+            L = light.get(day) or {}
+            row += [(L.get("light") or 0) + (L.get("est_light") or 0) if L else None,
+                    (L.get("dark") or 0) + (L.get("est_dark") or 0) if L else None,
+                    L.get("sunrise"), L.get("sunset"), L.get("sun"), L.get("rain"), L.get("snow"), L.get("lying")]
+            N = noise.get(day) or {}
+            row += [N.get("avg"), N.get("day_avg"), N.get("night_avg"), N.get("peak")]
+            for n in names:
+                d = extra.get(day, {}).get(n) or {}
+                row += [d.get("low"), d.get("high"), d.get("avg")]
+            w.writerow(["" if v is None else v for v in row])
+        return out.getvalue()
+
     @property
     def climate(self):
         return getattr(self.hub, "climate", None)
@@ -356,3 +435,9 @@ def add_routes(app, hub):
     @app.get("/api/weather")
     def get_weather(days: int = 30, device: str = ""):
         return w.summary(days, device or None)
+
+    @app.get("/api/weather/history.csv")
+    def weather_csv():
+        from fastapi.responses import Response
+        return Response(w.history_csv(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="weather-history.csv"'})

@@ -156,3 +156,21 @@ def test_summary_and_tv_routes(tmp_path, monkeypatch):
     assert seg.status_code == 200 and seg.content[:1] == b"\x47"     # MPEG-TS
     assert client.delete("/api/summaries/2026-11-26").json()["ok"]
     hub.tv.stop_all()
+
+
+@needs_ffmpeg
+def test_summary_decodes_only_keyframes_when_it_can(tmp_path, monkeypatch):
+    """A summary picture every few seconds only needs the recording's keyframes, read at the
+    summary's size; with keyframes further apart than that, every picture is read as before."""
+    monkeypatch.setattr("camhub.camera.FFMPEG", "ffmpeg", raising=False)
+    from camhub import summaries
+
+    path = str(tmp_path / "clip.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=10",
+                    "-t", "6", "-c:v", "libx264", "-g", "10", "-pix_fmt", "yuv420p", path], check=True)
+    w, h, times = summaries.keyframe_times(path)
+    assert (w, h) == (1920, 1080) and times[:3] == [0.0, 1.0, 2.0]
+    got = list(summaries.keyframes_only(path, 2.0))
+    assert [t for t, _ in got] == times
+    assert got[0][1].shape == (720, 1280, 3)
+    assert summaries.keyframes_only(path, 0.2) is None

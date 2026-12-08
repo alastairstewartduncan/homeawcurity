@@ -103,9 +103,9 @@ class ArcFace:
 
     def __init__(self, path):
         import onnxruntime as ort
-        opts = ort.SessionOptions()
+        from .quiet import ort_options
         # Half the PC's cores at most (2 to 4): quick enough, without starving recording.
-        opts.intra_op_num_threads = max(2, min(4, (os.cpu_count() or 4) // 2))
+        opts = ort_options(max(2, min(4, (os.cpu_count() or 4) // 2)))
         self.sess = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
         self.input = self.sess.get_inputs()[0].name
 

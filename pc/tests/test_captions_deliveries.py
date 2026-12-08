@@ -134,7 +134,7 @@ def test_caption_written_and_found(tmp_path):
     other = add_clip(hub, t - datetime.timedelta(minutes=30), person=False)
     # The parcel was spotted just after the recording ended.
     hub.smart.add("parcel_arrived", t + datetime.timedelta(seconds=60))
-    q = hub.events.subscribe()
+    q = hub.events.subscribe(bookkeeping=True)
     assert cap.caption_clip(cid) == "A courier left a parcel"
     assert cap.caption_clip(other) == "Movement, but nobody was seen"
     meta = hub.storage.clip_meta(cid)

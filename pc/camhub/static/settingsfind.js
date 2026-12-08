@@ -34,6 +34,7 @@
     'Cars and vans': 'vehicle dvla dvsa plate number tax mot recall van company companies house business trader',
     'Company check (vans)': 'van company companies house business trader builder plumber writing name waste carrier licence license register rubbish clearance skip fly tipping cbdu environment agency',
     'Smart home': 'sonoff alexa voice monkey switch lights garden',
+    'Ask Alexa': 'alexa echo voice monkey speak question answer who came garden temperature',
     'Show on TV': 'tv television cast chromecast',
     'Watch on TV': 'tv television cast chromecast',
     'Release notes': "what's new whats changes changelog new features version history",

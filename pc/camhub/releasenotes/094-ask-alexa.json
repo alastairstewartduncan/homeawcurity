@@ -1,0 +1,9 @@
+{
+  "pr": 94,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Ask Alexa",
+  "text": "Ask your Echo things like \"Alexa, who came today?\", \"Alexa, how cold is the garden?\" or \"Alexa, are the doors shut?\" and hear the answer. A Voice Monkey Flow opens a link to the PC with its own secret key and reads out the reply. Ready-made links, setup steps and a Try box are in the settings.",
+  "where": "Settings › Smart home › Ask Alexa"
+}

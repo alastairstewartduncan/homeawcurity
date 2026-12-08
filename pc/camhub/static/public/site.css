@@ -348,7 +348,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
 /* card titles get a small glowing mark; lines in charts glow */
 #app > section > header h2 { display: flex; align-items: center; gap: 10px; }
 #app > section > header h2::before { content: ""; flex: none; width: 4px; height: 1em; border-radius: 4px; background: linear-gradient(180deg, #38bdf8, #a78bfa); box-shadow: 0 0 12px rgba(96, 165, 250, .8); }
-#app > section.hero > header h2::before, #app > section.review > header h2::before, #app > section.pub > header h2::before { display: none; }
+#app > section.hero > header h2::before, #app > section.review > header h2::before, #app > section.pub > header h2::before, #app > section.skylapse > header h2::before { display: none; }
 .chart svg path[fill="none"][stroke-width="2.5"], .chart svg path[fill="none"][stroke-width="3"] { filter: drop-shadow(0 0 6px rgba(94, 234, 212, .35)); }
 .card { border-color: color-mix(in srgb, var(--line) 100%, transparent); box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .05); }
 
@@ -362,3 +362,17 @@ body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-event
 .foot::before { content: ""; display: block; width: 180px; height: 44px; margin: 0 auto 14px; background: url(/logo.svg) center / contain no-repeat; opacity: .9; }
 @media (max-width: 560px) { .chapter { margin-top: 16px; gap: 12px; } .chapter i { display: none; } .dock a { padding: 8px 11px; } }
 @media (prefers-reduced-motion: reduce) { .dock { transition: none; } }
+
+/* The day's sky: time-lapse video (skylapse.py) */
+.skylapse h2 { display: flex; align-items: center; gap: 8px; }
+.skylapse h2 svg { width: 22px; height: 22px; }
+.skylapse video { width: 100%; max-width: 1040px; margin: 0 auto; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; display: block; }
+.skylapse .sky-txt { margin: 10px 0 6px; }
+.sky-cols { height: 8px; border-radius: 4px; }
+.sky-days { display: flex; gap: 10px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
+.sky-days button { flex: 0 0 132px; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 12px;
+  border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.sky-days button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sky-days img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.sky-days span { font-size: 13px; }
+.sky-days .sky-cols { height: 5px; }

@@ -273,6 +273,44 @@ class Weather:
         return out
 
 
+    def widget(self):
+        """Everything the phone's weather widget draws: the brief above, plus the last 24 hours of
+        garden temperature, the last 7 days' lows and highs, and today's light/dark and
+        sunshine/rain/snow stretches (minutes of the day)."""
+        out = self.now_brief()
+        cl = self.climate
+        sensors = self.sensors()
+        if cl is not None and sensors:
+            dev = sensors[0]["id"]
+            try:
+                pts = cl.history(dev, 24)["points"]
+                out["graph"] = [[p["t"], p["temperature"]] for p in pts if p.get("temperature") is not None]
+            except Exception as err:
+                log.debug("No temperature graph for the widget: %s", err)
+            try:
+                t = self.temperature(7, dev)
+                out["week"] = [{"day": d["day"], "low": d["low"], "high": d["high"]} for d in t.get("days", [])]
+                tr = t.get("trend") or {}
+                if tr.get("week_change") is not None:
+                    out["week_change"] = tr["week_change"]
+            except Exception as err:
+                log.debug("No week for the widget: %s", err)
+        dl = getattr(self.hub, "daylight", None)
+        if dl is not None:
+            try:
+                now = dl.now()
+                t = dl.summarise(now.date(), upto=now.hour * 60 + now.minute)
+                out["runs"] = [[a, b, c] for a, b, c in t["runs"]]
+                out["wruns"] = [[a, b, c] for a, b, c in t["wruns"]]
+                out["daylight_min"] = t["light"] + t["est_light"]
+                out["minute"] = now.hour * 60 + now.minute
+            except Exception as err:
+                log.debug("No daylight strip for the widget: %s", err)
+        if self.now is not None:
+            out["updated"] = self.now().strftime("%H:%M")
+        return out
+
+
 def _hm(minutes):
     h, m = divmod(int(minutes or 0), 60)
     return f"{h}h {m:02d}m" if h else f"{m}m"
@@ -310,6 +348,10 @@ def add_routes(app, hub):
     @app.get("/api/weather/now")
     def get_weather_now():
         return w.now_brief()
+
+    @app.get("/api/weather/widget")
+    def get_weather_widget():
+        return w.widget()
 
     @app.get("/api/weather")
     def get_weather(days: int = 30, device: str = ""):

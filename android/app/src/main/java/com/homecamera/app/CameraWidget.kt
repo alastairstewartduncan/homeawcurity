@@ -221,7 +221,7 @@ class CameraWidget : AppWidgetProvider() {
             e.apply()
         }
 
-        private fun request(prefs: Prefs, path: String, method: String, body: String?): String {
+        internal fun request(prefs: Prefs, path: String, method: String, body: String?): String {
             val conn = URL("${prefs.serverUrl}$path").openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = method

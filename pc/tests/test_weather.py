@@ -267,3 +267,26 @@ def test_widget_brief(tmp_path):
     assert brief_lines({"sky": "Sunny", "sun_min": 130, "rain_min": 25, "sunrise": "08:02", "sunset": "15:54"}) == \
         ["Sunny", "Sun 2h 10m · Rain 25m · Sunrise 08:02, sunset 15:54"]
     assert brief_lines({}) == []
+
+
+def test_weather_widget_data(tmp_path):
+    hub = Hub(make_config(tmp_path))
+
+    class Cl:
+        latest = {}
+
+        def sensors(self):
+            return [{"id": "s1", "name": "Garden"}]
+
+        def current(self):
+            return [{"name": "Garden", "temperature": 4.3, "humidity": 87, "low": 2.1, "high": 7.6, "frosty": False}]
+
+        def history(self, dev, hours):
+            return {"points": [{"t": 1, "temperature": 3.0}, {"t": 2, "temperature": None}, {"t": 3, "temperature": 4.3}]}
+
+    hub.climate = Cl()
+    w = Weather(hub, folder=str(tmp_path / "stats"), now=lambda: DAY)
+    w.day_of = lambda dev, day: None
+    b = w.widget()
+    assert b["graph"] == [[1, 3.0], [3, 4.3]] and b["temperature"] == 4.3
+    assert b["week"] == [] and b["updated"] == "00:00" and b["lines"]

@@ -1406,6 +1406,9 @@ async function goToClipFromLive(id) {
 function openFromHash() {
   const m = location.hash.match(/clip=([\w-]+)/);
   if (m && m[1] !== playing) goToClipFromLive(m[1]);
+  // "#tab=weather" (the phone's weather widget) opens that tab.
+  const t = location.hash.match(/tab=(\w+)/);
+  if (t && document.getElementById('tab-' + t[1])) { showTab(t[1]); window.scrollPageTop && window.scrollPageTop(); }
 }
 window.addEventListener('hashchange', () => { lastLinkAt = Date.now(); openFromHash(); });
 
@@ -1630,4 +1633,5 @@ function listen() {
   setInterval(() => { if (!$('#tab-live').classList.contains('hidden')) loadGlance(); }, 300000);
   const m = location.hash.match(/clip=([\w-]+)/);
   if (m) await goToClipFromLive(m[1]);
+  else if (/tab=\w+/.test(location.hash)) openFromHash();
 })();

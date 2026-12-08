@@ -187,8 +187,28 @@ def list_models(src):
     return sorted(m["id"] for m in j.get("data", []) if m.get("id"))
 
 
-def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=None):
-    """Sends one question, with optional JPEG pictures (bytes), and returns the reply text."""
+def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=None, purpose=None):
+    """Sends one question, with optional JPEG pictures (bytes), and returns the reply text.
+
+    `purpose` names the feature asking (for Settings > AI usage and cost)."""
+    kind, _ = _base(src)
+    model = (model or src.get("model") or KINDS[kind]["model"]).strip()
+    replies = []
+    text = _chat(src, system, prompt, images, model, max_tokens, timeout, replies)
+    try:
+        from . import ai_usage
+        tin, tout = ai_usage.tokens_from_reply(kind, replies[0] if replies else {})
+        est = tin is None
+        if est:
+            tin = ai_usage.estimate(system, prompt, images=len([i for i in images if i]))
+            tout = ai_usage.estimate(text)
+        ai_usage.record(src, model, purpose or "Other", tin, tout, estimated=est)
+    except Exception as e:      # counting must never stop an answer
+        log.debug("Couldn't count AI usage: %s", e)
+    return text
+
+
+def _chat(src, system, prompt, images, model, max_tokens, timeout, replies):
     kind, url = _base(src)
     key = _key(src)
     model = (model or src.get("model") or KINDS[kind]["model"]).strip()
@@ -203,6 +223,7 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
         if system:
             body["system"] = system
         j = _post(url + "/v1/messages", body, {"x-api-key": key, "anthropic-version": "2023-06-01"})
+        replies.append(j)
         return "".join(b.get("text", "") for b in j.get("content", []) if b.get("type") == "text").strip()
 
     if kind == "gemini":
@@ -213,6 +234,7 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
             body["systemInstruction"] = {"parts": [{"text": system}]}
         j = _post(f"{url}/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(key)}",
                   body, {})
+        replies.append(j)
         cands = j.get("candidates") or []
         if not cands:
             reason = (j.get("promptFeedback") or {}).get("blockReason")
@@ -232,6 +254,7 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
         with ollama_turn():
             j = _post(url + "/api/chat", {"model": model, "messages": msgs, "stream": False, "keep_alive": "30m",
                                           "options": {"num_predict": max_tokens}}, {}, timeout=timeout or 300)
+        replies.append(j)
         return strip_thinking((j.get("message") or {}).get("content", ""))
 
     # OpenAI and everything compatible with it.
@@ -241,6 +264,7 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
         {"role": "user", "content": content if pics else prompt}]
     j = _post(url + "/chat/completions", {"model": model, "messages": msgs, "max_tokens": max_tokens},
               {"Authorization": f"Bearer {key}"} if key else {})
+    replies.append(j)
     choices = j.get("choices") or []
     if not choices:
         raise AIError("The AI service gave no answer.")

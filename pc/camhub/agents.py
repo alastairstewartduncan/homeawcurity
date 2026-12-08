@@ -156,6 +156,8 @@ class AgentRunner:
         self.pictures = collections.OrderedDict()   # run id -> jpeg bytes
         self._lock = threading.Lock()
         self._log_path = os.path.join(os.path.dirname(self.config.path), "ai_activity.jsonl")
+        from . import ai_usage
+        ai_usage.init(os.path.dirname(self.config.path))
         self._load_activity()
         self._ensure_section()
         from .recordings_ai import RecordingAI
@@ -208,6 +210,8 @@ class AgentRunner:
     def stop(self):
         self._stop.set()
         self.recordings.stop()
+        from . import ai_usage
+        ai_usage.flush()
 
     def _listen(self):
         q = self.hub.events.subscribe()
@@ -348,7 +352,8 @@ class AgentRunner:
             rec.update(source=src["name"], model=model)
             system, user = self.build_prompt(agent, cam_name, trigger, dict(event, camera=cam_id), picture is not None)
             started = time.time()
-            text = ai.chat(src, system, user, [picture] if picture else [], model=model)
+            text = ai.chat(src, system, user, [picture] if picture else [], model=model,
+                           purpose="Agents")
             rec["seconds"] = round(time.time() - started, 1)
             reply = ai.parse_json(text) or {"alert": False, "summary": text[:500], "message": ""}
             alert = bool(reply.get("alert"))
@@ -447,7 +452,7 @@ class AgentRunner:
         if current:
             prompt = (f"Here is the current {kind}:\n{json.dumps(current)}\n\n"
                       f"Change it as the owner asks:\n{description.strip()}")
-        text = ai.chat(src, system, prompt, max_tokens=1500)
+        text = ai.chat(src, system, prompt, max_tokens=1500, purpose="AI drafting")
         out = ai.parse_json(text)
         if not out:
             raise ai.AIError("The AI didn't return a usable draft. Try describing it a little differently.")

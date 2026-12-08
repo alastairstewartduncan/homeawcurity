@@ -951,6 +951,7 @@ const SETTINGS_SECTIONS = [
   ['vehicles', 'Cars and vans', '<path d="M5 16V11.5L7 7h10l2 4.5V16M4 16h16v2.5H4zM5 11.5h14"/>'],
   ['smarthome', 'Smart home', '<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/><path d="M10 19v-4h4v4"/>'],
   ['storage', 'Recordings and backup', '<ellipse cx="12" cy="6" rx="7.5" ry="2.5"/><path d="M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>'],
+  ['aiusage', 'AI usage and cost', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
   ['away', 'Away from home and TV', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>'],
   ['app', 'Updates and look', '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'],
 ];
@@ -987,6 +988,7 @@ async function buildSettings() {
   if (window.summaryCard) groups.storage.push(await window.summaryCard());
   if (window.timelapseCard) groups.storage.push(await window.timelapseCard());
   if (window.searchCard) groups.storage.push(await window.searchCard());
+  if (window.aiUsageCard) { try { groups.aiusage.push(await window.aiUsageCard()); } catch (e) { /* older PC */ } }
   if (window.remoteCard) groups.away.push(await window.remoteCard());
   if (window.tvCard) groups.away.push(window.tvCard());
   if (window.updatesCard) groups.app.push(await window.updatesCard());

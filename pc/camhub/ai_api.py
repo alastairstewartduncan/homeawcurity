@@ -4,7 +4,7 @@ import asyncio
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
-from . import ai
+from . import ai, ai_usage
 from .agents import TRIGGERS, AgentRunner, clean_agent, clean_skill, clean_source
 from .recordings_ai import clean_settings
 
@@ -55,6 +55,24 @@ def add_ai_routes(app, hub):
             "recordings": sec.get("recordings", {}),
             "cameras": [{"id": c["id"], "name": c.get("name") or c["id"]} for c in config.cameras],
         }
+
+    # ---- token usage and cost (Settings > AI usage and cost) --------------------
+
+    def usage_settings():
+        sec = config.data.get("ai") if isinstance(config.data.get("ai"), dict) else {}
+        return sec.get("usage") or {}
+
+    @app.get("/api/ai/usage")
+    def get_usage():
+        return ai_usage.summary(usage_settings())
+
+    @app.post("/api/ai/usage/settings")
+    async def save_usage_settings(request: Request):
+        b = await body_of(request)
+        sec = config.data.setdefault("ai", {})
+        sec["usage"] = ai_usage.clean_settings(b, sec.get("usage"))
+        config.save()
+        return ai_usage.summary(sec["usage"])
 
     # ---- AI sources ------------------------------------------------------------
 

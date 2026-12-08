@@ -160,7 +160,8 @@ class RecordingAI:
                   f"Length: {round(meta.get('duration') or 0)} seconds\n"
                   f"Person detector said: {'a person' if meta.get('person') else 'movement only'}")
         src, model = self._source()
-        text = ai.chat(src, SUMMARY_SYSTEM, prompt, pics, model=model, max_tokens=300)
+        text = ai.chat(src, SUMMARY_SYSTEM, prompt, pics, model=model, max_tokens=300,
+                       purpose="Recording descriptions")
         reply = ai.parse_json(text) or {"summary": text.strip().splitlines()[0] if text.strip() else ""}
         summary = str(reply.get("summary") or "").strip()[:200]
         tags = [t for t in (reply.get("tags") or []) if t in TAGS]
@@ -231,7 +232,8 @@ class RecordingAI:
                       "watching]}. Ignore recordings that show nothing. Don't invent anything.")
             prompt = (f"Recordings from {start:%A %H:%M} to {end:%A %H:%M} ({len(clips)} in total):\n"
                       + "\n".join(lines[-300:]))
-            reply = ai.parse_json(ai.chat(src, system, prompt, model=model, max_tokens=600)) or {}
+            reply = ai.parse_json(ai.chat(src, system, prompt, model=model, max_tokens=600,
+                                                  purpose="Morning digest")) or {}
             headline = str(reply.get("headline") or "").strip()[:140]
             details = str(reply.get("details") or "").strip()[:1000]
             text = headline or f"{len(clips)} recordings"
@@ -289,7 +291,8 @@ class RecordingAI:
             '"clips": [ids of the matching recordings, best first, at most 8]}. '
             "If nothing matches, say so plainly and return no clips. Don't invent recordings.")
         reply = ai.parse_json(ai.chat(src, system, f"Recordings:\n" + "\n".join(lines) +
-                                      f"\n\nQuestion: {question}", model=model, max_tokens=700)) or {}
+                                      f"\n\nQuestion: {question}", model=model, max_tokens=700,
+                                      purpose="Ask your recordings")) or {}
         ids = {c["id"]: c for c in clips}
         found = [ids[i] for i in (reply.get("clips") or []) if isinstance(i, str) and i in ids][:8]
         return {"answer": str(reply.get("answer") or "The AI didn't give an answer.")[:1500], "clips": found,

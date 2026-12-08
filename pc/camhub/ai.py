@@ -187,14 +187,15 @@ def list_models(src):
     return sorted(m["id"] for m in j.get("data", []) if m.get("id"))
 
 
-def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=None, purpose=None):
+def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=None, purpose=None, options=None):
     """Sends one question, with optional JPEG pictures (bytes), and returns the reply text.
 
-    `purpose` names the feature asking (for Settings > AI usage and cost)."""
+    `purpose` names the feature asking (for Settings > AI usage and cost). `options` are extra
+    Ollama options (such as a bigger num_ctx for long prompts); other services ignore them."""
     kind, _ = _base(src)
     model = (model or src.get("model") or KINDS[kind]["model"]).strip()
     replies = []
-    text = _chat(src, system, prompt, images, model, max_tokens, timeout, replies)
+    text = _chat(src, system, prompt, images, model, max_tokens, timeout, replies, options)
     try:
         from . import ai_usage
         tin, tout = ai_usage.tokens_from_reply(kind, replies[0] if replies else {})
@@ -208,7 +209,7 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
     return text
 
 
-def _chat(src, system, prompt, images, model, max_tokens, timeout, replies):
+def _chat(src, system, prompt, images, model, max_tokens, timeout, replies, options=None):
     kind, url = _base(src)
     key = _key(src)
     model = (model or src.get("model") or KINDS[kind]["model"]).strip()
@@ -253,7 +254,8 @@ def _chat(src, system, prompt, images, model, max_tokens, timeout, replies):
         msgs.append(msg)
         with ollama_turn():
             j = _post(url + "/api/chat", {"model": model, "messages": msgs, "stream": False, "keep_alive": "30m",
-                                          "options": {"num_predict": max_tokens}}, {}, timeout=timeout or 300)
+                                          "options": {**(options or {}), "num_predict": max_tokens}}, {},
+                      timeout=timeout or 300)
         replies.append(j)
         return strip_thinking((j.get("message") or {}).get("content", ""))
 

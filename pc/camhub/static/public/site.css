@@ -200,3 +200,12 @@ details.tbl summary { cursor: pointer; color: var(--text2); font-size: 13px; mar
 .hrs > div { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; cursor: default; }
 .hrs i { width: 100%; border-radius: 6px 6px 3px 3px; display: block; }
 .hrs span { font-size: 11px; color: var(--text3); }
+
+/* Yesterday's weather: the nightly written review */
+.review h2 { display: flex; align-items: center; gap: 8px; }
+.review h2 svg { width: 22px; height: 22px; }
+.review .rv-head { margin: 0 0 6px; font-size: 20px; line-height: 1.3; }
+.review .rv-sum { margin: 0 0 12px; font-size: 16px; line-height: 1.6; max-width: 75ch; }
+.review .rv-pts { margin: 0 0 10px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.review .rv-pts li { padding: 10px 12px; border-radius: 14px; background: rgba(127, 150, 210, .08); border: 1px solid var(--line); line-height: 1.45; }
+.review .rv-out { margin: 0; color: var(--text2); }

@@ -134,6 +134,9 @@ class Hub:
         # The public weather website, on its own port (publicweather.py).
         from .publicweather import PublicWeather
         self.public_weather = PublicWeather(self)
+        # The nightly AI weather review, and Ask about the weather (weatherai.py).
+        from .weatherai import WeatherReview
+        self.weather_review = WeatherReview(self)
         # Your area: local crime, Met Office warnings and wind, sunrise and sunset, flood warnings
         # (area.py). Off until a postcode is set.
         from .area import Area
@@ -207,6 +210,7 @@ class Hub:
         self.noise.start()
         self.extras.start()
         self.weather.start()
+        self.weather_review.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -262,6 +266,7 @@ class Hub:
         self.extras.stop()
         self.weather.stop()
         self.public_weather.stop()
+        self.weather_review.stop()
         self.area.stop()
         self.doors.stop()
         self.ring.stop()

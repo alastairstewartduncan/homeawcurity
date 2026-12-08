@@ -6,7 +6,8 @@ recorder (cameras, recordings, settings, the login) can be reached through it, w
 
 What goes out is boiled down on purpose: temperatures, humidity, daylight and darkness, sunshine,
 rain and snow minutes, garden noise in decibels, sunrise and sunset, and (when Your area has a
-Met Office key) the forecast. No camera pictures, no sensor or camera ids, no postcode, no settings.
+Met Office key) the forecast, plus last night's written weather review (weatherai.py, words only).
+No camera pictures, no sensor or camera ids, no postcode, no settings.
 
 The summary is worked out at most once a minute however many people look, and each address may ask
 for 120 things a minute. Plain http, because a self-made certificate scares visitors off; put it
@@ -377,8 +378,15 @@ def build(hub, settings, now=None):
     except Exception:
         log.exception("Couldn't work out the beer garden forecast")
         pub = None
+    review = None
+    rv = getattr(hub, "weather_review", None)
+    if rv is not None:
+        try:
+            review = rv.public()
+        except Exception:
+            log.exception("Couldn't read the weather review for the website")
     return {
-        "pub": pub,
+        "pub": pub, "review": review,
         "site": {"title": settings.get("title") or DEFAULTS["title"], "place": settings.get("place", ""),
                  "about": settings.get("about", "")},
         "updated": now.isoformat(timespec="seconds"), "today": today.isoformat(),

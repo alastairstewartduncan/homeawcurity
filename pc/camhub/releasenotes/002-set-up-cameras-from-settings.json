@@ -1,0 +1,9 @@
+{
+  "pr": 2,
+  "version": "1.0.8",
+  "date": "2026-11-25",
+  "kind": "new",
+  "title": "Set up cameras from Settings",
+  "text": "Enter a camera's address and login and press Find and save. Add or remove cameras and change storage limits.",
+  "where": "Settings › Cameras and motion"
+}

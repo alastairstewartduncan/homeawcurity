@@ -1,0 +1,9 @@
+{
+  "pr": 68,
+  "version": "1.0.170",
+  "date": "2026-12-02",
+  "kind": "new",
+  "title": "Waste carrier check for vans",
+  "text": "Vans are checked on the Environment Agency's waste carrier register.",
+  "where": "Settings › Cars and vans"
+}

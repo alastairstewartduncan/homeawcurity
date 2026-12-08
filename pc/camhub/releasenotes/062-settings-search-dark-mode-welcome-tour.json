@@ -1,0 +1,9 @@
+{
+  "pr": 62,
+  "version": "1.0.156",
+  "date": "2026-12-01",
+  "kind": "new",
+  "title": "Settings search, dark mode, welcome tour",
+  "text": "Search all settings at once, light or dark follows your device, and a short tour for new users.",
+  "where": "Settings"
+}

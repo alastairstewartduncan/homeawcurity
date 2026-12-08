@@ -102,7 +102,11 @@ jobs:
               "$(sha256sum HomeCamera.apk | cut -d' ' -f1)" "$(stat -c%s HomeCamera.apk)" > android.json
             gh release upload latest android.json --clobber
           fi
-          gh release edit latest --title "A.S.D Home Security $APP_VERSION" --notes "$(printf 'Newest version: **%s**, built %s.\n\n- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.\n- **HomeCamera.apk**: open on your Android phone.\n\nThe version in use is shown in A.S.D Home Security under Settings > About.' "$APP_VERSION" "$(date -u '+%d %b %Y %H:%M UTC')")"
+          whatsnew=$(cd pc && python3 -m camhub.releasenotes markdown "$APP_VERSION" || true)
+          [ -n "$whatsnew" ] && whatsnew="### What's new in $APP_VERSION"$'\n\n'"$whatsnew"$'\n\n'
+          notes="Newest version: **$APP_VERSION**, built $(date -u '+%d %b %Y %H:%M UTC')."$'\n\n'"$whatsnew"
+          notes+=$'- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.\n- **HomeCamera.apk**: open on your Android phone.\n\nThe version in use is shown in A.S.D Home Security under Settings > About.'
+          gh release edit latest --title "A.S.D Home Security $APP_VERSION" --notes "$notes"
 
   windows-installer:
     runs-on: windows-latest
@@ -188,6 +192,10 @@ jobs:
           $commit = "${{ github.sha }}".Substring(0, 7)
           "VERSION = `"$env:APP_VERSION`"`nCOMMIT = `"$commit`"`nBUILT = `"$built`"" | Set-Content camhub/_build.py
           Get-Content camhub/_build.py
+          # Settings > What's new: release notes not yet given a version came out in this one.
+          python -m camhub.releasenotes check
+          if ($LASTEXITCODE -ne 0) { throw "a release note file is broken" }
+          python -m camhub.releasenotes stamp $env:APP_VERSION
 
       - name: Package camhub.exe
         run: pyinstaller --noconfirm installer/camhub.spec
@@ -394,5 +402,47 @@ jobs:
           gh release upload latest windows.json --clobber
           if ($LASTEXITCODE -ne 0) { throw "upload of windows.json failed" }
           $built = (Get-Date).ToUniversalTime().ToString("dd MMM yyyy HH:mm 'UTC'")
-          $notes = "Newest version: **$env:APP_VERSION**, built $built.`n`n- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.`n- **HomeCamera.apk**: open on your Android phone.`n`nThe version in use is shown in A.S.D Home Security under Settings > About."
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $env:PYTHONIOENCODING = "utf-8"
+          $whatsnew = (python -m camhub.releasenotes markdown $env:APP_VERSION) -join "`n"
+          if ($whatsnew) { $whatsnew = "### What's new in $env:APP_VERSION`n`n$whatsnew`n`n" }
+          $notes = "Newest version: **$env:APP_VERSION**, built $built.`n`n$whatsnew- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.`n- **HomeCamera.apk**: open on your Android phone.`n`nThe version in use is shown in A.S.D Home Security under Settings > About."
           gh release edit latest --title "A.S.D Home Security $env:APP_VERSION" --notes $notes
+
+  # Release notes still saying "next" came out in this build: write its number into them on main,
+  # so later builds keep showing the version each change first came out in.
+  release-notes:
+    needs: [windows-installer]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Write this version into its release notes
+        working-directory: pc
+        run: |
+          # Only the notes that were in this build: a newer one merged since belongs to a later build.
+          files=$(git ls-tree --name-only ${{ github.sha }} camhub/releasenotes/ | grep '\.json$' || true)
+          stamp=()
+          for f in $files; do
+            [ -f "$f" ] && git show "${{ github.sha }}:pc/$f" | grep -q '"version": *"next"' && stamp+=("$f")
+          done
+          if [ ${#stamp[@]} -eq 0 ]; then echo "Nothing to stamp."; exit 0; fi
+          python -m camhub.releasenotes stamp "$APP_VERSION" "${stamp[@]}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add camhub/releasenotes
+          git diff --cached --quiet && exit 0
+          git commit -m "Release notes: came out in $APP_VERSION [skip ci]"
+          for i in 1 2 3 4; do
+            git push origin HEAD:main && exit 0
+            sleep $((i * 5)); git pull --rebase origin main
+          done
+          exit 1

@@ -1,0 +1,8 @@
+{
+  "pr": 27,
+  "version": "1.0.70",
+  "date": "2026-11-27",
+  "kind": "new",
+  "title": "Tray icon on the PC",
+  "text": "An icon by the clock opens the app. Closing the window keeps recording."
+}

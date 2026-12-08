@@ -1,0 +1,9 @@
+{
+  "pr": 84,
+  "version": "1.0.205",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Garden noise level",
+  "text": "How loud the garden is, in decibels, from the camera's microphone.",
+  "where": "Weather"
+}

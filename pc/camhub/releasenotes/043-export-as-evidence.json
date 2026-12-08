@@ -1,0 +1,9 @@
+{
+  "pr": 43,
+  "version": "1.0.106",
+  "date": "2026-11-30",
+  "kind": "new",
+  "title": "Export as evidence",
+  "text": "Save a recording as a zip with photos, number plates, a summary and a fingerprint that proves it wasn't changed.",
+  "where": "Recordings"
+}

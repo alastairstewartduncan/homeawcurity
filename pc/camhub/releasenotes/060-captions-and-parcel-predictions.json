@@ -1,0 +1,9 @@
+{
+  "pr": 60,
+  "version": "1.0.149",
+  "date": "2026-12-01",
+  "kind": "new",
+  "title": "Captions and parcel predictions",
+  "text": "Every recording gets a one-line caption, and the app learns when parcels usually come and warns if one is left out.",
+  "where": "Recordings"
+}

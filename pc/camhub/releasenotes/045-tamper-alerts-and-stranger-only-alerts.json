@@ -1,0 +1,9 @@
+{
+  "pr": 45,
+  "version": "1.0.111",
+  "date": "2026-11-30",
+  "kind": "new",
+  "title": "Tamper alerts and stranger-only alerts",
+  "text": "Warns if a camera is covered or moved, and can alert only for people it doesn't know.",
+  "where": "Settings › Alerts"
+}

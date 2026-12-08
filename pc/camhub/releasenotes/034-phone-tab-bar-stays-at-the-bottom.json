@@ -1,0 +1,8 @@
+{
+  "pr": 34,
+  "version": "1.0.82",
+  "date": "2026-11-29",
+  "kind": "fix",
+  "title": "Phone tab bar stays at the bottom",
+  "text": "The tab bar no longer scrolls away."
+}

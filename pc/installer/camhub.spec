@@ -5,7 +5,9 @@ import os
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 pc = os.path.abspath(".")
-datas = [(os.path.join(pc, "camhub", "static"), os.path.join("camhub", "static"))]
+datas = [(os.path.join(pc, "camhub", "static"), os.path.join("camhub", "static")),
+         # Settings > What's new: one small file per change.
+         (os.path.join(pc, "camhub", "releasenotes"), os.path.join("camhub", "releasenotes"))]
 if os.path.isdir(os.path.join(pc, "models")):
     datas.append((os.path.join(pc, "models"), "models"))
 # Door and window sensors: the Zigbee libraries (zigpy keeps its database layouts as .sql files).

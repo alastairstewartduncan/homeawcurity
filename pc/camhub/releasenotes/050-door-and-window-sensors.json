@@ -1,0 +1,9 @@
+{
+  "pr": 50,
+  "version": "1.0.125",
+  "date": "2026-11-30",
+  "kind": "new",
+  "title": "Door and window sensors",
+  "text": "A Doors tab for Zigbee sensors on doors, windows and the letterbox, all local.",
+  "where": "Doors"
+}

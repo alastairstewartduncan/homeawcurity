@@ -1,0 +1,9 @@
+{
+  "pr": 6,
+  "version": "1.0.17",
+  "date": "2026-11-26",
+  "kind": "new",
+  "title": "Version numbers and About",
+  "text": "Every download has a version number, shown in Settings and the Windows apps list.",
+  "where": "Settings › Updates and look"
+}

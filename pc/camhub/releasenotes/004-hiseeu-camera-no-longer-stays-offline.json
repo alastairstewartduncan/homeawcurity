@@ -1,0 +1,8 @@
+{
+  "pr": 4,
+  "version": "1.0.13",
+  "date": "2026-11-25",
+  "kind": "fix",
+  "title": "Hiseeu camera no longer stays offline",
+  "text": "The camera's video is missing timestamps, so the recorder now adds its own."
+}

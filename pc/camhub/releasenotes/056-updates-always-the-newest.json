@@ -1,0 +1,8 @@
+{
+  "pr": 56,
+  "version": "1.0.140",
+  "date": "2026-12-01",
+  "kind": "fix",
+  "title": "Updates always the newest",
+  "text": "An older build can no longer replace a newer one on the download page."
+}

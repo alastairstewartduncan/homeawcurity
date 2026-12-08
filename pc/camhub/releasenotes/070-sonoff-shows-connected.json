@@ -1,0 +1,9 @@
+{
+  "pr": 70,
+  "version": "1.0.174",
+  "date": "2026-12-06",
+  "kind": "fix",
+  "title": "Sonoff shows Connected",
+  "text": "A switch that doesn't answer searches no longer shows \"Can't reach it\".",
+  "where": "Settings › Smart home"
+}

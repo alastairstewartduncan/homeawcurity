@@ -1,0 +1,9 @@
+{
+  "pr": 79,
+  "version": "1.0.194",
+  "date": "2026-12-07",
+  "kind": "fix",
+  "title": "Garden temperature readings",
+  "text": "The Sonoff TH16 now answers, so temperatures are logged again.",
+  "where": "Weather"
+}

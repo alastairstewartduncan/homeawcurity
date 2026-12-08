@@ -1,0 +1,9 @@
+{
+  "pr": 59,
+  "version": "1.0.147",
+  "date": "2026-12-01",
+  "kind": "new",
+  "title": "Suspicious behaviour and wildlife log",
+  "text": "Alerts for trying door handles, peering in windows or crouching by cars, and a log of animals seen.",
+  "where": "Smart"
+}

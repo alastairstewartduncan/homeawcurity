@@ -1,0 +1,9 @@
+{
+  "pr": 3,
+  "version": "1.0.11",
+  "date": "2026-11-25",
+  "kind": "better",
+  "title": "See why a camera is offline",
+  "text": "The Live tab says why a camera can't be reached, with a backup way of showing the picture.",
+  "where": "Live"
+}

@@ -1,0 +1,9 @@
+{
+  "pr": 5,
+  "version": "1.0.15",
+  "date": "2026-11-25",
+  "kind": "new",
+  "title": "Check video button",
+  "text": "Tests a camera that won't come online and tries a slower fallback that always works.",
+  "where": "Settings › Cameras and motion"
+}

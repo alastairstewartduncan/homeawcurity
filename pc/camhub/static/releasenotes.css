@@ -1,0 +1,35 @@
+/* Settings > What's new (releasenotes.js) */
+.rn-card { max-width: 860px; }
+.rn-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0 14px; }
+.rn-kinds { display: flex; gap: 6px; flex-wrap: wrap; }
+.rn-kinds .chip { padding: 5px 13px; font-size: 13px; }
+.rn-kinds .chip.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.rn-q { flex: 1 1 200px; min-width: 0; padding: 7px 10px; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; }
+.rn-release { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.rn-release:first-child { border-top: none; padding-top: 0; }
+.rn-release h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 15px; }
+.rn-here { background: var(--accent-soft, var(--panel-2)); color: var(--accent); }
+.rn-release ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rn-note { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: start; }
+.rn-kind { font-size: 11px; font-weight: 600; text-align: center; padding: 2px 0; border-radius: 99px;
+  border: 1px solid currentColor; letter-spacing: .02em; margin-top: 2px; }
+.rn-kind.rn-k-new { color: var(--accent); }
+.rn-kind.rn-k-better { color: var(--ok); }
+.rn-kind.rn-k-fix { color: var(--warn); }
+.rn-body p { margin: 2px 0 0; }
+.rn-body .rn-where { margin-top: 3px; }
+.rn-new { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 99px;
+  background: var(--accent); color: var(--accent-ink); vertical-align: 1px; }
+.rn-more { margin-top: 12px; }
+
+/* A dot on the Settings tab and the What's new section while there are notes you haven't opened. */
+nav button[data-tab="settings"], #settings-nav button[data-sec="news"] { position: relative; }
+nav button.has-news::after, #settings-nav button.has-news::after {
+  content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--rec, #e11d48); box-shadow: 0 0 0 2px var(--panel, #fff); }
+@media (max-width: 760px) {
+  nav button.has-news::after { top: 2px; right: calc(50% - 22px); }
+  .rn-note { grid-template-columns: 1fr; gap: 4px; }
+  .rn-kind { justify-self: start; padding: 1px 9px; }
+}

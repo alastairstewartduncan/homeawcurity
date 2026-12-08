@@ -1,0 +1,8 @@
+{
+  "pr": 25,
+  "version": "1.0.65",
+  "date": "2026-11-27",
+  "kind": "fix",
+  "title": "Phone tab bar above the gesture bar",
+  "text": "The tabs no longer hide under the phone's navigation bar, and are easier to read."
+}

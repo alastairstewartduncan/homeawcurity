@@ -1,0 +1,9 @@
+{
+  "pr": 38,
+  "version": "1.0.92",
+  "date": "2026-11-30",
+  "kind": "fix",
+  "title": "Alexa Try it now",
+  "text": "The test button for Voice Monkey links now works and shows the result.",
+  "where": "Settings › Smart home"
+}

@@ -1,0 +1,9 @@
+{
+  "pr": 30,
+  "version": "1.0.76",
+  "date": "2026-11-27",
+  "kind": "new",
+  "title": "Follow people and zoom on faces",
+  "text": "The camera turns to follow people and zooms in for a sharper face, and asks \"Is this Sarah?\" to learn.",
+  "where": "Smart"
+}

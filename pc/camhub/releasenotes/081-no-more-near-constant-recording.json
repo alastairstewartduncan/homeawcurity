@@ -1,0 +1,8 @@
+{
+  "pr": 81,
+  "version": "1.0.197",
+  "date": "2026-12-07",
+  "kind": "fix",
+  "title": "No more near-constant recording",
+  "text": "Still shapes that look like people are ignored, and detection can't take over the PC."
+}

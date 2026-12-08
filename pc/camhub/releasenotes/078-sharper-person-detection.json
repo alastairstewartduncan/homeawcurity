@@ -1,0 +1,8 @@
+{
+  "pr": 78,
+  "version": "1.0.192",
+  "date": "2026-12-07",
+  "kind": "better",
+  "title": "Sharper person detection",
+  "text": "A better model that spots people further away, with fewer false alarms and fewer missed recordings."
+}

@@ -1,0 +1,9 @@
+{
+  "pr": 11,
+  "version": "1.0.32",
+  "date": "2026-11-26",
+  "kind": "new",
+  "title": "Home and away, health alerts",
+  "text": "Alerts only when you're away if you like, and a warning when a camera or the disk has a problem.",
+  "where": "Settings › Alerts"
+}

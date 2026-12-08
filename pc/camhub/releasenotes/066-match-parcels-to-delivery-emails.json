@@ -1,0 +1,9 @@
+{
+  "pr": 66,
+  "version": "1.0.164",
+  "date": "2026-12-01",
+  "kind": "new",
+  "title": "Match parcels to delivery emails",
+  "text": "Links a parcel on the doorstep to the order email it came from (read-only, off unless you turn it on).",
+  "where": "Smart"
+}

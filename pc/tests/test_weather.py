@@ -235,3 +235,58 @@ def test_temperature_days_trends_and_records(tmp_path):
     assert tr["week_change"] < -3 and -3.6 < tr["per_week"] < -3.4
     assert out["months"][-1]["month"] == "2026-12"
     assert slope_per_week([(0, 1)]) is None
+
+
+def test_widget_brief(tmp_path):
+    from camhub.weather import brief_lines
+
+    hub = Hub(make_config(tmp_path))
+
+    class Cl:
+        latest = {}
+
+        def current(self):
+            return [{"name": "Garden", "temperature": 4.3, "humidity": 87, "low": 2.1, "high": 7.6, "frosty": False}]
+
+    class Area:
+        def wind_now(self):
+            return {"windy": True, "gust": 41.6}
+
+        def current_warnings(self):
+            return [{"level": "yellow", "what": "wind"}]
+
+        def frost_tonight(self):
+            return {"low": -1.2, "at": "05:00"}
+
+    hub.climate, hub.area = Cl(), Area()
+    w = Weather(hub, folder=str(tmp_path / "stats"), now=lambda: DAY)
+    b = w.now_brief()
+    assert b["temperature"] == 4.3 and b["gust"] == 42 and b["warning"] == "Yellow warning: wind"
+    assert b["lines"][0] == "2.1° to 7.6° today · 87% humid · gusts 42 mph"
+    assert b["lines"][1] == "Frost tonight, -1° at 05:00"
+    assert brief_lines({"sky": "Sunny", "sun_min": 130, "rain_min": 25, "sunrise": "08:02", "sunset": "15:54"}) == \
+        ["Sunny", "Sun 2h 10m · Rain 25m · Sunrise 08:02, sunset 15:54"]
+    assert brief_lines({}) == []
+
+
+def test_weather_widget_data(tmp_path):
+    hub = Hub(make_config(tmp_path))
+
+    class Cl:
+        latest = {}
+
+        def sensors(self):
+            return [{"id": "s1", "name": "Garden"}]
+
+        def current(self):
+            return [{"name": "Garden", "temperature": 4.3, "humidity": 87, "low": 2.1, "high": 7.6, "frosty": False}]
+
+        def history(self, dev, hours):
+            return {"points": [{"t": 1, "temperature": 3.0}, {"t": 2, "temperature": None}, {"t": 3, "temperature": 4.3}]}
+
+    hub.climate = Cl()
+    w = Weather(hub, folder=str(tmp_path / "stats"), now=lambda: DAY)
+    w.day_of = lambda dev, day: None
+    b = w.widget()
+    assert b["graph"] == [[1, 3.0], [3, 4.3]] and b["temperature"] == 4.3
+    assert b["week"] == [] and b["updated"] == "00:00" and b["lines"]

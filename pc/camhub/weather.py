@@ -62,6 +62,85 @@ class Weather:
         self.db.executescript(SCHEMA)
         self.db.commit()
 
+    def start(self):
+        """Sums up each finished day into the kept-for-good table, even when nobody looks."""
+        self._stop = threading.Event()
+
+        def loop():
+            while not self._stop.wait(3600 if getattr(self, "_ran", False) else 120):
+                self._ran = True
+                try:
+                    self.finish_days()
+                except Exception:
+                    log.exception("Couldn't sum up the temperature log")
+        threading.Thread(target=loop, name="weather-days", daemon=True).start()
+
+    def stop(self):
+        if getattr(self, "_stop", None) is not None:
+            self._stop.set()
+
+    def history_csv(self):
+        """Every day of every log, one row a day, for a spreadsheet."""
+        import csv
+        import io
+        dl = getattr(self.hub, "daylight", None)
+        nl = getattr(self.hub, "noise", None)
+        ex = getattr(self.hub, "extras", None)
+        try:
+            self.finish_days()
+        except Exception:
+            pass
+        by = {}
+        sensors = self.sensors()
+        for s in sensors:
+            for d in self._stored(s["id"]):
+                by.setdefault(d["day"], {})[s["name"]] = d
+        light = {}
+        if dl is not None:
+            first = dl._first_day()
+            if first is not None:
+                light = dl._stored(first)
+        noise = {}
+        if nl is not None:
+            first = nl._first_day()
+            if first is not None:
+                noise = {k: nl._shown(v) for k, v in nl._stored(first).items()}
+        extra = {}
+        names = []
+        if ex is not None:
+            for r in ex.readings:
+                names.append(r["name"])
+                for d in ex.days(r["id"], 100000):
+                    extra.setdefault(d["day"], {})[r["name"]] = d
+        days = sorted(set(by) | set(light) | set(noise) | set(extra))
+        out = io.StringIO()
+        w = csv.writer(out)
+        head = ["day"]
+        for s in sensors:
+            n = s["name"]
+            head += [f"{n} low °C", f"{n} high °C", f"{n} average °C", f"{n} humidity %", f"{n} low at", f"{n} high at"]
+        head += ["daylight minutes", "dark minutes", "sunrise", "sunset", "sunshine minutes", "rain minutes", "snow minutes",
+                 "snow lying minutes", "noise average dB", "noise daytime dB", "noise night dB", "noise loudest dB"]
+        for n in names:
+            head += [f"{n} low", f"{n} high", f"{n} average"]
+        w.writerow(head)
+        for day in days:
+            row = [day]
+            for s in sensors:
+                d = by.get(day, {}).get(s["name"]) or {}
+                row += [d.get("low"), d.get("high"), d.get("avg"), d.get("hum"), d.get("low_at"), d.get("high_at")]
+            L = light.get(day) or {}
+            row += [(L.get("light") or 0) + (L.get("est_light") or 0) if L else None,
+                    (L.get("dark") or 0) + (L.get("est_dark") or 0) if L else None,
+                    L.get("sunrise"), L.get("sunset"), L.get("sun"), L.get("rain"), L.get("snow"), L.get("lying")]
+            N = noise.get(day) or {}
+            row += [N.get("avg"), N.get("day_avg"), N.get("night_avg"), N.get("peak")]
+            for n in names:
+                d = extra.get(day, {}).get(n) or {}
+                row += [d.get("low"), d.get("high"), d.get("avg")]
+            w.writerow(["" if v is None else v for v in row])
+        return out.getvalue()
+
     @property
     def climate(self):
         return getattr(self.hub, "climate", None)
@@ -227,9 +306,138 @@ class Weather:
                 "noise": nl.summary(days) if nl is not None else None}
 
 
+    def now_brief(self):
+        """Weather at a glance for the phone's home screen widget: the garden temperature now and
+        today's low/high, what the camera sees (sunny, raining...), today's sunshine and rain,
+        sunrise and sunset, gusts and any Met Office warning. `lines` is ready to show."""
+        out = {}
+        cl = self.climate
+        try:
+            cur = cl.current() if cl is not None else []
+        except Exception:
+            cur = []
+        if cur:
+            c = cur[0]
+            out.update({k: c.get(k) for k in ("name", "temperature", "humidity", "low", "high", "frosty")})
+        dl = getattr(self.hub, "daylight", None)
+        if dl is not None:
+            try:
+                latest = dl.latest or {}
+                if dl.state is not None:
+                    from . import sky
+                    out["sky"] = sky.describe(dl.state, latest.get("sun"), latest.get("falling"),
+                                              latest.get("snow_lying"))
+                now = dl.now()
+                t = dl.summarise(now.date(), upto=now.hour * 60 + now.minute)
+                out.update({"sun_min": t["sun"], "rain_min": t["rain"], "snow_min": t["snow"],
+                            "sunrise": t["sunrise"], "sunset": t["sunset"]})
+            except Exception as err:
+                log.debug("No daylight for the widget: %s", err)
+        area = getattr(self.hub, "area", None)
+        if area is not None:
+            try:
+                wind = area.wind_now()
+                if wind.get("gust") is not None:
+                    out["gust"] = round(wind["gust"])
+                ws = area.current_warnings()
+                if ws:
+                    w = ws[0]
+                    out["warning"] = f"{(w.get('level') or '').title()} warning: {w.get('what') or 'weather'}".strip()
+                ft = area.frost_tonight()
+                if ft and ft.get("low") is not None and ft["low"] < 1:
+                    out["frost_tonight"] = {"low": _r(ft["low"]), "at": ft.get("at")}
+            except Exception as err:
+                log.debug("No area weather for the widget: %s", err)
+        out["lines"] = brief_lines(out)
+        return out
+
+
+    def widget(self):
+        """Everything the phone's weather widget draws: the brief above, plus the last 24 hours of
+        garden temperature, the last 7 days' lows and highs, and today's light/dark and
+        sunshine/rain/snow stretches (minutes of the day)."""
+        out = self.now_brief()
+        cl = self.climate
+        sensors = self.sensors()
+        if cl is not None and sensors:
+            dev = sensors[0]["id"]
+            try:
+                pts = cl.history(dev, 24)["points"]
+                out["graph"] = [[p["t"], p["temperature"]] for p in pts if p.get("temperature") is not None]
+            except Exception as err:
+                log.debug("No temperature graph for the widget: %s", err)
+            try:
+                t = self.temperature(7, dev)
+                out["week"] = [{"day": d["day"], "low": d["low"], "high": d["high"]} for d in t.get("days", [])]
+                tr = t.get("trend") or {}
+                if tr.get("week_change") is not None:
+                    out["week_change"] = tr["week_change"]
+            except Exception as err:
+                log.debug("No week for the widget: %s", err)
+        dl = getattr(self.hub, "daylight", None)
+        if dl is not None:
+            try:
+                now = dl.now()
+                t = dl.summarise(now.date(), upto=now.hour * 60 + now.minute)
+                out["runs"] = [[a, b, c] for a, b, c in t["runs"]]
+                out["wruns"] = [[a, b, c] for a, b, c in t["wruns"]]
+                out["daylight_min"] = t["light"] + t["est_light"]
+                out["minute"] = now.hour * 60 + now.minute
+            except Exception as err:
+                log.debug("No daylight strip for the widget: %s", err)
+        if self.now is not None:
+            out["updated"] = self.now().strftime("%H:%M")
+        return out
+
+
+def _hm(minutes):
+    h, m = divmod(int(minutes or 0), 60)
+    return f"{h}h {m:02d}m" if h else f"{m}m"
+
+
+def brief_lines(b):
+    """Two short lines for the widget."""
+    one = []
+    if b.get("sky"):
+        one.append(b["sky"])
+    if b.get("low") is not None and b.get("high") is not None:
+        one.append(f"{b['low']:.1f}° to {b['high']:.1f}° today")
+    if b.get("humidity") is not None:
+        one.append(f"{b['humidity']:.0f}% humid")
+    if b.get("gust") is not None:
+        one.append(f"gusts {b['gust']} mph")
+    two = []
+    if b.get("sun_min"):
+        two.append(f"Sun {_hm(b['sun_min'])}")
+    if b.get("rain_min"):
+        two.append(f"Rain {_hm(b['rain_min'])}")
+    if b.get("snow_min"):
+        two.append(f"Snow {_hm(b['snow_min'])}")
+    if b.get("sunrise") and b.get("sunset"):
+        two.append(f"Sunrise {b['sunrise']}, sunset {b['sunset']}")
+    if b.get("frost_tonight"):
+        f = b["frost_tonight"]
+        two.append(f"Frost tonight, {f['low']:.0f}°" + (f" at {f['at']}" if f.get("at") else ""))
+    return [x for x in (" · ".join(one), " · ".join(two)) if x]
+
+
 def add_routes(app, hub):
     w = hub.weather
+
+    @app.get("/api/weather/now")
+    def get_weather_now():
+        return w.now_brief()
+
+    @app.get("/api/weather/widget")
+    def get_weather_widget():
+        return w.widget()
 
     @app.get("/api/weather")
     def get_weather(days: int = 30, device: str = ""):
         return w.summary(days, device or None)
+
+    @app.get("/api/weather/history.csv")
+    def weather_csv():
+        from fastapi.responses import Response
+        return Response(w.history_csv(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="weather-history.csv"'})

@@ -301,6 +301,7 @@ def test_alert_api(tmp_path):
 
     st = client.get("/api/status").json()
     assert st["presence"]["where"] == "away" and st["health"] == []
+    assert isinstance(st["climate"], list)  # garden temperature for the phone widget
 
     r = client.put("/api/health", json={"camera_offline_minutes": "10", "disk_alerts": False})
     assert r.status_code == 200 and r.json()["settings"]["camera_offline_minutes"] == 10

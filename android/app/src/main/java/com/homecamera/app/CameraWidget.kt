@@ -21,8 +21,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The home screen widget: the camera's latest picture, whether the house is set to home or away
- * (tap to change it), the last alert (tap to watch it), and buttons to refresh or open live view.
+ * The home screen widget: the camera's latest picture, the garden temperature, whether the house
+ * is set to home or away (tap to change it), the last alert (tap to watch it), and buttons to
+ * refresh or open live view.
  *
  * It talks to the PC the same way as the alert service (same address and key), and only when it
  * refreshes: every 30 minutes, when a button is tapped, and when an alert arrives.
@@ -83,6 +84,8 @@ class CameraWidget : AppWidgetProvider() {
             }
             val status = JSONObject(request(prefs, "/api/status", "GET", null))
             status.optJSONObject("presence")?.let { savePresence(st, it) }
+            saveClimate(st, status.optJSONArray("climate"))
+            saveWeather(st, prefs)
             val cams = status.optJSONArray("cameras")
             if (cams == null || cams.length() == 0) {
                 st.edit().putString(K_ERROR, "No cameras set up yet").apply()
@@ -129,6 +132,13 @@ class CameraWidget : AppWidgetProvider() {
         private const val K_ALERT_TEXT = "alert_text"
         private const val K_ALERT_AT = "alert_at"
         private const val K_ALERT_CLIP = "alert_clip"
+        private const val K_TEMP = "temp"
+        private const val K_TEMP_NAME = "temp_name"
+        private const val K_TEMP_FROST = "temp_frost"
+        private const val K_TEMP_AT = "temp_at"
+        private const val K_WX1 = "wx1"
+        private const val K_WX2 = "wx2"
+        private const val K_WARN = "wx_warn"
         private const val PICTURE_FILE = "widget_picture.jpg"
         private const val MAX_WIDTH = 720
 
@@ -172,7 +182,46 @@ class CameraWidget : AppWidgetProvider() {
                 .apply()
         }
 
-        private fun request(prefs: Prefs, path: String, method: String, body: String?): String {
+        /** The first sensor with a temperature (the garden Sonoff), or nothing if there's none. */
+        private fun saveClimate(st: android.content.SharedPreferences, list: org.json.JSONArray?) {
+            val e = st.edit()
+            var found = false
+            for (i in 0 until (list?.length() ?: 0)) {
+                val c = list!!.optJSONObject(i) ?: continue
+                if (c.isNull("temperature")) continue
+                e.putFloat(K_TEMP, c.optDouble("temperature").toFloat())
+                    .putString(K_TEMP_NAME, c.optString("name", "Garden"))
+                    .putBoolean(K_TEMP_FROST, c.optBoolean("frosty", false))
+                    .putLong(K_TEMP_AT, c.optLong("t", 0) * 1000)
+                found = true
+                break
+            }
+            if (!found) e.remove(K_TEMP).remove(K_TEMP_NAME).remove(K_TEMP_FROST).remove(K_TEMP_AT)
+            e.apply()
+        }
+
+        /** Today's weather lines from the PC (an older PC without /api/weather/now shows none). */
+        private fun saveWeather(st: android.content.SharedPreferences, prefs: Prefs) {
+            val e = st.edit()
+            try {
+                val b = JSONObject(request(prefs, "/api/weather/now", "GET", null))
+                val lines = b.optJSONArray("lines")
+                e.putString(K_WX1, lines?.optString(0, "") ?: "")
+                    .putString(K_WX2, if ((lines?.length() ?: 0) > 1) lines!!.optString(1, "") else "")
+                    .putString(K_WARN, b.optString("warning", ""))
+                // Let the PC's fresher reading (with frost) win over the one in /api/status.
+                if (!b.isNull("temperature")) {
+                    e.putFloat(K_TEMP, b.optDouble("temperature").toFloat())
+                        .putBoolean(K_TEMP_FROST, b.optBoolean("frosty", false))
+                }
+            } catch (ex: Exception) {
+                Log.d(TAG, "No weather: ${ex.message}")
+                e.remove(K_WX1).remove(K_WX2).remove(K_WARN)
+            }
+            e.apply()
+        }
+
+        internal fun request(prefs: Prefs, path: String, method: String, body: String?): String {
             val conn = URL("${prefs.serverUrl}$path").openConnection() as HttpURLConnection
             try {
                 conn.requestMethod = method
@@ -286,6 +335,36 @@ class CameraWidget : AppWidgetProvider() {
             )
             v.setContentDescription(R.id.w_mode, "$label. Tap to change between auto, home and away.")
 
+            if (st.contains(K_TEMP)) {
+                val temp = String.format(Locale.UK, "%.1f°", st.getFloat(K_TEMP, 0f))
+                val frost = st.getBoolean(K_TEMP_FROST, false)
+                val tname = st.getString(K_TEMP_NAME, "Garden") ?: "Garden"
+                val tAt = st.getLong(K_TEMP_AT, 0)
+                v.setViewVisibility(R.id.w_temp, View.VISIBLE)
+                v.setTextViewText(R.id.w_temp, if (frost) "❄ $temp" else temp)
+                v.setInt(R.id.w_temp, "setBackgroundResource",
+                    if (frost) R.drawable.widget_pill_frost else R.drawable.widget_pill_idle)
+                v.setContentDescription(R.id.w_temp,
+                    "$tname $temp C${if (frost) ", frost" else ""}${if (tAt > 0) ", at ${time(tAt)}" else ""}. Tap to refresh.")
+            } else {
+                v.setViewVisibility(R.id.w_temp, View.GONE)
+            }
+
+            val wx1 = st.getString(K_WX1, "") ?: ""
+            val wx2 = st.getString(K_WX2, "") ?: ""
+            val warn = st.getString(K_WARN, "") ?: ""
+            if (wx1.isEmpty() && wx2.isEmpty() && warn.isEmpty()) {
+                v.setViewVisibility(R.id.w_weather, View.GONE)
+            } else {
+                v.setViewVisibility(R.id.w_weather, View.VISIBLE)
+                v.setTextViewText(R.id.w_warn, warn)
+                v.setViewVisibility(R.id.w_warn, if (warn.isEmpty()) View.GONE else View.VISIBLE)
+                v.setTextViewText(R.id.w_wx1, wx1)
+                v.setViewVisibility(R.id.w_wx1, if (wx1.isEmpty()) View.GONE else View.VISIBLE)
+                v.setTextViewText(R.id.w_wx2, wx2)
+                v.setViewVisibility(R.id.w_wx2, if (wx2.isEmpty()) View.GONE else View.VISIBLE)
+            }
+
             val alertText = st.getString(K_ALERT_TEXT, "") ?: ""
             val alertAt = st.getLong(K_ALERT_AT, 0)
             v.setTextViewText(
@@ -299,6 +378,8 @@ class CameraWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_open, MonitorService.openApp(context, null))
             v.setOnClickPendingIntent(R.id.w_alert_box, MonitorService.openApp(context, clip.ifEmpty { null }))
             v.setOnClickPendingIntent(R.id.w_refresh, broadcast(context, ACTION_REFRESH, 1))
+            v.setOnClickPendingIntent(R.id.w_temp, broadcast(context, ACTION_REFRESH, 1))
+            v.setOnClickPendingIntent(R.id.w_weather, MonitorService.openApp(context, null))
             v.setOnClickPendingIntent(R.id.w_mode, broadcast(context, ACTION_MODE, 2))
             v.setOnClickPendingIntent(R.id.w_camera_box, broadcast(context, ACTION_NEXT_CAMERA, 3))
             manager.updateAppWidget(ids, v)

@@ -33,7 +33,7 @@ from . import sky
 log = logging.getLogger("camhub.daylight")
 
 SAMPLE_SECONDS = 60
-FLUSH_SECONDS = 1800
+FLUSH_SECONDS = 120     # saved to disk every 2 minutes, so a power cut or update loses little
 SETTLE = 5                 # readings (minutes) in a row before light/dark changes
 KEEP_DAYS = 400            # minute rows; the day summaries are kept for good
 DEFAULTS = {"camera": "", "dark_level": 35}

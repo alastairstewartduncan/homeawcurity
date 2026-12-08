@@ -1,0 +1,9 @@
+{
+  "pr": 91,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "better",
+  "title": "A.S.D Weather: a living, futuristic page",
+  "text": "The weather website has a new Station core: a 3D globe of light, coloured by the temperature, that you can spin, with live gauges round it. Sparks follow your taps, cards light up and lean as you move over them, and the background drifts as you scroll.",
+  "where": "Weather website"
+}

@@ -659,6 +659,9 @@ def create_app(hub):
     if getattr(hub, "daylight", None) is not None:
         from .daylight import add_routes as add_daylight_routes
         add_daylight_routes(app, hub)
+    if getattr(hub, "noise", None) is not None:
+        from .noise import add_routes as add_noise_routes
+        add_noise_routes(app, hub)
     if getattr(hub, "weather", None) is not None:
         from .weather import add_routes as add_weather_routes
         add_weather_routes(app, hub)

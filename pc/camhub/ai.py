@@ -14,23 +14,84 @@ import re
 import urllib.error
 import urllib.parse
 import threading
+import time
 import urllib.request
 
 log = logging.getLogger("camhub.ai")
 
 # kind -> what the settings page shows, the usual address and a starting model.
+# Services with a free plan also say where to get a key, what the free plan allows, what the service
+# does with what you send it, whether it can look at pictures, and which models to pick when the
+# person leaves Model blank ("prefer": patterns tried in order against the service's own model list,
+# because free model names change every few months).
 KINDS = {
     "anthropic": {"label": "Anthropic (Claude)", "base_url": "https://api.anthropic.com",
                   "model": "claude-haiku-5-5", "needs_key": True},
     "openai": {"label": "OpenAI", "base_url": "https://api.openai.com/v1",
                "model": "gpt-4o-mini", "needs_key": True},
     "gemini": {"label": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
-               "model": "gemini-2.0-flash", "needs_key": True},
+               "model": "", "needs_key": True, "free": True, "vision": True,
+               "key_url": "https://aistudio.google.com/app/apikey",
+               "blurb": "Free key from Google AI Studio, using your normal Google account. Sees pictures.",
+               "limits": "Free plan: a set number of requests a minute and a day per model (shown in AI Studio).",
+               "privacy": "Google's terms say that in the UK, EEA and Switzerland free-plan prompts are treated "
+                          "like paid ones and not used to improve its products. Elsewhere, free-plan prompts and "
+                          "pictures may be used for training and read by reviewers.",
+               "prefer": [r"^gemini-[\d.]+-flash-lite$", r"^gemini-flash-lite-latest$", r"^gemini-[\d.]+-flash$",
+                          r"^gemini-flash-latest$", r"flash-lite", r"flash"],
+               "avoid": [r"pro", r"image", r"tts", r"audio", r"live", r"embed", r"preview", r"exp", r"thinking"]},
+    "groq": {"label": "Groq", "base_url": "https://api.groq.com/openai/v1", "model": "", "needs_key": True,
+             "free": True, "vision": True, "key_url": "https://console.groq.com/keys",
+             "blurb": "Very fast free answers. Pictures only with its vision models (Qwen).",
+             "limits": "Free plan: about 1,000 requests and 200,000 words-worth of tokens a day per model.",
+             "privacy": "Groq says it doesn't keep or train on what you send by default.",
+             "prefer": [r"^qwen/qwen[\d.]+-\d+b$", r"qwen", r"llama-4-scout", r"gpt-oss-120b", r"gpt-oss"],
+             "avoid": [r"whisper", r"tts", r"guard", r"compound", r"playai", r"orpheus"]},
+    "openrouter": {"label": "OpenRouter (free models)", "base_url": "https://openrouter.ai/api/v1", "model": "",
+                   "needs_key": True, "free": True, "vision": True, "key_url": "https://openrouter.ai/settings/keys",
+                   "blurb": "One key for many models. Names ending in :free cost nothing.",
+                   "limits": "Free models: 50 requests a day (1,000 a day once you've ever bought $10 of credit).",
+                   "privacy": "Depends on the company running each free model. Some free models need 'allow "
+                              "training' turned on in OpenRouter's privacy settings, so prompts may be used.",
+                   "prefer": [r"^openrouter/free$", r"gemma.*:free$", r"vl.*:free$", r":free$"],
+                   "only_free": True},
+    "mistral": {"label": "Mistral", "base_url": "https://api.mistral.ai/v1", "model": "", "needs_key": True,
+                "free": True, "vision": True, "key_url": "https://console.mistral.ai/api-keys",
+                "blurb": "European (French). Free 'Experiment' plan. Mistral Small sees pictures.",
+                "limits": "Free plan: low limits, shown on the Limits page of your Mistral account.",
+                "privacy": "On the free plan Mistral may use prompts to train unless you turn that off in "
+                           "its admin settings (Privacy).",
+                "prefer": [r"^mistral-small-latest$", r"^pixtral", r"^mistral-medium-latest$", r"small"],
+                "avoid": [r"embed", r"moderation", r"ocr", r"codestral", r"voxtral"]},
+    "cerebras": {"label": "Cerebras", "base_url": "https://api.cerebras.ai/v1", "model": "", "needs_key": True,
+                 "free": True, "vision": False, "key_url": "https://cloud.cerebras.ai/",
+                 "blurb": "Extremely fast. Words only, so not for describing pictures.",
+                 "limits": "Free plan: about 1 million tokens and 14,400 requests a day.",
+                 "privacy": "Check Cerebras's terms; the free plan is meant for trying things out.",
+                 "prefer": [r"gpt-oss-120b", r"qwen-3-235b", r"llama-?3\.3-70b", r"qwen"]},
+    "github": {"label": "GitHub Models", "base_url": "https://models.github.ai/inference", "model": "",
+               "needs_key": True, "free": True, "vision": True,
+               "key_url": "https://github.com/settings/personal-access-tokens/new",
+               "blurb": "Free with your GitHub account (key = a token with 'Models' read access). GPT-4.1 mini sees pictures.",
+               "limits": "Free: roughly 150 requests a day on smaller models, 50 on bigger ones.",
+               "privacy": "GitHub says prompts aren't used to train models.",
+               "prefer": [r"^openai/gpt-4\.1-mini$", r"^openai/gpt-4o-mini$", r"gpt-4\.1-mini", r"mini"],
+               "models_url": "https://models.github.ai/catalog/models"},
+    "zai": {"label": "Z.ai (GLM)", "base_url": "https://api.z.ai/api/paas/v4", "model": "", "needs_key": True,
+            "free": True, "vision": True, "key_url": "https://z.ai/manage-apikey/apikey-list",
+            "blurb": "Free 'Flash' GLM models. GLM-4.6V-Flash sees pictures. Company based in China.",
+            "limits": "Free Flash models: limits shown in your Z.ai account.",
+            "privacy": "Z.ai says API prompts aren't used for training unless you agree to it.",
+            "prefer": [r"^glm-[\d.]+v-flash$", r"v-flash", r"flash"]},
     "ollama": {"label": "Ollama (runs on your own PC)", "base_url": "http://localhost:11434",
                "model": "qwen3-vl:8b-instruct", "needs_key": False},
-    "openai_compatible": {"label": "Other (OpenAI-compatible: LM Studio, OpenRouter, Groq...)",
+    "openai_compatible": {"label": "Other (OpenAI-compatible: LM Studio, Cloudflare, NVIDIA...)",
                           "base_url": "http://localhost:1234/v1", "model": "", "needs_key": False},
 }
+
+# Services that cost nothing on their free plan. Usage from these counts as free in
+# Settings > AI usage and cost unless the person says they pay.
+FREE_KINDS = tuple(k for k, v in KINDS.items() if v.get("free"))
 
 TIMEOUT = 90
 OLLAMA_IMAGE_WIDTH = 1024   # wider pictures cost the model minutes on a PC without a graphics card
@@ -112,7 +173,14 @@ def _shrink(jpg, width=OLLAMA_IMAGE_WIDTH):
 
 
 class AIError(Exception):
-    """A problem worth showing to the person, in plain words."""
+    """A problem worth showing to the person, in plain words.
+
+    `busy` marks problems another AI source might not have: out of free requests, the service
+    down or slow, or not reachable. chat() then tries the source's backup, if it has one."""
+
+    def __init__(self, msg, busy=False):
+        super().__init__(msg)
+        self.busy = busy
 
 
 def _post(url, body, headers, timeout=TIMEOUT):
@@ -142,12 +210,13 @@ def _send(req, timeout):
         if e.code == 404:
             raise AIError(f"Not found (404). Check the model name and address: {str(msg)[:200]}")
         if e.code == 429:
-            raise AIError("The AI service says too many requests or out of credit (429). Try again later.")
-        raise AIError(f"The AI service returned an error ({e.code}): {str(msg)[:300]}")
+            raise AIError("The AI service says too many requests, or the free allowance for today is used "
+                          f"up (429). Try again later, or give this source a backup. {str(msg)[:160]}", busy=True)
+        raise AIError(f"The AI service returned an error ({e.code}): {str(msg)[:300]}", busy=e.code >= 500)
     except urllib.error.URLError as e:
-        raise AIError(f"Couldn't reach the AI service at {req.full_url.split('?')[0]}: {e.reason}")
+        raise AIError(f"Couldn't reach the AI service at {req.full_url.split('?')[0]}: {e.reason}", busy=True)
     except (TimeoutError, OSError) as e:
-        raise AIError(f"The AI service didn't answer in time: {e}")
+        raise AIError(f"The AI service didn't answer in time: {e}", busy=True)
     except ValueError:
         raise AIError("The AI service sent back something that wasn't JSON. Check the address.")
 
@@ -177,14 +246,100 @@ def list_models(src):
         j = _get(url + "/v1/models?limit=100", {"x-api-key": key, "anthropic-version": "2023-06-01"})
         return [m["id"] for m in j.get("data", []) if m.get("id")]
     if kind == "gemini":
-        j = _get(url + "/models?pageSize=200&key=" + urllib.parse.quote(key), {})
+        j = _get(url + "/models?pageSize=200", {"x-goog-api-key": key})
         return [m["name"].split("/", 1)[-1] for m in j.get("models", [])
                 if "generateContent" in m.get("supportedGenerationMethods", [])]
     if kind == "ollama":
         j = _get(url + "/api/tags", {})
         return [m["name"] for m in j.get("models", [])]
-    j = _get(url + "/models", {"Authorization": f"Bearer {key}"} if key else {})
-    return sorted(m["id"] for m in j.get("data", []) if m.get("id"))
+    auth = {"Authorization": f"Bearer {key}"} if key else {}
+    if KINDS[kind].get("models_url"):          # GitHub Models keeps its list somewhere else
+        j = _get(KINDS[kind]["models_url"], auth)
+        rows = j if isinstance(j, list) else j.get("data") or j.get("models") or []
+        return sorted(m["id"] for m in rows if isinstance(m, dict) and m.get("id")
+                      and "text" in (m.get("supported_output_modalities") or ["text"]))
+    j = _get(url + "/models", auth)
+    ids = sorted(m["id"] for m in j.get("data", []) if m.get("id"))
+    if KINDS[kind].get("only_free"):           # OpenRouter: the free ones first
+        ids = [i for i in ids if i.endswith(":free") or i == "openrouter/free"] + \
+              [i for i in ids if not (i.endswith(":free") or i == "openrouter/free")]
+    return ids
+
+
+def _natural(name):
+    """Sort key that puts gemini-3.5 after gemini-2.5 and qwen3.8 after qwen3.6."""
+    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", name)]
+
+
+def pick_model(kind, models):
+    """The model to use when the person left Model blank: the first "prefer" pattern that matches,
+    newest version first. None if nothing fits."""
+    k = KINDS.get(kind, {})
+    avoid = [re.compile(a, re.I) for a in k.get("avoid", [])]
+    ok = [m for m in models if not any(a.search(m) for a in avoid)]
+    for pat in k.get("prefer", []):
+        rx = re.compile(pat, re.I)
+        hits = sorted((m for m in ok if rx.search(m)), key=_natural, reverse=True)
+        if hits:
+            return hits[0]
+    return None
+
+
+_auto = {}          # (kind, base_url, key end) -> (time, model)
+AUTO_KEEP = 6 * 3600
+
+
+def auto_model(src, refresh=False):
+    """Chooses a model for a source with Model left blank, from the service's own list, and
+    remembers it for a few hours. Free model names change often, so this keeps working."""
+    kind, url = _base(src)
+    cache_key = (kind, url, (src.get("api_key") or "")[-6:])
+    hit = _auto.get(cache_key)
+    if hit and not refresh and time.time() - hit[0] < AUTO_KEEP:
+        return hit[1]
+    try:
+        model = pick_model(kind, list_models(src))
+    except AIError as e:
+        raise AIError(f"Couldn't choose a model for {src.get('name') or kind} automatically: {e}", busy=e.busy)
+    if not model:
+        raise AIError(f"Couldn't find a suitable model at {src.get('name') or kind}. Click Load models "
+                      "and pick one.")
+    _auto[cache_key] = (time.time(), model)
+    return model
+
+
+def resolve_model(src, model=None):
+    kind, _ = _base(src)
+    model = (model or src.get("model") or KINDS[kind]["model"] or "").strip()
+    if not model and KINDS[kind].get("prefer"):
+        model = auto_model(src)
+    return model
+
+
+def is_free(src, model=""):
+    """True if answers from this source cost nothing: a free-plan service (unless the person
+    ticked that they pay), or an OpenRouter :free model."""
+    if src.get("kind") in FREE_KINDS and not src.get("paid"):
+        return True
+    return (model or "").endswith(":free") or model == "openrouter/free"
+
+
+_sources = None     # set by the AI runner: a function returning the list of AI sources
+
+
+def set_source_list(fn):
+    global _sources
+    _sources = fn
+
+
+def _backup_of(src, tried):
+    bid = src.get("backup") or ""
+    if not bid or bid in tried or not _sources:
+        return None
+    try:
+        return next((s for s in _sources() if s.get("id") == bid), None)
+    except Exception:
+        return None
 
 
 def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=None, purpose=None, options=None):
@@ -192,10 +347,34 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
 
     `purpose` names the feature asking (for Settings > AI usage and cost). `options` are extra
     Ollama options (such as a bigger num_ctx for long prompts); other services ignore them."""
+    return _chat_with_backup(src, system, prompt, images, model, max_tokens, timeout, purpose, options,
+                             tried=set())
+
+
+def _chat_with_backup(src, system, prompt, images, model, max_tokens, timeout, purpose, options, tried):
+    tried.add(src.get("id") or id(src))
+    try:
+        return _chat_counted(src, system, prompt, images, model, max_tokens, timeout, purpose, options)
+    except AIError as e:
+        backup = _backup_of(src, tried) if e.busy else None
+        if not backup:
+            raise
+        log.info("%s couldn't answer (%s); trying its backup %s", src.get("name"), e, backup.get("name"))
+        # The model belonged to the first source, so the backup uses its own.
+        return _chat_with_backup(backup, system, prompt, images, None, max_tokens, timeout, purpose, options, tried)
+
+
+def _chat_counted(src, system, prompt, images, model, max_tokens, timeout, purpose, options):
     kind, _ = _base(src)
-    model = (model or src.get("model") or KINDS[kind]["model"]).strip()
+    model = resolve_model(src, model)
     replies = []
-    text = _chat(src, system, prompt, images, model, max_tokens, timeout, replies, options)
+    try:
+        text = _chat(src, system, prompt, images, model, max_tokens, timeout, replies, options)
+    except AIError as e:
+        # An automatically chosen model may have been retired: choose again next time.
+        if not (model or "").strip() == (src.get("model") or "").strip() and "404" in str(e):
+            _auto.clear()
+        raise
     try:
         from . import ai_usage
         tin, tout = ai_usage.tokens_from_reply(kind, replies[0] if replies else {})
@@ -212,7 +391,7 @@ def chat(src, system, prompt, images=(), model=None, max_tokens=800, timeout=Non
 def _chat(src, system, prompt, images, model, max_tokens, timeout, replies, options=None):
     kind, url = _base(src)
     key = _key(src)
-    model = (model or src.get("model") or KINDS[kind]["model"]).strip()
+    model = (model or "").strip()
     if not model:
         raise AIError("Choose a model for this AI source first.")
     pics = [base64.b64encode(i).decode() for i in images if i]
@@ -229,18 +408,21 @@ def _chat(src, system, prompt, images, model, max_tokens, timeout, replies, opti
 
     if kind == "gemini":
         parts = [{"inline_data": {"mime_type": "image/jpeg", "data": p}} for p in pics] + [{"text": prompt}]
+        # Newer Gemini models think before answering, and the thinking comes out of the same
+        # allowance, so leave room for it or short answers come back empty.
         body = {"contents": [{"role": "user", "parts": parts}],
-                "generationConfig": {"maxOutputTokens": max_tokens}}
+                "generationConfig": {"maxOutputTokens": max_tokens + 1024}}
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
-        j = _post(f"{url}/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(key)}",
-                  body, {})
+        j = _post(f"{url}/models/{urllib.parse.quote(model)}:generateContent", body,
+                  {"x-goog-api-key": key}, timeout=timeout or TIMEOUT)
         replies.append(j)
         cands = j.get("candidates") or []
         if not cands:
             reason = (j.get("promptFeedback") or {}).get("blockReason")
             raise AIError(f"Gemini gave no answer{f' ({reason})' if reason else ''}.")
-        return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", [])).strip()
+        return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", [])
+                       if not p.get("thought")).strip()
 
     if kind == "ollama":
         if pics:
@@ -264,8 +446,10 @@ def _chat(src, system, prompt, images, model, max_tokens, timeout, replies, opti
         {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + p}} for p in pics]
     msgs = ([{"role": "system", "content": system}] if system else []) + [
         {"role": "user", "content": content if pics else prompt}]
-    j = _post(url + "/chat/completions", {"model": model, "messages": msgs, "max_tokens": max_tokens},
-              {"Authorization": f"Bearer {key}"} if key else {})
+    # Free services often serve "reasoning" models whose thinking counts towards max_tokens.
+    room = max_tokens + (1024 if kind in FREE_KINDS else 0)
+    j = _post(url + "/chat/completions", {"model": model, "messages": msgs, "max_tokens": room},
+              {"Authorization": f"Bearer {key}"} if key else {}, timeout=timeout or TIMEOUT)
     replies.append(j)
     choices = j.get("choices") or []
     if not choices:
@@ -273,7 +457,7 @@ def _chat(src, system, prompt, images, model, max_tokens, timeout, replies, opti
     c = choices[0].get("message", {}).get("content")
     if isinstance(c, list):
         c = "".join(x.get("text", "") for x in c if isinstance(x, dict))
-    return (c or "").strip()
+    return strip_thinking(c or "")
 
 
 def parse_json(text):

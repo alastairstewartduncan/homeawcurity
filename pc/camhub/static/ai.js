@@ -361,57 +361,119 @@ function openSkillEditor(card, s) {
 }
 
 // ---------- AI sources ----------
+function kindOf(k) { return aiData.kinds[k] || {label: k, model: ''}; }
+function modelText(s) {
+  const k = kindOf(s.kind);
+  return s.model || k.model || (k.auto ? 'model chosen automatically' : 'no model chosen');
+}
+
 function sourcesCard() {
   const card = el(`<div class="card" id="ai-sources"><h2>AI sources</h2>
-    <p class="muted" style="margin-top:0">Choose which AI does the thinking: Claude, ChatGPT, Gemini, a model running on
-      your own PC with Ollama or LM Studio, or any service that works like OpenAI. Pick a model that can look at pictures.
-      API keys stay on this PC and are never shown again.</p>
-    <div class="ai-list"></div><div class="toolbar"><button class="add">+ Add AI source</button></div><div class="editor-slot"></div></div>`);
+    <p class="muted" style="margin-top:0">Choose which AI does the thinking: Claude, ChatGPT, Gemini, a free service, a model
+      running on your own PC with Ollama or LM Studio, or any service that works like OpenAI. Pick a model that can look at
+      pictures. API keys stay on this PC and are never shown again.</p>
+    <div class="ai-list"></div><div class="toolbar"><button class="add">+ Add AI source</button></div>
+    <div class="ai-ask-row"></div>
+    <div class="ai-free"></div>
+    <div class="editor-slot"></div></div>`);
   const list = $('.ai-list', card);
   for (const s of aiData.sources) {
     const isDef = s.id === aiData.default_source;
+    const k = kindOf(s.kind);
+    const backup = s.backup ? aiData.sources.find(x => x.id === s.backup) : null;
     const row = el(`<div class="ai-row"><div class="ai-row-main"><b>${esc(s.name)}</b> ${isDef ? '<span class="pill ok">default</span>' : ''}
-      <div class="small muted">${esc((aiData.kinds[s.kind] || {}).label || s.kind)} · ${esc(s.model || aiData.kinds[s.kind].model || 'no model chosen')}
-      ${s.has_key ? ' · key ' + esc(s.key_hint || 'saved') : ''}</div></div>
+      ${k.free && !s.paid ? '<span class="pill">free plan</span>' : ''}
+      <div class="small muted">${esc(k.label)} · ${esc(modelText(s))}
+      ${s.has_key ? ' · key ' + esc(s.key_hint || 'saved') : ''}${backup ? ' · backup: ' + esc(backup.name) : ''}
+      ${k.vision === false ? ' · <span class="warn-text">words only, can\'t look at pictures</span>' : ''}</div></div>
       <div class="ai-row-tools"><button class="edit">Edit</button></div></div>`);
     $('.edit', row).addEventListener('click', () => openSourceEditor(card, s));
     list.append(row);
   }
-  if (!aiData.sources.length) list.append(el('<div class="muted">No AI source yet. Add one to start using agents.</div>'));
+  if (!aiData.sources.length) list.append(el('<div class="muted">No AI source yet. Add one to start using agents, or try a free one below.</div>'));
   $('.add', card).addEventListener('click', () => openSourceEditor(card, null));
+
+  // Which source answers Ask AI (in the top bar). Until now only the model on this PC could.
+  const cloud = aiData.sources.filter(x => x.kind !== 'ollama' || x.id !== 'local-ai');
+  if (cloud.length) {
+    const askRow = $('.ai-ask-row', card);
+    askRow.innerHTML = `<label class="ai-ask">Ask AI (top bar) uses
+      <select name="ask_source"><option value="">Local AI on this PC${aiData.sources.some(x => x.id === 'local-ai') ? '' : ' (off)'}</option>
+      ${cloud.map(x => `<option value="${esc(x.id)}" ${x.id === aiData.ask_source ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <span class="muted small">A cloud service answers in seconds; the model on this PC is private but slow without a graphics card.</span>`;
+    $('select', askRow).addEventListener('change', async (e) => {
+      try { await api('/api/ai/ask-source', {method: 'POST', body: JSON.stringify({source: e.target.value})});
+        aiData.ask_source = e.target.value; toast('Ask AI will use ' + e.target.selectedOptions[0].textContent); }
+      catch (err) { toast('Could not save: ' + err.message); }
+    });
+  }
+
+  // Free services: one tap to start adding one, with where to get its key and what it does with your data.
+  const free = Object.entries(aiData.kinds).filter(([k, v]) => v.free);
+  const have = new Set(aiData.sources.map(x => x.kind));
+  const fbox = $('.ai-free', card);
+  fbox.innerHTML = `<details class="ai-free-box" ${aiData.sources.length ? '' : 'open'}><summary><b>Free AI services</b>
+      <span class="muted small">no card needed, just a free key</span></summary>
+    <p class="muted small">These cost nothing on their free plan, within a daily limit. <b>Free plans may use what you send,
+      including camera pictures, to improve their AI</b>, and people there may read it. Each one says below what it does.
+      Give a source a backup (in Edit) so another one takes over when the free allowance runs out.</p>
+    <div class="ai-free-grid">${free.map(([k, v]) => `<div class="ai-free-tile">
+      <div class="ai-free-h"><b>${esc(v.label)}</b>${have.has(k) ? ' <span class="pill ok">added</span>' : ''}
+        ${v.vision === false ? ' <span class="pill">words only</span>' : ' <span class="pill">sees pictures</span>'}</div>
+      <div class="small">${esc(v.blurb)}</div>
+      <div class="small muted">${esc(v.limits)}</div>
+      <div class="small muted"><b>Your data:</b> ${esc(v.privacy)}</div>
+      <div class="toolbar"><a class="btn" href="${esc(v.key_url)}" target="_blank" rel="noopener">Get a free key ↗</a>
+        <button class="addfree" data-kind="${esc(k)}">${have.has(k) ? 'Add another' : 'Add'}</button></div></div>`).join('')}</div></details>`;
+  fbox.querySelectorAll('.addfree').forEach(b => b.addEventListener('click', () =>
+    openSourceEditor(card, null, b.dataset.kind)));
   return card;
 }
 
-function openSourceEditor(card, s) {
+function openSourceEditor(card, s, presetKind) {
   const isNew = !s;
-  s = s || {id: '', name: '', kind: 'anthropic', base_url: '', model: '', has_key: false};
+  s = s || {id: '', name: '', kind: presetKind || 'anthropic', base_url: '', model: '', has_key: false, paid: false, backup: ''};
   const slot = $('.editor-slot', card);
+  const others = aiData.sources.filter(x => x.id !== s.id);
   const f = el(`<div class="ai-editor"><h3>${isNew ? 'Add AI source' : 'Edit AI source'}</h3>
     <div class="grid-form">
-      <label>Type<select name="kind">${Object.entries(aiData.kinds).map(([k, v]) => `<option value="${k}" ${k === s.kind ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>
+      <label>Type<select name="kind">${Object.entries(aiData.kinds).map(([k, v]) => `<option value="${k}" ${k === s.kind ? 'selected' : ''}>${esc(v.label)}${v.free ? ' (free plan)' : ''}</option>`).join('')}</select></label>
       <label>Name<input name="name" value="${esc(s.name)}" maxlength="60"></label>
       <label>Address<input name="base_url" value="${esc(s.base_url)}"></label>
       <label>API key<input name="api_key" type="password" autocomplete="new-password"></label>
       <label>Model<input name="model" value="${esc(s.model)}" list="src-models"></label>
+      <label>Backup<select name="backup"><option value="">None</option>
+        ${others.map(x => `<option value="${esc(x.id)}" ${x.id === s.backup ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     </div>
+    <div class="ai-kind-info small"></div>
     <datalist id="src-models"></datalist>
+    <label class="inline paid-row"><input type="checkbox" name="paid" ${s.paid ? 'checked' : ''}> I pay for this service (count what it costs in AI usage and cost)</label>
     <label class="inline"><input type="checkbox" name="make_default" ${isNew || s.id === aiData.default_source ? 'checked' : ''}> Use as the default for agents and AI writing</label>
     <pre class="find-log hidden"></pre>
     <div class="toolbar"><button class="primary save">Save</button><button class="models">Load models</button><button class="try">Test</button>
       ${isNew ? '' : '<button class="danger del">Remove</button>'}<button class="cancel">Cancel</button></div></div>`);
   slot.innerHTML = ''; slot.append(f);
+  f.scrollIntoView({behavior: 'smooth', block: 'nearest'});
   const v = (n) => $(`[name=${n}]`, f);
   const out = $('.find-log', f);
   function hints() {
-    const k = aiData.kinds[v('kind').value];
-    v('base_url').placeholder = k.base_url; v('model').placeholder = k.model || 'model name';
+    const k = kindOf(v('kind').value);
+    v('base_url').placeholder = k.base_url;
+    v('model').placeholder = k.model || (k.auto ? 'Automatic (picks a free model)' : 'model name');
     v('api_key').placeholder = s.has_key && v('kind').value === s.kind ? `Unchanged (${s.key_hint || 'saved'})` : (k.needs_key ? 'Paste your API key' : 'Not needed usually');
     if (!v('name').value || Object.values(aiData.kinds).some(x => x.label === v('name').value)) v('name').value = k.label;
+    $('.paid-row', f).classList.toggle('hidden', !k.free);
+    const info = $('.ai-kind-info', f);
+    info.innerHTML = k.free ? `<div class="ai-free-note">${esc(k.blurb)} ${esc(k.limits)}
+      <br><b>Your data:</b> ${esc(k.privacy)}
+      <br><a href="${esc(k.key_url)}" target="_blank" rel="noopener">Get a free key ↗</a>
+      ${k.auto ? ' · Leave Model blank and the app picks a suitable free model itself.' : ''}</div>` : '';
   }
   v('kind').addEventListener('change', () => { $('#src-models', f).innerHTML = ''; hints(); });
   hints();
   const body = () => ({id: s.id, kind: v('kind').value, name: v('name').value, base_url: v('base_url').value,
-    api_key: v('api_key').value, model: v('model').value, make_default: v('make_default').checked});
+    api_key: v('api_key').value, model: v('model').value, make_default: v('make_default').checked,
+    paid: v('paid').checked, backup: v('backup').value});
   $('.models', f).addEventListener('click', async (ev) => {
     const done = busy(ev.target, 'Loading…');
     try {
@@ -426,7 +488,7 @@ function openSourceEditor(card, s) {
     const done = busy(ev.target, 'Testing…');
     out.classList.remove('hidden'); out.textContent = 'Asking the AI to reply…';
     try { const r = await api('/api/ai/sources/test', {method: 'POST', body: JSON.stringify(body())});
-      out.textContent = `It works. The AI replied: "${r.reply}"`; }
+      out.textContent = `It works. ${r.model ? (r.auto ? 'It chose the model ' : 'Model ') + r.model + '. ' : ''}The AI replied: "${r.reply}"`; }
     catch (e) { out.textContent = e.message; }
     done();
   });

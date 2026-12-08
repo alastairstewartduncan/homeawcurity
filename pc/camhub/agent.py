@@ -158,7 +158,17 @@ class Agent:
     # ---- which model --------------------------------------------------------------
 
     def source(self):
-        """The local AI source if it's on and Ask may use it, else None."""
+        """The AI source Ask AI uses: the one chosen in the AI tab ("Ask AI uses"), else the local
+        AI source if it's on and Ask may use it, else None."""
+        try:
+            sec = self.hub.config.data.get("ai") or {}
+            sid = sec.get("ask_source") or ""
+            if sid and sid != "local-ai":
+                chosen = next((s for s in sec.get("sources", []) if s.get("id") == sid), None)
+                if chosen:
+                    return chosen
+        except Exception:
+            pass
         la = getattr(self.hub, "localai", None)
         if la is None:
             return None
@@ -226,7 +236,10 @@ class Agent:
             job["error"] = ""
             job["steps"].append({"text": "The local AI model isn't on, so this is the app's own answer."})
             return
-        job["model"] = src.get("model") or ""
+        try:
+            job["model"] = ai.resolve_model(src)
+        except ai.AIError:
+            job["model"] = src.get("model") or ""
         now = now or datetime.datetime.now()
         cams = ", ".join(f"{c.get('name') or c.get('id')} (id {c.get('id')})" for c in self.cameras()) or "none"
         system = SYSTEM.format(now=now.strftime("%d %b %Y %H:%M"), weekday=now.strftime("%A"), cameras=cams)

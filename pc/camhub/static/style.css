@@ -279,6 +279,17 @@ html.in-app main { padding-bottom: calc(var(--tabbar-h, 72px) + 20px); }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text); font-size: 14px; padding-top: 4px; }
 .checks label { display: inline-flex; gap: 6px; align-items: center; }
 .checks .num { width: 64px !important; padding: 4px; }
+.ai-ask-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 4px 0 10px; }
+.ai-ask { display: flex; gap: 8px; align-items: center; font-size: 14px; flex-wrap: wrap; }
+.ai-ask select { padding: 6px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; max-width: 100%; }
+.ai-free-box { border: 1px dashed var(--line); border-radius: 10px; padding: 8px 12px; margin-top: 6px; }
+.ai-free-box summary { cursor: pointer; }
+.ai-free-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; margin-top: 8px; }
+.ai-free-tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ai-free-tile .toolbar { margin: auto 0 0; gap: 6px; }
+.ai-free-tile a.btn { display: inline-flex; align-items: center; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); text-decoration: none; font-size: 13px; }
+.ai-free-note { border-left: 3px solid var(--accent); padding: 6px 10px; background: var(--panel-2); border-radius: 6px; line-height: 1.5; }
+.au-free { background: var(--panel-2); border-radius: 8px; padding: 6px 10px; }
 .ai-help { border: 1px dashed var(--line); border-radius: 8px; padding: 8px 10px; }
 .ai-help summary { cursor: pointer; color: var(--accent); }
 .ai-help textarea { margin: 8px 0; }

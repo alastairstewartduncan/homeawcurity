@@ -13,6 +13,10 @@
     <string name="weather_widget_picture">The garden weather. Tap to open the Weather tab.</string>
     <string name="weather_widget_loading">Getting the weather…</string>
     <string name="weather_widget_refresh">Refresh the weather</string>
+    <string name="beer_widget_name">Beer fridge</string>
+    <string name="beer_widget_description">The beer fridge and garage, pint of the day, door openings and what\'s in stock</string>
+    <string name="sky_widget_name">Weather, noise and daylight</string>
+    <string name="sky_widget_description">Garden temperature, the sun\'s path and day length, garden noise by the hour, and today\'s sun and rain</string>
     <string name="shortcut_away">Set to Away</string>
     <string name="shortcut_away_long">Away: all alerts on</string>
     <string name="shortcut_home">Set to Home</string>

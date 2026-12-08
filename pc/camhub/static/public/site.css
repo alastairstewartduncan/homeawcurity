@@ -209,3 +209,64 @@ details.tbl summary { cursor: pointer; color: var(--text2); font-size: 13px; mar
 .review .rv-pts { margin: 0 0 10px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
 .review .rv-pts li { padding: 10px 12px; border-radius: 14px; background: rgba(127, 150, 210, .08); border: 1px solid var(--line); line-height: 1.45; }
 .review .rv-out { margin: 0; color: var(--text2); }
+
+/* ======== the cutting-edge layer: aurora, live particles, ticker, reveals ======== */
+@property --ang { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+body { background: var(--bg); }
+.aurora { position: fixed; inset: -20vmax; z-index: -2; overflow: hidden; filter: blur(70px) saturate(140%); opacity: .75; pointer-events: none; }
+.aurora i { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; mix-blend-mode: screen; animation: float 28s ease-in-out infinite alternate; }
+.aurora i:nth-child(1) { left: 5%; top: 0; background: radial-gradient(circle, rgba(56, 189, 248, .55), transparent 60%); }
+.aurora i:nth-child(2) { right: 0; top: 10%; background: radial-gradient(circle, rgba(167, 139, 250, .5), transparent 60%); animation-duration: 34s; animation-delay: -8s; }
+.aurora i:nth-child(3) { left: 30%; bottom: 0; background: radial-gradient(circle, rgba(45, 212, 191, .4), transparent 60%); animation-duration: 40s; animation-delay: -16s; }
+.aurora i:nth-child(4) { right: 20%; bottom: 10%; background: radial-gradient(circle, rgba(244, 114, 182, .3), transparent 60%); animation-duration: 46s; animation-delay: -4s; }
+body[data-sky="sun"] .aurora i:nth-child(2) { background: radial-gradient(circle, rgba(255, 190, 60, .45), transparent 60%); }
+body[data-sky="rain"] .aurora { opacity: .45; filter: blur(80px) saturate(80%); }
+body[data-sky="night"] .aurora { opacity: .55; }
+@keyframes float { 0% { transform: translate(0, 0) scale(1); } 50% { transform: translate(8vmax, 6vmax) scale(1.15); } 100% { transform: translate(-6vmax, 10vmax) scale(.9); } }
+@media (prefers-color-scheme: light) { .aurora { opacity: .45; } .aurora i { mix-blend-mode: multiply; } }
+#fx { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: -1; pointer-events: none; }
+
+.top { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(16px) saturate(140%); -webkit-backdrop-filter: blur(16px) saturate(140%);
+  background: linear-gradient(180deg, rgba(6, 11, 29, .72), rgba(6, 11, 29, .35)); border-bottom: 1px solid var(--line); max-width: none; padding: 10px max(20px, calc((100vw - 1320px) / 2 + 20px)); }
+@media (prefers-color-scheme: light) { .top { background: linear-gradient(180deg, rgba(255, 255, 255, .8), rgba(255, 255, 255, .45)); } }
+.brand { gap: 16px; }
+.logo { height: 64px; width: auto; display: block; filter: drop-shadow(0 4px 18px rgba(96, 165, 250, .35)); }
+.sub { border-left: 1px solid var(--line); padding-left: 16px; }
+.brand .sub h1 { font-size: 15px; font-weight: 600; }
+@media (max-width: 560px) { .logo { height: 42px; } .sub { display: none; } }
+
+.ticker { position: relative; overflow: hidden; max-width: 1320px; margin: 10px auto 0; padding: 0 20px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.tick-track { display: inline-flex; gap: 34px; white-space: nowrap; animation: marquee 60s linear infinite; font-size: 13px; color: var(--text2); padding: 6px 0; }
+.tick-track span { display: inline-flex; gap: 8px; align-items: center; }
+.tick-track b { font-weight: 400; }
+.ticker:hover .tick-track { animation-play-state: paused; }
+@keyframes marquee { to { transform: translateX(-50%); } }
+
+/* cards: glass with a slowly turning light around the edge, rising in as they scroll into view */
+.card, .tile { position: relative; isolation: isolate; animation: none; }
+.card::before, .tile::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; z-index: -1; pointer-events: none;
+  background: conic-gradient(from var(--ang), transparent 0 60%, rgba(94, 234, 212, .7) 70%, rgba(96, 165, 250, .8) 78%, rgba(167, 139, 250, .7) 86%, transparent 94%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity .4s; animation: turn 6s linear infinite; }
+.card:hover::before, .tile:hover::before, .hero::before, .pub::before { opacity: 1; }
+@keyframes turn { to { --ang: 360deg; } }
+.card, .tile { transition: transform .35s cubic-bezier(.2, .7, .2, 1), box-shadow .35s; }
+.tile:hover { transform: translateY(-3px); box-shadow: 0 18px 40px rgba(0, 0, 0, .4); }
+#app > section:not(.in), #app > .tiles > .tile:not(.in), #app > .rangebar:not(.in) { opacity: 0; transform: translateY(26px) scale(.985); }
+#app > section.in, #app > .tiles > .tile.in, #app > .rangebar.in { opacity: 1; transform: none;
+  transition: opacity .8s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms), transform .8s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms); }
+svg rect.grow { transform-box: fill-box; transform-origin: 50% 100%; animation: grow .9s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes grow { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+svg circle.sweep { animation: sweep 1.6s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes sweep { from { stroke-dashoffset: 160; } }
+
+/* the hero gets a living glow */
+.hero { box-shadow: 0 30px 80px rgba(37, 99, 235, .25), var(--shadow); }
+.bigtemp { background: linear-gradient(180deg, #fff, rgba(255, 255, 255, .72)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.scene .sunbody, .scene .cloud, .scene .moon { transition: translate .6s cubic-bezier(.2, .7, .2, 1); }
+.live { box-shadow: 0 0 0 1px rgba(10, 172, 35, .25), 0 0 24px rgba(10, 172, 35, .15); }
+@media (prefers-reduced-motion: reduce) {
+  #app > section, #app > .tiles > .tile, #app > .rangebar { opacity: 1 !important; transform: none !important; }
+  .tick-track { animation: none; } .aurora i { animation: none; }
+}

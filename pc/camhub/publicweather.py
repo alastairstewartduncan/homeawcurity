@@ -28,7 +28,7 @@ from . import upnp
 log = logging.getLogger("camhub.publicweather")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "public")
-FILES = {"site.js": "application/javascript", "site.css": "text/css", "icon.svg": "image/svg+xml"}
+FILES = {"site.js": "application/javascript", "site.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml"}
 FIREWALL_RULE = "Home Camera weather website"
 MAPPING_NAME = "Home Camera weather website"
 DEFAULTS = {"enabled": False, "port": 8090, "title": "Garden weather station", "place": "", "about": "",

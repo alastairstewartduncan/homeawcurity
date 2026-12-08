@@ -5,15 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Weather station</title>
 <meta name="description" content="Live weather from a home weather station: temperature, daylight, sunshine, rain, snow and garden noise, with records and trends.">
-<meta name="theme-color" content="#0b1530">
+<meta name="theme-color" content="#060b1d">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site.css">
 </head>
 <body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<canvas id="fx" aria-hidden="true"></canvas>
 <header class="top">
-  <div class="brand"><img src="/icon.svg" alt="" width="34" height="34"><div><h1 id="title">Weather station</h1><p id="place" class="muted"></p></div></div>
+  <div class="brand"><img class="logo" src="/logo.svg" alt="A.S.D Weather" width="240" height="58"><div class="sub"><h1 id="title">Weather station</h1><p id="place" class="muted"></p></div></div>
   <div class="live"><span class="dot" aria-hidden="true"></span><span id="updated">Loading…</span></div>
 </header>
+<div class="ticker" aria-hidden="true"><div class="tick-track" id="ticker"></div></div>
 <main id="app" aria-live="polite">
   <section class="hero card skel" aria-busy="true"></section>
 </main>

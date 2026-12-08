@@ -1288,6 +1288,8 @@
     ['Now', 'now', () => app.querySelector('.hero'), null],
     ['Core', 'core', () => app.querySelector('#core'), null],
     ['Beer', 'beer', () => app.querySelector('.pub'), null],
+    ['BBQ', 'bbq', () => app.querySelector('#bbq'), null],
+    ['Badges', 'badges', () => app.querySelector('#badges'), null],
     ['48 h', 'recent', () => cardOf('#c-48') || cardOf('#c-ring'), 'The last two days', 'Every half hour from the garden sensor'],
     ['Ahead', 'ahead', () => { const h = cardByTitle('Next day'); return h ? h.closest('section') : cardOf('#c-fc'); }, 'Looking ahead', 'What the Met Office expects next'],
     ['Patterns', 'patterns', () => cardOf('#c-hh'), 'Patterns', 'How the days usually go'],

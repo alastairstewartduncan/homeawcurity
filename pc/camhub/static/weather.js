@@ -48,9 +48,11 @@
   function render() {
     wrap.innerHTML = '';
     const garden = h('<div class="wx-garden"></div>');
-    wrap.append(toolbar(), nowCard(), reviewCard(), todayCard(), daylightCard(), skyCard(), lapseCard(), noiseCard(), tempCard(), garden, settingsCard(), extrasCard(), siteCard());
+    const fun = h('<div class="wx-fun"></div>');
+    wrap.append(toolbar(), nowCard(), reviewCard(), todayCard(), daylightCard(), skyCard(), lapseCard(), noiseCard(), tempCard(), fun, garden, settingsCard(), extrasCard(), siteCard());
     startNoiseMeter();
     if (window.gardenCardsInto) window.gardenCardsInto(garden);
+    if (window.weatherFunInto) window.weatherFunInto(fun);
   }
 
   let resizeTimer = null;

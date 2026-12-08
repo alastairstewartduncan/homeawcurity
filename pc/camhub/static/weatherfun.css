@@ -1,0 +1,42 @@
+/* The Weather tab's barbecue outlook and weather badges (weatherfun.js). */
+.wx-fun { display: contents; }
+.wf-best { margin: 0 0 10px; }
+.wf-days { display: grid; grid-template-columns: repeat(10, minmax(58px, 1fr)); gap: 6px; overflow-x: auto; padding: 12px 1px 4px; }
+.wf-day { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px 6px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
+.wf-day.on { border-color: var(--h); box-shadow: 0 0 0 1px var(--h); background: color-mix(in srgb, var(--h) 14%, var(--panel-2)); }
+.wf-day .dn { font-size: 12.5px; font-weight: 700; }
+.wf-day .dd, .wf-day .small { font-size: 11px; color: var(--muted); }
+.wf-day .bar { width: 14px; height: 46px; border-radius: 7px; background: var(--panel); display: flex; align-items: flex-end; overflow: hidden; margin: 4px 0; }
+.wf-day .bar i { width: 100%; background: var(--h); border-radius: 7px; }
+.wf-day > b { font-size: 18px; color: var(--h); line-height: 1; }
+.wf-day .wx { font-size: 16px; }
+.wf-day .crown { position: absolute; top: -11px; font-size: 15px; }
+.wf-detail { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; margin-top: 10px; padding: 12px; border-radius: var(--radius-sm);
+  background: linear-gradient(110deg, color-mix(in srgb, var(--h) 14%, transparent), transparent 70%); border: 1px solid var(--line); }
+.wf-detail .big { color: var(--muted); font-size: 15px; }
+.wf-detail .big b { font-size: 42px; line-height: 1; color: var(--h); }
+.wf-detail p { margin: 2px 0 8px; }
+.wf-why { display: flex; flex-wrap: wrap; gap: 6px; }
+.wf-why span { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); }
+.wf-why .good { color: var(--ok); }
+.wf-why .bad { color: var(--rec); }
+.wf-badges { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.wf-badge { --c1: #ffd76a; --c2: #c98a12; display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--panel-2); }
+.wf-badge.cold { --c1: #a5d8ff; --c2: #3b6fd8; }
+.wf-badge.warm { --c1: #ffc078; --c2: #e8590c; }
+.wf-badge.wet { --c1: #74c0fc; --c2: #1864ab; }
+.wf-badge.dry { --c1: #ffe066; --c2: #b8860b; }
+.wf-badge.next { --c1: #adb5bd; --c2: #495057; border-style: dashed; background: transparent; }
+.wf-badge.new { border-color: var(--warn); }
+.wf-badge .medal { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 21px;
+  background: radial-gradient(circle at 35% 30%, var(--c1), var(--c2)); box-shadow: inset 0 -3px 6px rgba(0, 0, 0, .25); }
+.wf-badge b { font-size: 13.5px; }
+.wf-badge em { font-style: normal; font-size: 10px; font-weight: 800; text-transform: uppercase; margin-left: 6px; padding: 1px 5px; border-radius: 5px; background: var(--warn); color: #2b1d00; }
+.wf-badge p { margin: 2px 0 3px; font-size: 12.5px; color: var(--muted); }
+.wf-prog { display: block; height: 5px; border-radius: 3px; background: var(--panel-2); overflow: hidden; margin-top: 4px; }
+.wf-prog i { display: block; height: 100%; background: var(--accent); }
+.wf-gh { margin: 14px 0 6px; font-size: 14px; color: var(--muted); }
+.wf-all { margin-top: 8px; }
+@media (max-width: 760px) { .wf-days { grid-template-columns: repeat(10, 58px); } }

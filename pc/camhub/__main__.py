@@ -143,6 +143,10 @@ class Hub:
         # The sky time-lapse: the weather camera's daylight hours as a video each evening (skylapse.py).
         from .skylapse import SkyLapse
         self.sky_lapse = SkyLapse(self)
+        # The garden against the Met Office, rain gauge, garden jobs, spoken warnings and on this
+        # day (wxinsights.py).
+        from .wxinsights import WeatherMore
+        self.wx_more = WeatherMore(self)
         # Your area: local crime, Met Office warnings and wind, sunrise and sunset, flood warnings
         # (area.py). Off until a postcode is set.
         from .area import Area
@@ -219,6 +223,7 @@ class Hub:
         self.weather.start()
         self.weather_review.start()
         self.sky_lapse.start()
+        self.wx_more.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -277,6 +282,7 @@ class Hub:
         self.public_weather.stop()
         self.weather_review.stop()
         self.sky_lapse.stop()
+        self.wx_more.stop()
         self.area.stop()
         self.doors.stop()
         self.ring.stop()

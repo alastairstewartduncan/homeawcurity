@@ -1,0 +1,22 @@
+/* More on the Weather tab (wxmore.js): garden jobs, garden against the Met Office, rain gauge, on this day. */
+.wm-jobs ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.wm-jobs li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 10px 12px;
+  border-radius: var(--radius-sm); background: var(--panel-2); }
+.wm-jobs li p { margin: 2px 0 0; font-size: 13.5px; }
+.wm-jobs li.no { opacity: .75; }
+.wm-pill { flex: none; font-size: 12px; font-weight: 650; padding: 3px 10px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+.wm-pill.bad { color: var(--rec); } .wm-pill.warn { color: var(--warn); } .wm-pill.good { color: var(--ok); } .wm-pill.off { color: var(--muted); }
+svg.st-chart { width: 100%; height: auto; display: block; }
+.st-chart .wm-line { stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.st-chart .wm-line.g { stroke: var(--ok); }
+.st-chart .wm-line.f { stroke: var(--accent); stroke-dasharray: 6 5; stroke-width: 2; }
+.st-chart .wm-line.fa { stroke: var(--accent); stroke-dasharray: 2 4; stroke-width: 2; }
+.st-chart .wm-line.s { stroke: var(--warn); stroke-width: 2; }
+.st-chart .wm-now { stroke: var(--muted); stroke-dasharray: 3 4; }
+.wm-key { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin: 4px 0 8px; }
+.wm-key i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.wm-key i.g { background: var(--ok); } .wm-key i.s { background: var(--warn); }
+.wm-key i.f, .wm-key i.fa { background: repeating-linear-gradient(90deg, var(--accent) 0 5px, transparent 5px 9px); }
+.wm-list { margin: 4px 0 8px; padding-left: 18px; font-size: 14px; }
+.wm-list li { margin: 2px 0; }
+.wx-more, .wx-more-set { display: contents; }

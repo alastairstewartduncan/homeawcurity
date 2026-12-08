@@ -26,9 +26,12 @@ log = logging.getLogger("camhub.ai")
 # because free model names change every few months).
 KINDS = {
     "anthropic": {"label": "Anthropic (Claude)", "base_url": "https://api.anthropic.com",
-                  "model": "claude-haiku-5-5", "needs_key": True},
+                  "model": "claude-haiku-5-5", "needs_key": True,
+                  "prefer": [r"^claude-haiku-[\d-]+$", r"haiku", r"sonnet"]},
     "openai": {"label": "OpenAI", "base_url": "https://api.openai.com/v1",
-               "model": "gpt-4o-mini", "needs_key": True},
+               "model": "", "needs_key": True,
+               "prefer": [r"^gpt-[\d.]+-mini$", r"^gpt-[\d.]+o?-mini$", r"mini"],
+               "avoid": [r"audio", r"realtime", r"search", r"transcribe", r"tts", r"image", r"codex", r"nano"]},
     "gemini": {"label": "Google Gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta",
                "model": "", "needs_key": True, "free": True, "vision": True,
                "key_url": "https://aistudio.google.com/app/apikey",
@@ -308,12 +311,21 @@ def auto_model(src, refresh=False):
     return model
 
 
+_retired = {}       # (kind, model) -> the model used instead, after the service said it's gone (404)
+
+
 def resolve_model(src, model=None):
     kind, _ = _base(src)
     model = (model or src.get("model") or KINDS[kind]["model"] or "").strip()
     if not model and KINDS[kind].get("prefer"):
         model = auto_model(src)
-    return model
+    return _retired.get((kind, model), model)
+
+
+def _gone(e):
+    """True if the service said the model doesn't exist (any more)."""
+    t = str(e).lower()
+    return "404" in t or "no longer available" in t or "not found" in t or "does not exist" in t
 
 
 def is_free(src, model=""):
@@ -371,10 +383,19 @@ def _chat_counted(src, system, prompt, images, model, max_tokens, timeout, purpo
     try:
         text = _chat(src, system, prompt, images, model, max_tokens, timeout, replies, options)
     except AIError as e:
-        # An automatically chosen model may have been retired: choose again next time.
-        if not (model or "").strip() == (src.get("model") or "").strip() and "404" in str(e):
-            _auto.clear()
-        raise
+        # Services retire model names every few months (gemini-2.0-flash went in 2026). When the one
+        # asked for is gone, choose a current one from the service's own list and carry on.
+        if not (_gone(e) and KINDS[kind].get("prefer")):
+            raise
+        _auto.clear()
+        new = auto_model(src, refresh=True)
+        if not new or new == model:
+            raise
+        log.warning("%s: model %s is no longer available, using %s instead", src.get("name") or kind, model, new)
+        _retired[(kind, model)] = new
+        model = new
+        replies.clear()
+        text = _chat(src, system, prompt, images, model, max_tokens, timeout, replies, options)
     try:
         from . import ai_usage
         tin, tout = ai_usage.tokens_from_reply(kind, replies[0] if replies else {})

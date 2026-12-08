@@ -113,11 +113,20 @@
       s += '<g class="sunbody"><circle cx="470" cy="85" r="120" fill="url(#sung)"/><circle cx="470" cy="85" r="36" fill="#fff3b0"/></g>';
     }
     const clouds = grey ? 5 : sunny ? 1 : night ? 0 : 3;
-    const cloud = (x, y, k, o, cls) => `<g class="cloud ${cls}" transform="translate(${x} ${y}) scale(${k})" opacity="${o}"><path d="M20 60h120a30 30 0 0 0 0-60 42 42 0 0 0-80 10 26 26 0 0 0-40 50z" fill="${night ? '#2c375e' : rain ? '#6c7891' : snow ? '#eef2fa' : '#fff'}"/></g>`;
+    const ctop = night ? '#3a4672' : rain ? '#8592ab' : snow ? '#ffffff' : '#ffffff', cbot = night ? '#1f2a50' : rain ? '#56627c' : snow ? '#cdd8ea' : grey ? '#c3cfe2' : '#dfe9f7';
+    s += `<defs><linearGradient id="cldg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${ctop}"/><stop offset="1" stop-color="${cbot}"/></linearGradient>
+      <filter id="cldb" x="-20%" y="-20%" width="140%" height="160%"><feGaussianBlur stdDeviation="6"/></filter>
+      <linearGradient id="haze" x1="0" x2="0" y1="0" y2="1"><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="${night ? '#6d7fd1' : '#fff'}" stop-opacity="${night ? .18 : .35}"/></linearGradient>
+      <linearGradient id="hillf" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${night ? '#1a2550' : grey ? '#5d7a72' : '#4f8a6a'}"/><stop offset="1" stop-color="${night ? '#0f1838' : '#2f5a44'}"/></linearGradient>
+      <linearGradient id="hilln" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${night ? '#0d1533' : grey ? '#2c4a35' : '#2d6a3e'}"/><stop offset="1" stop-color="${night ? '#060b1f' : '#132a1b'}"/></linearGradient></defs>`;
+    if (grey && !night) s += '<circle cx="470" cy="70" r="150" fill="url(#sung)" opacity=".28"/>';
+    const cloud = (x, y, k, o, cls) => `<g class="cloud ${cls}" transform="translate(${x} ${y}) scale(${k})" opacity="${o}"><path d="M20 68h120a30 30 0 0 0 0-60 42 42 0 0 0-80 10 26 26 0 0 0-40 50z" fill="#0b1530" opacity=".18" filter="url(#cldb)"/><path d="M20 60h120a30 30 0 0 0 0-60 42 42 0 0 0-80 10 26 26 0 0 0-40 50z" fill="url(#cldg)"/><path d="M38 22a42 42 0 0 1 72-4" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/></g>`;
     for (let i = 0; i < clouds; i++) s += cloud(250 + i * 70 - (i % 2) * 40, 18 + (i % 3) * 38, 0.5 + (i % 3) * 0.14, grey ? 0.9 : 0.7, `c${i % 3}`);
     if (rain) for (let i = 0; i < 60; i++) s += `<line class="drop" x1="${(i * 37) % 600}" y1="${120 + (i * 53) % 120}" x2="${(i * 37) % 600 - 6}" y2="${136 + (i * 53) % 120}" stroke="#cfe3ff" stroke-width="1.6" style="animation-delay:${(i % 10) / 10}s"/>`;
     if (snow) for (let i = 0; i < 70; i++) s += `<circle class="flake" cx="${(i * 41) % 600}" cy="${(i * 29) % 300}" r="${1.5 + (i % 3)}" fill="#fff" style="animation-delay:${(i % 12) / 3}s"/>`;
-    s += `<path d="M0 300 Q150 270 300 295 T600 285 V340 H0z" fill="${night ? '#0a1230' : '#1f3d2a'}" opacity=".85"/>
+    s += `<rect width="600" height="340" fill="url(#haze)"/>
+      <path d="M0 282 Q90 250 190 272 T390 262 T600 258 V340 H0z" fill="url(#hillf)" opacity=".75"/>
+      <path d="M0 304 Q150 274 300 298 T600 288 V340 H0z" fill="url(#hilln)"/>
       <defs><linearGradient id="scrim" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#020617" stop-opacity="${night ? .1 : .42}"/><stop offset=".6" stop-color="#020617" stop-opacity="0"/></linearGradient></defs>
       <rect width="600" height="340" fill="url(#scrim)"/></svg>`;
     return s;
@@ -850,7 +859,7 @@
       ${has.temperature ? `<section class="card span8"><header><h2>Last 48 hours</h2><p>Temperature${T.sensor ? ' · ' + esc(T.sensor) : ''}, every half hour</p></header><div class="chart" id="c-48"></div></section>` : ''}
       <section class="card span4"><header><h2>Today, round the clock</h2><p>Hover for times</p></header><div class="chart" id="c-ring"></div></section>
       ${T.h48 && T.h48.some(p => p[2] != null) ? `<section class="card span12"><header><h2>Humidity</h2><p>Last 48 hours</p></header><div class="chart" id="c-hum"></div></section>` : ''}
-      ${extraCharts.map((x, i) => `<section class="card span6"><header><h2>${esc(x.name)}</h2><p>Last 48 hours${x.now != null ? ` · now ${fmt1(x.now)}${esc(x.unit)}` : ''}</p></header><div class="chart" id="c-ex${i}"></div></section>`).join('')}
+      ${extraCharts.map((x, i) => `<section class="card span${extraCharts.length === 1 ? 12 : 6}"><header><h2>${esc(x.name)}</h2><p>Last 48 hours${x.now != null ? ` · now ${fmt1(x.now)}${esc(x.unit)}` : ''}</p></header><div class="chart" id="c-ex${i}"></div></section>`).join('')}
       ${forecast(d)}
       ${has.forecast ? `<section class="card span12"><header><h2>Forecast charts</h2><p>Temperature, then wind and gusts</p></header><div class="chart" id="c-fc"></div></section>` : ''}
       ${T.hourly && T.hourly.length > 48 ? `<section class="card span7"><header><h2>Hour by hour</h2><p>Every hour of the last month, coloured by temperature</p></header><div class="chart" id="c-hh"></div></section>
@@ -1096,6 +1105,7 @@
   window.asdFx = {
     after(d) {
       const sky = (d.daylight || {}).now || {}, w = sky.words || '';
+      if (window.asdPolish) window.asdPolish.apply(d);
       setMode(w === 'Raining' ? 'rain' : /Snow/.test(w) ? 'snow' : (sky.light === false || w === 'Dark') ? 'night' : w === 'Sunny' ? 'sun' : 'clear');
       ticker(d);
       tilt();
@@ -1104,7 +1114,7 @@
       if (first && big && big.firstChild) countUp(big, parseFloat(big.firstChild.nodeValue), 1, 1400);
       const pn = document.querySelector('.pub-num');
       if (first && pn && pn.firstChild) countUp(pn, parseFloat(pn.firstChild.nodeValue), 0, 1200);
-      document.querySelectorAll('#app > section, #app > .tiles > .tile, #app > .rangebar').forEach((c, i) => {
+      document.querySelectorAll('#app > section, #app > .tiles > .tile, #app > .rangebar, #app > .chapter').forEach((c, i) => {
         if (!first || !io) { c.classList.add('in'); return; }
         c.style.setProperty('--d', `${Math.min(6, i) * 70}ms`);
         io.observe(c);
@@ -1263,4 +1273,85 @@
   }
 
   window.asdCore = {build};
+})();
+
+
+// ---------- chapters, a floating dock to jump between them, and finishing touches ----------
+(function () {
+  'use strict';
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const app = document.getElementById('app');
+  const cardOf = (sel) => { const el = app.querySelector(sel); return el ? el.closest('#app > section, #app > .rangebar') : null; };
+  const cardByTitle = (t) => [...app.querySelectorAll('#app > section > header h2')].find(h => h.textContent.trim() === t);
+  const CH = [
+    // [dock label, id, how to find it, chapter title (none = no heading), line under it]
+    ['Now', 'now', () => app.querySelector('.hero'), null],
+    ['Core', 'core', () => app.querySelector('#core'), null],
+    ['Beer', 'beer', () => app.querySelector('.pub'), null],
+    ['48 h', 'recent', () => cardOf('#c-48') || cardOf('#c-ring'), 'The last two days', 'Every half hour from the garden sensor'],
+    ['Ahead', 'ahead', () => { const h = cardByTitle('Next day'); return h ? h.closest('section') : cardOf('#c-fc'); }, 'Looking ahead', 'What the Met Office expects next'],
+    ['Patterns', 'patterns', () => cardOf('#c-hh'), 'Patterns', 'How the days usually go'],
+    ['History', 'history', () => app.querySelector('.rangebar'), null],
+    ['Records', 'records', () => { const h = cardByTitle('Records'); return h ? h.closest('section') : null; }, 'Records and trends', 'The extremes, and which way things are heading'],
+    ['Noise', 'noise', () => cardOf('#c-noise'), 'Garden noise', 'What the microphone hears'],
+  ];
+  let dock = null, n = 0;
+
+  function apply(d) {
+    // The hero number takes the colour of the temperature.
+    const t = d.temperature && d.temperature.now ? d.temperature.now.temperature : null;
+    if (window.asdTColor && t != null) document.documentElement.style.setProperty('--tc', window.asdTColor(t));
+    const found = [];
+    n = 0;
+    for (const [label, id, find, title, line] of CH) {
+      const el = find();
+      if (!el) continue;
+      let target = el;
+      if (title) {
+        n++;
+        const c = document.createElement('div');
+        c.className = 'chapter'; c.id = 'ch-' + id;
+        c.innerHTML = `<span class="ch-n">${String(n).padStart(2, '0')}</span><div><h2>${title}</h2><p>${line}</p></div><i aria-hidden="true"></i>`;
+        el.before(c); target = c;
+      } else if (el.classList.contains('rangebar')) {
+        n++; el.dataset.n = String(n).padStart(2, '0'); el.id = 'ch-history';
+      } else if (!el.id) el.id = 'ch-' + id;
+      found.push([label, target]);
+    }
+    buildDock(found);
+  }
+
+  function buildDock(found) {
+    if (!dock) {
+      dock = document.createElement('nav');
+      dock.className = 'dock'; dock.setAttribute('aria-label', 'Jump to');
+      document.body.appendChild(dock);
+      addEventListener('scroll', () => dock.classList.toggle('show', scrollY > innerHeight * .5), {passive: true});
+    }
+    dock.innerHTML = found.map(([l, el]) => `<a href="#${el.id}">${l}</a>`).join('');
+    dock.querySelectorAll('a').forEach(a => a.addEventListener('click', (e) => {
+      const el = document.getElementById(a.getAttribute('href').slice(1)); if (!el) return;
+      e.preventDefault();
+      scrollTo({top: el.getBoundingClientRect().top + scrollY - 92, behavior: still ? 'auto' : 'smooth'});
+    }));
+    targets = found.map(([, el]) => el);
+    mark();
+  }
+
+  // The dock lights up the chapter being read: the last one whose top has passed 40% of the screen.
+  let targets = [], cur = -1, ticking = false;
+  function mark() {
+    ticking = false;
+    if (!dock) return;
+    let k = 0;
+    targets.forEach((el, i) => { if (el.isConnected && el.getBoundingClientRect().top < innerHeight * .4) k = i; });
+    if (k === cur && dock.querySelector('a.on')) return;
+    cur = k;
+    [...dock.children].forEach((a, i) => a.classList.toggle('on', i === k));
+    const a = dock.children[k];
+    if (a && dock.scrollWidth > dock.clientWidth) dock.scrollTo({left: a.offsetLeft - dock.clientWidth / 2 + a.offsetWidth / 2, behavior: still ? 'auto' : 'smooth'});
+  }
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(mark); } }, {passive: true});
+
+  window.asdPolish = {apply};
 })();

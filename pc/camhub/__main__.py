@@ -143,6 +143,12 @@ class Hub:
         # The sky time-lapse: the weather camera's daylight hours as a video each evening (skylapse.py).
         from .skylapse import SkyLapse
         self.sky_lapse = SkyLapse(self)
+        # Barbecue score: a 10-day outlook for eating outside each evening (bbq.py).
+        from .bbq import Barbecue
+        self.bbq = Barbecue(self)
+        # Weather badges: milestones like first frost or warmest day of the year (badges.py).
+        from .badges import Badges
+        self.badges = Badges(self)
         # The garden against the Met Office, rain gauge, garden jobs, spoken warnings and on this
         # day (wxinsights.py).
         from .wxinsights import WeatherMore
@@ -223,6 +229,7 @@ class Hub:
         self.weather.start()
         self.weather_review.start()
         self.sky_lapse.start()
+        self.bbq.start()
         self.wx_more.start()
         self.area.start()
         self.night.start()
@@ -282,6 +289,7 @@ class Hub:
         self.public_weather.stop()
         self.weather_review.stop()
         self.sky_lapse.stop()
+        self.bbq.stop()
         self.wx_more.stop()
         self.area.stop()
         self.doors.stop()

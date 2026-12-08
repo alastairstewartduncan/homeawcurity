@@ -689,6 +689,12 @@ def create_app(hub):
     if getattr(hub, "sky_lapse", None) is not None:
         from .skylapse import add_routes as add_skylapse_routes
         add_skylapse_routes(app, hub)
+    if getattr(hub, "bbq", None) is not None:
+        from .bbq import add_routes as add_bbq_routes
+        add_bbq_routes(app, hub)
+    if getattr(hub, "badges", None) is not None:
+        from .badges import add_routes as add_badge_routes
+        add_badge_routes(app, hub)
     if getattr(hub, "wx_more", None) is not None:
         from .wxinsights import add_routes as add_wx_more_routes
         add_wx_more_routes(app, hub)

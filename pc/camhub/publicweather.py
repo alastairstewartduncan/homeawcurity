@@ -31,7 +31,7 @@ from . import upnp
 log = logging.getLogger("camhub.publicweather")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "public")
-FILES = {"site.js": "application/javascript", "site.css": "text/css", "pint.js": "application/javascript", "pint.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
+FILES = {"site.js": "application/javascript", "site.css": "text/css", "pint.js": "application/javascript", "pint.css": "text/css", "fun.js": "application/javascript", "fun.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
          "more.js": "application/javascript"}
 FIREWALL_RULE = "Home Camera weather website"
 MAPPING_NAME = "Home Camera weather website"
@@ -411,7 +411,9 @@ def build(hub, settings, now=None):
             more = wm.public()
         except Exception:
             log.exception("Couldn't read the weather extras for the website")
+    fun = fun_parts(hub)
     return {
+        **fun,
         "more": more,
         "pub": pub, "pint": pint, "review": review, "skies": skies,
         "site": {"title": settings.get("title") or DEFAULTS["title"], "place": settings.get("place", ""),
@@ -423,6 +425,20 @@ def build(hub, settings, now=None):
         "has": {"temperature": bool(T.get("sensors")), "daylight": bool(dl_days), "noise": bool(noise),
                 "forecast": bool(forecast)},
     }
+
+
+def fun_parts(hub):
+    """The barbecue outlook (bbq.py) and weather badges (badges.py), for the fun part of the page."""
+    out = {"bbq": None, "badges": None}
+    for key, name in (("bbq", "bbq"), ("badges", "badges")):
+        part = getattr(hub, name, None)
+        if part is None:
+            continue
+        try:
+            out[key] = part.public()
+        except Exception:
+            log.exception("Couldn't work out the %s for the website", key)
+    return out
 
 
 class PublicWeather:

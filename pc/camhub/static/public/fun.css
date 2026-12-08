@@ -1,0 +1,76 @@
+/* The barbecue outlook and weather badges (fun.js). Uses site.css's colours. */
+
+/* ---- barbecue outlook ---- */
+.bbq-best { margin: 0 0 12px; color: var(--text2); }
+.bbq-best b { color: var(--text); }
+.bbq-days { display: grid; grid-template-columns: repeat(10, minmax(64px, 1fr)); gap: 8px; overflow-x: auto; padding: 14px 2px 6px;
+  scroll-snap-type: x proximity; }
+.bbq-day { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px 8px;
+  border-radius: 18px; border: 1px solid var(--line); background: rgba(127, 150, 210, .07); color: var(--text); font: inherit;
+  cursor: pointer; scroll-snap-align: start; transition: transform .2s, background .2s, border-color .2s; }
+.bbq-day:hover { transform: translateY(-3px); }
+.bbq-day.sel { background: color-mix(in srgb, var(--h) 18%, transparent); border-color: var(--h); box-shadow: 0 0 0 1px var(--h), 0 10px 26px color-mix(in srgb, var(--h) 30%, transparent); }
+.bbq-day .dn { font-size: 13px; font-weight: 700; }
+.bbq-day .dd { font-size: 11px; color: var(--text3); }
+.bbq-day .sc { font-size: 22px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--h); }
+.bbq-day .wx { font-size: 18px; }
+.bbq-day .tt { font-size: 13px; font-weight: 600; }
+.bbq-day .rn { font-size: 11px; color: var(--text2); min-height: 14px; }
+.bbq-day .crown { position: absolute; top: -13px; font-size: 18px; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)); }
+.bbq-flame { width: 34px; height: 62px; margin: 4px 0; }
+.bbq-flame .fl { transform-origin: 50% 100%; animation: bbq-flick 1.6s ease-in-out infinite alternate; }
+.bbq-flame .fl2 { transform-origin: 50% 100%; animation: bbq-flick 1.1s ease-in-out infinite alternate-reverse; }
+@keyframes bbq-flick { from { transform: scaleY(1) skewX(0); } to { transform: scaleY(.93) skewX(3deg); } }
+@media (prefers-reduced-motion: reduce) { .bbq-flame .fl, .bbq-flame .fl2 { animation: none; } }
+
+.bbq-detail { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; margin-top: 12px; padding: 16px;
+  border-radius: 18px; border: 1px solid var(--line); background: linear-gradient(120deg, color-mix(in srgb, var(--h) 16%, transparent), transparent 70%); }
+.bbq-big { display: flex; align-items: baseline; gap: 2px; }
+.bbq-big b { font-size: 56px; line-height: 1; color: var(--h); font-variant-numeric: tabular-nums; }
+.bbq-big span { color: var(--text2); font-size: 18px; }
+.bbq-detail h3 { margin: 0 0 4px; font-size: 17px; }
+.bbq-detail p { margin: 0 0 10px; font-size: 13px; }
+.bbq-why { display: flex; flex-wrap: wrap; gap: 6px; }
+.why { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: rgba(127, 150, 210, .08); }
+.why.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+.why.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.bbq-hours { display: flex; gap: 6px; align-items: flex-end; height: 84px; margin-top: 12px; }
+.bbq-hours span { flex: 1; max-width: 56px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.bbq-hours i { width: 100%; border-radius: 6px 6px 3px 3px; display: block; }
+.bbq-hours span > b { font-size: 11px; color: var(--text2); }
+.bbq-hours em { font-style: normal; font-size: 10.5px; color: var(--text3); }
+@media (max-width: 700px) {
+  .bbq-days { grid-template-columns: repeat(10, 64px); }
+  .bbq-detail { grid-template-columns: 1fr; gap: 6px; }
+  .bbq-big b { font-size: 44px; }
+}
+
+/* ---- badges ---- */
+.new-n { color: var(--sun); }
+.bdg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.bdg { --c1: #ffd76a; --c2: #c98a12; display: flex; gap: 12px; align-items: flex-start; padding: 12px; border-radius: 18px;
+  border: 1px solid var(--line); background: rgba(127, 150, 210, .07); position: relative; overflow: hidden; }
+.bdg.cold { --c1: #a5d8ff; --c2: #3b6fd8; }
+.bdg.warm { --c1: #ffc078; --c2: #e8590c; }
+.bdg.wet { --c1: #74c0fc; --c2: #1864ab; }
+.bdg.dry { --c1: #ffe066; --c2: #b8860b; }
+.bdg .medal { flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; font-size: 24px;
+  background: radial-gradient(circle at 35% 30%, var(--c1), var(--c2)); box-shadow: inset 0 -3px 6px rgba(0, 0, 0, .25), 0 0 0 3px color-mix(in srgb, var(--c1) 35%, transparent); }
+.bdg b { font-size: 14px; }
+.bdg p { margin: 3px 0 4px; font-size: 12.5px; color: var(--text2); }
+.bdg small { font-size: 11px; color: var(--text3); }
+.bdg .tag { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; margin-left: 6px;
+  padding: 2px 6px; border-radius: 6px; background: var(--sun); color: #2b1d00; vertical-align: 2px; }
+.bdg.new { border-color: color-mix(in srgb, var(--sun) 60%, transparent); }
+.bdg.new::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, .14) 50%, transparent 70%);
+  transform: translateX(-100%); animation: bdg-shine 3.5s ease-in-out infinite; pointer-events: none; }
+@keyframes bdg-shine { 60%, 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .bdg.new::after { animation: none; display: none; } }
+.bdg-more { margin-top: 10px; font: inherit; font-size: 13px; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.bdg-h { margin: 16px 0 8px; font-size: 14px; color: var(--text2); font-weight: 600; }
+.bdg-next { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.nx { position: relative; display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 16px; border: 1px dashed var(--line); }
+.nx .bdg-ring { width: 50px; height: 50px; flex: none; }
+.nx .ic { position: absolute; left: 12px; width: 50px; text-align: center; font-size: 20px; filter: grayscale(.6); opacity: .8; }
+.nx b { font-size: 13.5px; }
+.nx p { margin: 2px 0 0; font-size: 12px; color: var(--text2); }

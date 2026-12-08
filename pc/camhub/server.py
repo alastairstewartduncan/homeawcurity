@@ -683,6 +683,9 @@ def create_app(hub):
     if getattr(hub, "extras", None) is not None:
         from .extras import add_routes as add_extra_routes
         add_extra_routes(app, hub)
+    if getattr(hub, "beer_fridge", None) is not None:
+        from .beerfridge import add_routes as add_fridge_routes
+        add_fridge_routes(app, hub)
     if getattr(hub, "sky_lapse", None) is not None:
         from .skylapse import add_routes as add_skylapse_routes
         add_skylapse_routes(app, hub)
@@ -720,7 +723,9 @@ def create_app(hub):
 
     @app.get("/api/events")
     async def events(request: Request, since: int = 0):
-        q = hub.events.subscribe()
+        # The viewer (signed in with a cookie) gets the bookkeeping events too, to update its
+        # lists; the phone app (a key in the Authorization header) only wants alerts.
+        q = hub.events.subscribe(bookkeeping="authorization" not in request.headers)
 
         async def stream():
             try:

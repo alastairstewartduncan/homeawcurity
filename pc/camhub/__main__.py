@@ -131,6 +131,9 @@ class Hub:
         # Extra readings from other gadgets (the beer fridge...), read from a web address (extras.py).
         from .extras import Extras
         self.extras = Extras(self)
+        # The beer fridge and garage: alerts, graphs and records, and the beer stock (beerfridge.py).
+        from .beerfridge import BeerFridge
+        self.beer_fridge = BeerFridge(self)
         # The public weather website, on its own port (publicweather.py).
         from .publicweather import PublicWeather
         self.public_weather = PublicWeather(self)
@@ -218,6 +221,7 @@ class Hub:
         self.daylight.start()
         self.noise.start()
         self.extras.start()
+        self.beer_fridge.start()
         self.weather.start()
         self.weather_review.start()
         self.sky_lapse.start()
@@ -275,6 +279,7 @@ class Hub:
         self.daylight.stop()
         self.noise.stop()
         self.extras.stop()
+        self.beer_fridge.stop()
         self.weather.stop()
         self.public_weather.stop()
         self.weather_review.stop()

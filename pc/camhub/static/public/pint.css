@@ -1,0 +1,26 @@
+/* Pint of the day (pint.js). */
+.pintday { background: linear-gradient(135deg, rgba(232, 160, 40, .20), var(--card) 60%); }
+.pd-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, .9fr); gap: 22px; align-items: start; }
+
+.pd-grid.two { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr); }
+@media (max-width: 1000px) { .pd-grid, .pd-grid.two { grid-template-columns: 1fr; } }
+.pd-hero { display: flex; gap: 18px; align-items: center; }
+.pd-glass { width: 96px; flex: none; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .35)); }
+.pd-name { font-size: 30px; font-weight: 700; line-height: 1.1; }
+.pd-style { color: var(--sun); font-weight: 600; margin-top: 4px; }
+.pd-why { margin: 8px 0 0; color: var(--text2); }
+.pd-facts { display: grid; gap: 10px; }
+.pd-fact { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: rgba(127, 150, 210, .10); border: 1px solid var(--line); }
+.pd-fact > span { font-size: 20px; line-height: 1; }
+.pd-fact div { display: flex; flex-direction: column; font-size: 14px; }
+.pd-fact div span { color: var(--text2); }
+.pd-fact.good { border-color: color-mix(in srgb, var(--good) 55%, transparent); }
+.pd-fact.warn { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.pd-stock h3 { font-size: 13px; color: var(--text2); font-weight: 600; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+.pd-stock ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pd-stock li { display: grid; grid-template-columns: 1fr auto 2.2em; gap: 8px; padding: 6px 10px; border-radius: 10px; background: rgba(127, 150, 210, .08); font-size: 14px; }
+.pd-stock li b { text-align: right; font-variant-numeric: tabular-nums; }
+.pd-stock .muted { color: var(--text3); font-size: 12px; align-self: center; }
+.pd-bub { fill: #fff6d6; opacity: .75; animation: pd-rise 2.6s linear infinite; }
+@keyframes pd-rise { from { transform: translateY(0); opacity: .8; } to { transform: translateY(-90px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pd-bub { animation: none; } }

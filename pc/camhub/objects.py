@@ -55,8 +55,8 @@ class ObjectFinder:
             return False
         try:
             import onnxruntime as ort
-            opts = ort.SessionOptions()
-            opts.intra_op_num_threads = 2
+            from .quiet import ort_options
+            opts = ort_options(2)
             self._sess = ort.InferenceSession(self.path, opts, providers=["CPUExecutionProvider"])
             self._input = self._sess.get_inputs()[0].name
             self._grid = _grid(SIZE)

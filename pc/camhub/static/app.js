@@ -1589,6 +1589,19 @@ async function refreshStatus() {
   }
 }
 
+// Many events can arrive close together (a catch-up of captions sends hundreds): ask the PC
+// for its status and redraw the recordings list at most once a moment, not once per event.
+let statusTimer = null, clipsTimer = null;
+function statusSoon() {
+  if (statusTimer) return;
+  statusTimer = setTimeout(() => { statusTimer = null; refreshStatus(); }, 1000);
+}
+function clipsSoon() {
+  clearTimeout(clipsTimer);
+  clipsTimer = setTimeout(() => { if (!playing && !selecting) renderClips(); }, 400);
+}
+const BOOKKEEPING = new Set(['clip_captioned', 'clip_described']);
+
 function listen() {
   const es = new EventSource('/api/events');
   // The event stream drops at once when the PC goes away: check now rather than in 15 seconds.
@@ -1606,18 +1619,18 @@ function listen() {
     if (e.type === 'backup') toast(e.ok ? e.message : 'Off-site backup problem: ' + e.message);
     if (e.type === 'clip_described') {
       const c = clipList.find(x => x.id === e.clip);
-      if (c) { c.summary = e.summary; c.tags = e.tags; if (!playing) renderClips(); }
+      if (c) { c.summary = e.summary; c.tags = e.tags; clipsSoon(); }
     }
     if (e.type === 'clip_captioned') {
       const c = clipList.find(x => x.id === e.clip);
-      if (c && c.caption !== e.caption) { c.caption = e.caption; if (!playing && !selecting) renderClips(); }
+      if (c && c.caption !== e.caption) { c.caption = e.caption; clipsSoon(); }
     }
     if (e.type === 'ai_digest') toast('Morning digest: ' + (e.text || '').split('\n')[0]);
     if (e.type === 'ai_alert') {
       toast(`${e.camera_name} · ${e.agent_name}: ${e.message}`);
       if (window.refreshAiActivity && !$('#tab-ai').classList.contains('hidden')) window.refreshAiActivity();
     }
-    refreshStatus();
+    if (!BOOKKEEPING.has(e.type)) statusSoon();
     if (e.type === 'clip_saved' || e.type === 'clip_started' || e.type === 'clip_described') refreshLatest(true);
     if (e.type === 'clip_saved' || e.type === 'clip_failed' || e.type === 'vehicle' || e.type === 'parcel_arrived') refreshGlance(true);
     if (e.type === 'clip_captioned') refreshLatest(true);
@@ -1639,7 +1652,10 @@ function listen() {
   loadLatest();
   loadGlance();
   listen();
-  setInterval(refreshStatus, 15000);
+  // Not while the page is hidden (the phone app in the background, a tab behind others): it
+  // catches up as soon as it's shown again.
+  setInterval(() => { if (!document.hidden) refreshStatus(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) statusSoon(); });
   setInterval(() => { if (pcOffline) renderOffline(); }, 30000);
   setInterval(() => { if (!$('#tab-live').classList.contains('hidden')) loadGlance(); }, 300000);
   const m = location.hash.match(/clip=([\w-]+)/);

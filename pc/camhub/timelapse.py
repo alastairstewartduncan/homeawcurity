@@ -21,6 +21,8 @@ import subprocess
 import threading
 import time
 
+from . import privacy, quiet
+
 log = logging.getLogger("camhub.timelapse")
 
 DEFAULTS = {"enabled": True, "seconds": 30, "ready": "00:10", "keep_days": 14}
@@ -49,6 +51,15 @@ def clean_settings(b):
 def every_seconds(s):
     """How often to take a picture so a whole day lasts about s["seconds"]."""
     return max(MIN_EVERY, min(MAX_EVERY, 86400 / (s["seconds"] * FPS)))
+
+
+def _hires(cam):
+    """A full quality picture for the timelapse: the latest keyframe (one picture to decode
+    instead of a few dozen), from cameras that offer that."""
+    try:
+        return cam.hires_frame(timeout=8, quick=True)
+    except TypeError:
+        return cam.hires_frame(timeout=8)
 
 
 class Timelapses:
@@ -88,6 +99,7 @@ class Timelapses:
         self._stop.set()
 
     def _clock(self):
+        quiet.background_thread()
         if self._stop.wait(30):
             return
         while True:
@@ -122,7 +134,7 @@ class Timelapses:
             if not st.get("online", True):
                 continue
             try:
-                img = cam.hires_frame(timeout=8)
+                img = _hires(cam)
             except Exception:
                 img = None
             if img is None:
@@ -261,7 +273,7 @@ class Timelapses:
         import cv2
         import numpy as np
 
-        from .camera import FFMPEG, NO_WINDOW
+        from .camera import FFMPEG
         from .summaries import fit, text
 
         target = self.settings["seconds"]
@@ -273,7 +285,7 @@ class Timelapses:
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-threads", "2",
                "-movflags", "+faststart", "-f", "mp4", part]
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                creationflags=NO_WINDOW)
+                                creationflags=privacy._flags())  # below normal priority
         written = 0
         marks = []
         thumb, thumb_gap = None, 1e9

@@ -57,6 +57,8 @@ QUESTIONS = [
     ("is the house on away", "Alexa, is the house on away", "Home or away, and which alerts are on"),
     ("what's the weather doing", "Alexa, what's the garden weather", "What the camera sees, sun, rain and wind"),
     ("how cold is the beer fridge", "Alexa, how cold is the beer", "The beer fridge's temperature"),
+    ("what beer have i got", "Alexa, what beer have I got", "What's in the beer fridge, and what's running low"),
+    ("what's the pint of the day", "Alexa, what's the pint of the day", "A beer from the fridge to suit today's weather"),
     ("are the cameras working", "Alexa, are the cameras working", "Cameras online or offline"),
 ]
 
@@ -64,6 +66,10 @@ _BRIEF = re.compile(r"^\s*$|\b(brief(ing)?|update( me)?|status|report|how('s| is
                     r"all ok|everything ok|all good)\b")
 _AWAY = re.compile(r"\b(away|home mode|alarm|armed|who('s| is) (at )?home|anyone (at )?home|anybody (at )?home)\b")
 _FRIDGE = re.compile(r"\b(fridge|beer|beers|garage|shed)\b")
+_PINT = re.compile(r"\b(pint|beer|brew) of the day\b|\b(what|which) (beer|pint|drink) (should|shall) i\b|"
+                   r"\bwhat should i (drink|have)\b|\brecommend a (beer|pint)\b")
+_STOCK = re.compile(r"\b(what|which|how many|any|anything|got|left|have i|in stock|stock|run(ning)? (out|low))\b")
+_BEERS = re.compile(r"\b(beers?|cans?|bottles?|ciders?|lagers?|ales?|stouts?|ipas?|pints?|booze|drinks?)\b")
 _TEMP = re.compile(r"\b(cold|colder|warm|warmer|hot|chilly|temperature|temp|degrees|frost|frosty|freezing|humid|humidity)\b")
 _WEATHER = re.compile(r"\b(weather|rain|raining|rainy|sunny|sunshine|snow|snowing|wind|windy|gusts?|sunrise|sunset|"
                       r"forecast|warnings?|storm)\b")
@@ -93,6 +99,7 @@ def speechify(text, limit=MAX_CHARS):
     s = re.sub(r"[*_#`>\[\]]", "", s)
     s = re.sub(r"\s*°\s*C\b", " degrees", s)
     s = s.replace("°", " degrees")
+    s = re.sub(r"(\d)\s*–\s*(\d)", r"\1 to \2", s)
     s = re.sub(r"\bmph\b", "miles an hour", s)
     s = re.sub(r"(\d)\s*%", r"\1 percent", s)
     s = s.replace("&", " and ").replace("·", ",").replace("•", ",").replace("→", "to")
@@ -211,9 +218,78 @@ def answer_fridge(hub, question):
                 text += " Nicely chilled."
             elif not want_garage and float(it["now"]) >= 10:
                 text += " Not cold enough for a pint yet."
+            bf = _beer_fridge(hub)
+            if not want_garage and bf is not None:
+                try:
+                    total = sum(b["count"] for b in bf.stock())
+                    if bf.fridge_watch.flags.get("door"):
+                        text += " The door might be open."
+                    text += f" There {'is' if total == 1 else 'are'} {_count(total) if total else 'no beers'} in it."
+                except Exception as err:
+                    log.debug("No beer stock: %s", err)
             return text
     what = "garage" if want_garage else "beer fridge"
     return f"I don't have a {what} reading. Add it under Extra readings on the Weather tab."
+
+
+def _beer_fridge(hub):
+    return getattr(hub, "beer_fridge", None)
+
+
+def _count(n, what="beer"):
+    return f"{n} {what}{'' if n == 1 else 's'}"
+
+
+def answer_stock(hub):
+    bf = _beer_fridge(hub)
+    if bf is None:
+        return "I'm not keeping track of the beer yet."
+    try:
+        stock = bf.stock()
+        low = int(bf.cfg.get("low_stock", 2))
+    except Exception as err:
+        log.debug("No beer stock: %s", err)
+        return "I couldn't read the beer list."
+    if not stock:
+        return ("There's no beer on the list. Time for a shop! Add what you buy on the Weather tab, "
+                "under Beer fridge.")
+    total = sum(b["count"] for b in stock)
+    names = [f"{b['count']} {b['name']}" for b in sorted(stock, key=lambda b: -b["count"])]
+    if len(names) > 5:
+        listed = ", ".join(names[:5]) + f", and {len(names) - 5} other kinds"
+    elif len(names) > 1:
+        listed = ", ".join(names[:-1]) + f" and {names[-1]}"
+    else:
+        listed = names[0]
+    text = f"You've got {_count(total)}: {listed}."
+    lows = [b["name"] for b in stock if b["count"] <= low] if len(stock) > 1 or total <= low else []
+    if total <= low:
+        text += " That's running low."
+    elif lows:
+        text += " Running low on " + (", ".join(lows[:-1]) + " and " + lows[-1] if len(lows) > 1 else lows[0]) + "."
+    try:
+        p = bf.pint()
+        if p.get("name"):
+            text += f" Today's pint is the {p['name']}."
+    except Exception as err:
+        log.debug("No pint of the day: %s", err)
+    return text
+
+
+def answer_pint(hub):
+    bf = _beer_fridge(hub)
+    if bf is None:
+        return "I'm not keeping track of the beer yet."
+    p = bf.pint()
+    if not p.get("name"):
+        return p.get("text") or "There's nothing in the fridge."
+    text = f"Today's pint is the {p['name']}, a {p['style_name'].lower()}"
+    if p.get("abv"):
+        text += f" at {_num(p['abv'])} percent"
+    text += f". {p.get('why', '')}"
+    if p.get("serve_state") in ("cold", "warm"):
+        text += " " + p["serve"].split(". ", 1)[-1]
+    return text
 
 
 def answer_away(hub):
@@ -313,6 +389,10 @@ def topic_of(question):
         return "briefing"
     if _CAMERAS.search(q):
         return "cameras"
+    if _PINT.search(q):
+        return "pint"
+    if _BEERS.search(q) and _STOCK.search(q) and not _TEMP.search(q):
+        return "stock"
     if _FRIDGE.search(q):
         return "fridge"
     if _AWAY.search(q):
@@ -336,6 +416,10 @@ def answer(hub, question):
         text = answer_cameras(hub)
     elif topic == "fridge":
         text = answer_fridge(hub, q.lower())
+    elif topic == "stock":
+        text = answer_stock(hub)
+    elif topic == "pint":
+        text = answer_pint(hub)
     elif topic == "away":
         text = answer_away(hub)
     elif topic == "doors":

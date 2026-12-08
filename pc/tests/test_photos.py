@@ -84,6 +84,10 @@ def test_photo_is_main_stream_size(tmp_path):
         assert img.shape[:2] == (720, 1280)
         # Asked again straight away, the same picture is reused rather than decoded again.
         assert cam.hires_frame(sharpest=True) is cam.hires_frame()
+        # The quick picture (timelapse): the latest keyframe, full size, and not kept for reuse.
+        quick = cam.hires_frame(quick=True)
+        assert quick is not None and quick.shape[:2] == (720, 1280)
+        assert cam.hires_frame() is not quick
     finally:
         cam.stop()
 

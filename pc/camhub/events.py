@@ -5,10 +5,16 @@ import queue
 import threading
 import time
 
+# Bookkeeping events: a recording got its caption or AI description. A catch-up of old
+# recordings sends hundreds of these in a few minutes. They only update lists on screen, so
+# they're not kept for phones catching up after a dropped connection (they used to push real
+# alerts out of the 50 kept), and phones, which ignore them, aren't sent them at all.
+QUIET = frozenset({"clip_captioned", "clip_described"})
+
 
 class EventBus:
     def __init__(self, keep=50):
-        self._subs = set()
+        self._subs = {}     # queue -> also gets the QUIET events
         self._lock = threading.Lock()
         # Numbers carry on rising after a restart, so a phone catching up after a power cut
         # still gets the events it missed.
@@ -26,24 +32,31 @@ class EventBus:
             except Exception:
                 pass
         event["seq"] = next(self._seq)
+        quiet = event.get("type") in QUIET
         with self._lock:
-            self.recent.append(event)
-            subs = list(self._subs)
-        for q in subs:
+            if not quiet:
+                self.recent.append(event)
+            subs = list(self._subs.items())
+        for q, everything in subs:
+            if quiet and not everything:
+                continue
             try:
                 q.put_nowait(event)
             except queue.Full:
                 pass
 
-    def subscribe(self):
+    def subscribe(self, bookkeeping=False):
+        """A queue of events from now on. bookkeeping=True: the QUIET ones too (the viewer
+        uses them to update its lists; nothing else needs them, and in a busy catch-up they'd
+        fill the queue so real events were dropped)."""
         q = queue.Queue(maxsize=200)
         with self._lock:
-            self._subs.add(q)
+            self._subs[q] = bookkeeping
         return q
 
     def unsubscribe(self, q):
         with self._lock:
-            self._subs.discard(q)
+            self._subs.pop(q, None)
 
     def since(self, seq):
         with self._lock:

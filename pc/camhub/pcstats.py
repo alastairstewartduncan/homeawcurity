@@ -111,6 +111,10 @@ def parse_kelvin_tenths(text):
     return round(max(temps), 1) if temps else None
 
 
+_temp_misses = 0
+_temp_next = 0.0
+
+
 def temperature():
     """The hottest temperature sensor the PC reports, in °C, or None if it has none we can read.
 
@@ -118,12 +122,21 @@ def temperature():
     Many desktop PCs don't report a temperature this way at all.
     """
     if WINDOWS:
+        # Starting PowerShell costs the best part of a second of processor. Most desktop PCs
+        # never give a temperature this way, so after a few misses in a row only ask hourly.
+        global _temp_misses, _temp_next
+        now = time.monotonic()
+        if _temp_misses >= 3 and now < _temp_next:
+            return None
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_TEMP],
                                capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
+            t = parse_kelvin_tenths(r.stdout) if r.returncode == 0 else None
         except (OSError, subprocess.SubprocessError):
-            return None
-        return parse_kelvin_tenths(r.stdout) if r.returncode == 0 else None
+            t = None
+        _temp_misses = 0 if t is not None else _temp_misses + 1
+        _temp_next = now + 3600
+        return t
     temps = []
     for path in glob.glob("/sys/class/thermal/thermal_zone*/temp"):
         try:

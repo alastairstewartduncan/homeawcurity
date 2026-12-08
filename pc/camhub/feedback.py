@@ -30,7 +30,7 @@ DEFAULTS = {"enabled": True, "mute_after": 3}
 KEEP_VOTES = 400
 VOTE_DAYS = 60
 NEVER_MUTE = ("unusual", "lingering", "repeat_vehicle", "auto_response", "tamper", "doorbell",
-              "door_opened", "health", "who_is_this", "frost")
+              "door_opened", "health", "who_is_this", "frost", "fridge")
 BANDS = (("night", 0, 6), ("morning", 6, 12), ("afternoon", 12, 18), ("evening", 18, 24))
 KIND_NAMES = {"motion": "Movement", "person": "Person seen", "stranger": "Unknown visitor",
               "vehicle": "Unknown vehicle", "vehicle_parked": "Vehicle parked", "loitering": "Loitering",

@@ -253,8 +253,8 @@ body[data-sky="night"] .aurora { opacity: .55; }
 @keyframes turn { to { --ang: 360deg; } }
 .card, .tile { transition: transform .35s cubic-bezier(.2, .7, .2, 1), box-shadow .35s; }
 .tile:hover { transform: translateY(-3px); box-shadow: 0 18px 40px rgba(0, 0, 0, .4); }
-#app > section:not(.in), #app > .tiles > .tile:not(.in), #app > .rangebar:not(.in) { opacity: 0; transform: translateY(26px) scale(.985); }
-#app > section.in, #app > .tiles > .tile.in, #app > .rangebar.in { opacity: 1; transform: none;
+#app > section:not(.in), #app > .tiles > .tile:not(.in), #app > .rangebar:not(.in), #app > .chapter:not(.in) { opacity: 0; transform: translateY(26px) scale(.985); }
+#app > section.in, #app > .tiles > .tile.in, #app > .rangebar.in, #app > .chapter.in { opacity: 1; transform: none;
   transition: opacity .8s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms), transform .8s cubic-bezier(.2, .7, .2, 1) var(--d, 0ms); }
 svg rect.grow { transform-box: fill-box; transform-origin: 50% 100%; animation: grow .9s cubic-bezier(.2, .8, .2, 1) both; }
 @keyframes grow { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
@@ -304,6 +304,61 @@ svg circle.sweep { animation: sweep 1.6s cubic-bezier(.2, .8, .2, 1) both; }
 .aurora { will-change: transform; }
 .hero .scene svg.sky { will-change: transform; transform-origin: 50% 100%; }
 @media (prefers-reduced-motion: reduce) {
-  #app > section, #app > .tiles > .tile, #app > .rangebar { opacity: 1 !important; transform: none !important; }
+  #app > section, #app > .tiles > .tile, #app > .rangebar, #app > .chapter { opacity: 1 !important; transform: none !important; }
   .tick-track { animation: none; } .aurora i { animation: none; }
 }
+
+
+/* ---------- chapters, dock and finishing touches ---------- */
+/* fine film grain and a faint star grid over the whole page */
+body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
+  background-image: radial-gradient(rgba(160, 190, 255, .10) 1px, transparent 1.4px); background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 0%, #000 20%, transparent 75%); mask-image: radial-gradient(ellipse at 50% 0%, #000 20%, transparent 75%); }
+@media (prefers-color-scheme: light) { body::after { background-image: radial-gradient(rgba(20, 40, 90, .10) 1px, transparent 1.4px); } }
+
+.chapter { grid-column: span 12; display: flex; align-items: center; gap: 18px; margin: 26px 0 0; padding: 0 4px; }
+.chapter .ch-n, .rangebar[data-n]::before { font: 700 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .1em; padding: 8px 10px; border-radius: 10px;
+  color: #fff; background: linear-gradient(135deg, #38bdf8, #a78bfa); box-shadow: 0 6px 24px rgba(129, 140, 248, .45); }
+.chapter h2, .rangebar h2 { font-size: clamp(22px, 3vw, 30px); font-weight: 750; letter-spacing: -.025em;
+  background: linear-gradient(90deg, var(--text), color-mix(in srgb, var(--text) 55%, #60a5fa)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.chapter p { margin: 2px 0 0; font-size: 13px; color: var(--text2); }
+.chapter i { flex: 1; height: 1px; align-self: center; background: linear-gradient(90deg, var(--line), transparent); }
+.rangebar { margin-top: 26px; }
+.rangebar[data-n] { display: flex; align-items: center; gap: 18px; }
+.rangebar[data-n]::before { content: attr(data-n); }
+.rangebar[data-n] .seg { margin-left: auto; }
+
+/* the floating dock */
+.dock { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 30; display: flex; gap: 2px; padding: 5px;
+  max-width: calc(100vw - 20px); overflow-x: auto; scrollbar-width: none; border-radius: 999px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 70%, transparent); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .06);
+  transform: translate(-50%, 140%); opacity: 0; transition: transform .5s cubic-bezier(.2, .8, .2, 1), opacity .4s; }
+.dock::-webkit-scrollbar { display: none; }
+.dock.show { transform: translate(-50%, 0); opacity: 1; }
+.dock a { flex: none; padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--text2); text-decoration: none; transition: color .25s, background .25s; }
+.dock a:hover { color: var(--text); background: rgba(160, 185, 255, .08); }
+.dock a.on { color: #fff; background: linear-gradient(135deg, #2563eb, #7c3aed); box-shadow: 0 4px 18px rgba(99, 102, 241, .5); }
+.foot { padding-bottom: 90px; }
+
+/* the big number glows in the colour of the temperature */
+.bigtemp { font-weight: 300; background: linear-gradient(170deg, #fff 25%, var(--tc, #93c5fd) 105%); -webkit-background-clip: text; background-clip: text;
+  filter: drop-shadow(0 4px 30px color-mix(in srgb, var(--tc, #60a5fa) 55%, transparent)); }
+
+/* card titles get a small glowing mark; lines in charts glow */
+#app > section > header h2 { display: flex; align-items: center; gap: 10px; }
+#app > section > header h2::before { content: ""; flex: none; width: 4px; height: 1em; border-radius: 4px; background: linear-gradient(180deg, #38bdf8, #a78bfa); box-shadow: 0 0 12px rgba(96, 165, 250, .8); }
+#app > section.hero > header h2::before, #app > section.review > header h2::before, #app > section.pub > header h2::before { display: none; }
+.chart svg path[fill="none"][stroke-width="2.5"], .chart svg path[fill="none"][stroke-width="3"] { filter: drop-shadow(0 0 6px rgba(94, 234, 212, .35)); }
+.card { border-color: color-mix(in srgb, var(--line) 100%, transparent); box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, .05); }
+
+/* tiles keep their numbers on one line */
+.tiles { grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); }
+.tile .v { white-space: nowrap; }
+.tile.wide-spark .g { max-width: 40%; }
+
+/* footer */
+.foot { border-top: 1px solid var(--line); margin-top: 30px; padding-top: 28px; }
+.foot::before { content: ""; display: block; width: 180px; height: 44px; margin: 0 auto 14px; background: url(/logo.svg) center / contain no-repeat; opacity: .9; }
+@media (max-width: 560px) { .chapter { margin-top: 16px; gap: 12px; } .chapter i { display: none; } .dock a { padding: 8px 11px; } }
+@media (prefers-reduced-motion: reduce) { .dock { transition: none; } }

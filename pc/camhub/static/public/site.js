@@ -30,6 +30,7 @@
     }
     return `rgb(${TSTOPS[TSTOPS.length - 1][1]})`;
   }
+  window.asdTColor = tColor;
   // A gradient running up the y axis of a chart, so every temperature mark wears its own colour.
   function tGradient(id, y, lo, hi) {
     const stops = [];
@@ -829,7 +830,7 @@
     $('#about').textContent = d.site.about || '';
     const T = d.temperature, has = d.has || {};
     const extraCharts = (d.extras || []).filter(x => x.h48 && x.h48.length > 2);
-    app.innerHTML = `${warnings(d)}${hero(d)}${tiles(d)}${reviewCard(d)}${pubCard(d)}${notes(d)}
+    app.innerHTML = `${warnings(d)}${hero(d)}<section class="card span12 core" id="core"></section>${tiles(d)}${reviewCard(d)}${pubCard(d)}${notes(d)}
       ${has.temperature ? `<section class="card span8"><header><h2>Last 48 hours</h2><p>Temperature${T.sensor ? ' · ' + esc(T.sensor) : ''}, every half hour</p></header><div class="chart" id="c-48"></div></section>` : ''}
       <section class="card span4"><header><h2>Today, round the clock</h2><p>Hover for times</p></header><div class="chart" id="c-ring"></div></section>
       ${T.h48 && T.h48.some(p => p[2] != null) ? `<section class="card span12"><header><h2>Humidity</h2><p>Last 48 hours</p></header><div class="chart" id="c-hum"></div></section>` : ''}
@@ -887,6 +888,7 @@
       lastOk = Date.now();
       const y = scrollY; render(); scrollTo(0, y);
     } catch (e) {
+      console.error(e);
       if (!st.data) app.innerHTML = `<section class="card span12"><p class="empty">${esc(e.message || 'The weather station is not answering just now.')}</p></section>`;
     }
     tick();
@@ -912,6 +914,25 @@
   const cv = document.getElementById('fx');
   const ctx = cv && cv.getContext('2d');
   let W = 0, H = 0, dpr = 1, mode = 'clear', parts = [], shoot = null, last = 0, raf = 0;
+  const ptr = {x: -999, y: -999, on: false}, bursts = [];
+  addEventListener('pointermove', (e) => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.on = true; }, {passive: true});
+  document.addEventListener('pointerleave', () => { ptr.on = false; });
+  addEventListener('pointerdown', (e) => {
+    if (still || e.target.closest('button, a, input, select, summary')) return;
+    const hue = mode === 'sun' ? [45, 30] : mode === 'rain' ? [205, 190] : mode === 'snow' ? [210, 230] : [170, 270];
+    for (let i = 0; i < 34; i++) {
+      const a = Math.random() * 6.283, v = 2 + Math.random() * 5;
+      bursts.push({x: e.clientX, y: e.clientY, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, h: hue[0] + Math.random() * (hue[1] - hue[0])});
+    }
+  }, {passive: true});
+  // How far a particle is pushed away from the pointer.
+  function push(p) {
+    if (!ptr.on) return [0, 0];
+    const dx = p.x - ptr.x, dy = p.y - ptr.y, d = Math.hypot(dx, dy);
+    if (d > 140 || d < 1) return [0, 0];
+    const f = (1 - d / 140) * (1 - d / 140) * 46;
+    return [dx / d * f, dy / d * f];
+  }
 
   function size() {
     if (!cv) return;
@@ -943,6 +964,8 @@
     ctx.clearRect(0, 0, W, H);
     const light = matchMedia('(prefers-color-scheme: light)').matches;
     for (const p of parts) {
+      const [ox, oy] = push(p);
+      if (mode !== 'night') { p.x += ox * .08 * dt; p.y += oy * .08 * dt; }
       if (mode === 'rain') {
         p.x += p.vx * dt; p.y += p.vy * dt;
         ctx.strokeStyle = light ? `rgba(37,125,224,${p.a})` : `rgba(170,205,255,${p.a})`; ctx.lineWidth = 1.2;
@@ -950,13 +973,25 @@
         if (p.y > H + 20) Object.assign(p, make(false), {x: rnd(0, W + 60)});
       } else if (mode === 'night') {
         const a = p.a * (.55 + .45 * Math.sin(t / 1000 * p.sp + p.ph));
-        ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.3); ctx.fill();
+        ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.beginPath(); ctx.arc(p.x + ox, p.y + oy, p.r * (1 + Math.hypot(ox, oy) / 30), 0, 6.3); ctx.fill();
       } else {
         p.ph += .01 * dt; p.x += (p.vx + Math.sin(p.ph) * (mode === 'snow' ? .6 : .2)) * dt; p.y += p.vy * dt;
         const c = mode === 'snow' ? (light ? '120,150,200' : '255,255,255') : mode === 'sun' ? '255,210,90' : (light ? '90,120,200' : '180,200,255');
         ctx.fillStyle = `rgba(${c},${p.a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.3); ctx.fill();
         if (p.y > H + 20 || p.y < -20 || p.x < -30 || p.x > W + 30) Object.assign(p, make(false));
       }
+    }
+    // Taps burst into sparks; the pointer leaves a soft glow.
+    for (let i = bursts.length - 1; i >= 0; i--) {
+      const b = bursts[i];
+      b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= .94; b.vy = b.vy * .94 + .06 * dt; b.life -= .022 * dt;
+      if (b.life <= 0) { bursts.splice(i, 1); continue; }
+      ctx.fillStyle = `hsla(${b.h},95%,70%,${b.life})`; ctx.beginPath(); ctx.arc(b.x, b.y, 2.2 * b.life + .6, 0, 6.3); ctx.fill();
+    }
+    if (ptr.on && matchMedia('(pointer: fine)').matches) {
+      const g = ctx.createRadialGradient(ptr.x, ptr.y, 0, ptr.x, ptr.y, 160);
+      g.addColorStop(0, light ? 'rgba(96,165,250,.10)' : 'rgba(120,180,255,.10)'); g.addColorStop(1, 'rgba(120,180,255,0)');
+      ctx.fillStyle = g; ctx.fillRect(ptr.x - 160, ptr.y - 160, 320, 320);
     }
     if (mode === 'night') {   // now and then a shooting star
       if (!shoot && Math.random() < .003) shoot = {x: rnd(W * .2, W), y: rnd(0, H * .4), l: 0};
@@ -1042,6 +1077,7 @@
       setMode(w === 'Raining' ? 'rain' : /Snow/.test(w) ? 'snow' : (sky.light === false || w === 'Dark') ? 'night' : w === 'Sunny' ? 'sun' : 'clear');
       ticker(d);
       tilt();
+      if (window.asdCore) window.asdCore.build(d);
       const big = document.querySelector('.bigtemp');
       if (first && big && big.firstChild) countUp(big, parseFloat(big.firstChild.nodeValue), 1, 1400);
       const pn = document.querySelector('.pub-num');
@@ -1054,4 +1090,155 @@
       first = false;
     },
   };
+})();
+
+
+// ---------- the station core: a globe of light you can spin, with live gauges round it ----------
+(function () {
+  'use strict';
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+  // Points spread evenly over a sphere.
+  const N = 560, P = [];
+  for (let i = 0; i < N; i++) {
+    const y = 1 - (i + .5) / N * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996;
+    P.push([Math.cos(a) * r, y, Math.sin(a) * r, Math.asin(y)]);
+  }
+  let rot = 0, spin = .006, tiltX = -.35, drag = null, raf = 0, seen = true, cv = null, rgb = [96, 165, 250], wet = .5, loud = .3, t0 = 0;
+
+  function arc(r, f, color, w, label) {
+    const C = 2 * Math.PI * r, L = C * .75, on = Math.max(0, Math.min(1, f)) * L;
+    return `<circle cx="160" cy="160" r="${r}" fill="none" stroke="currentColor" stroke-opacity=".10" stroke-width="${w}" stroke-dasharray="${L} ${C}" transform="rotate(135 160 160)" stroke-linecap="round"/>
+      <circle class="hud-arc" cx="160" cy="160" r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-dasharray="${on} ${C}" transform="rotate(135 160 160)" stroke-linecap="round" style="--len:${on}px;--c:${color}"><title>${esc(label)}</title></circle>`;
+  }
+
+  function build(d) {
+    const host = document.getElementById('core');
+    if (!host) return;
+    const T = d.temperature || {}, N0 = T.now || {}, td = T.today || {}, sky = (d.daylight || {}).now || {};
+    const fridge = (d.extras || []).find(x => /fridge|beer|keg/i.test(x.name) && x.now != null);
+    const nz = d.noise && d.noise.now && d.noise.now.db != null ? d.noise.now.db : null;
+    const t = N0.temperature, h = N0.humidity;
+    const tc = window.asdTColor ? window.asdTColor(t) : '#60a5fa';
+    const m = /rgb\((\d+),(\d+),(\d+)\)/.exec(tc); rgb = m ? [+m[1], +m[2], +m[3]] : [96, 165, 250];
+    wet = h != null ? h / 100 : .5; loud = nz != null ? Math.max(0, Math.min(1, (nz - 25) / 60)) : .3;
+    const rings = [], rows = [];
+    if (t != null) { rings.push(arc(150, (t + 10) / 45, tc, 7, `Temperature ${f1(t)}°C`)); rows.push([tc, 'Temperature', `${f1(t)}°C`, td.high != null ? `${f1(td.low)}° to ${f1(td.high)}° today` : '']); }
+    if (h != null) { rings.push(arc(136, h / 100, 'var(--hum)', 7, `Humidity ${Math.round(h)}%`)); rows.push(['var(--hum)', 'Humidity', `${Math.round(h)}%`, h >= 85 ? 'Very damp' : h >= 65 ? 'Damp' : h >= 40 ? 'Comfortable' : 'Dry']); }
+    if (nz != null) { rings.push(arc(122, loud, 'var(--noise)', 7, `Noise ${Math.round(nz)} dB`)); rows.push(['var(--noise)', 'Garden noise', `${Math.round(nz)} dB`, nz < 35 ? 'Very quiet' : nz < 50 ? 'Quiet' : nz < 65 ? 'Busy' : 'Loud']); }
+    if (fridge) { rings.push(arc(108, (fridge.now + 2) / 22, 'var(--extra)', 7, `${fridge.name} ${f1(fridge.now)}${fridge.unit}`)); rows.push(['var(--extra)', fridge.name, `${f1(fridge.now)}${fridge.unit}`, fridge.now <= 8 ? 'Ready to pour' : 'Warming up']); }
+    const ticks = Array.from({length: 72}, (_, i) => { const a = i * 5 * Math.PI / 180, r1 = i % 6 ? 158 : 154; return `<line x1="${160 + Math.cos(a) * r1}" y1="${160 + Math.sin(a) * r1}" x2="${160 + Math.cos(a) * 162}" y2="${160 + Math.sin(a) * 162}"/>`; }).join('');
+    host.innerHTML = `<header><h2>Station core</h2><p>Live from the garden · drag the globe to spin it</p></header>
+      <div class="core-in">
+        <div class="orbwrap">
+          <svg class="hud" viewBox="0 0 320 320" aria-hidden="true">
+            <g class="ticks">${ticks}</g>
+            <g class="scan"><path d="M160 160 L160 0 A160 160 0 0 1 240 21 Z" fill="url(#scan)"/></g>
+            <defs><linearGradient id="scan" x1="0" x2="1"><stop offset="0" stop-color="${tc}" stop-opacity=".0"/><stop offset="1" stop-color="${tc}" stop-opacity=".35"/></linearGradient></defs>
+            ${rings.join('')}
+          </svg>
+          <canvas id="orb" aria-label="A spinning globe coloured by the temperature" role="img"></canvas>
+          <div class="orb-read"><b>${t != null ? f1(t) + '°' : '–'}</b><span>${esc(sky.words || (sky.light === false ? 'Night' : 'Now'))}</span></div>
+        </div>
+        <ul class="core-list">${rows.map(([c, n, v, s], i) => `<li style="--c:${c};--i:${i}"><i></i><span class="n">${esc(n)}</span><b>${esc(v)}</b><span class="s">${esc(s)}</span></li>`).join('')}
+          <li class="sys" style="--i:${rows.length}"><span class="n">Signal</span><b>${esc(d.updated ? 'Live' : 'Waiting')}</b><span class="s">Updated every minute</span></li></ul>
+      </div>`;
+    cv = host.querySelector('#orb');
+    wire(cv);
+    if (!raf) raf = requestAnimationFrame(frame);
+  }
+
+  function wire(c) {
+    c.addEventListener('pointerdown', (e) => { drag = {x: e.clientX, y: e.clientY, t: performance.now()}; c.setPointerCapture(e.pointerId); spin = 0; });
+    c.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y, dt = Math.max(8, performance.now() - drag.t);
+      rot += dx * .01; tiltX = Math.max(-1.2, Math.min(1.2, tiltX + dy * .008)); spin = dx * .01 * 16 / dt;
+      drag = {x: e.clientX, y: e.clientY, t: performance.now()};
+      if (still) draw(0);
+    });
+    const up = () => { drag = null; };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    if ('IntersectionObserver' in window) new IntersectionObserver((es) => { seen = es[0].isIntersecting; if (seen && !raf && !still) raf = requestAnimationFrame(frame); }).observe(c);
+  }
+
+  function draw(time) {
+    if (!cv || !cv.isConnected) return;
+    const dpr = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, hh = cv.clientHeight;
+    if (!w) return;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, hh);
+    const cx = w / 2, cy = hh / 2, R = Math.min(w, hh) * .4, ts = time * .001;
+    const glow = ctx.createRadialGradient(cx, cy, R * .1, cx, cy, R * 1.35);
+    glow.addColorStop(0, `rgba(${rgb},.32)`); glow.addColorStop(.6, `rgba(${rgb},.08)`); glow.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, w, hh);
+    const cr = Math.cos(rot), sr = Math.sin(rot), ct = Math.cos(tiltX), st = Math.sin(tiltX), pts = [];
+    for (const [x0, y0, z0, lat] of P) {
+      // the surface breathes: damp air makes taller waves, noise makes faster ripples
+      const k = 1 + Math.sin(lat * 7 + ts * (1.2 + loud * 3)) * .05 * (.3 + wet) + Math.sin(x0 * 5 + ts) * .02;
+      let x = x0 * k, y = y0 * k, z = z0 * k;
+      const x1 = x * cr - z * sr, z1 = x * sr + z * cr;
+      const y2 = y * ct - z1 * st, z2 = y * st + z1 * ct;
+      const s = 2.6 / (2.6 + z2);
+      pts.push([cx + x1 * R * s, cy + y2 * R * s, z2]);
+    }
+    pts.sort((a, b) => b[2] - a[2]);
+    for (const [x, y, z] of pts) {
+      const near = (1 - z) / 2, a = .15 + near * .85;
+      ctx.fillStyle = `rgba(${rgb.map(c => Math.round(c + (255 - c) * near * .45))},${a.toFixed(2)})`;
+      ctx.beginPath(); ctx.arc(x, y, .6 + near * 1.9, 0, 6.3); ctx.fill();
+    }
+    // an orbiting ring and its satellite
+    ctx.strokeStyle = `rgba(${rgb},.35)`; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(cx, cy, R * 1.22, R * .3, -.35, 0, 6.3); ctx.stroke();
+    const sa = ts * .9, sx = cx + Math.cos(sa) * R * 1.22 * Math.cos(-.35) - Math.sin(sa) * R * .3 * Math.sin(-.35), sy = cy + Math.cos(sa) * R * 1.22 * Math.sin(-.35) + Math.sin(sa) * R * .3 * Math.cos(-.35);
+    const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, 10); sg.addColorStop(0, '#fff'); sg.addColorStop(.3, `rgba(${rgb},.9)`); sg.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 6.3); ctx.fill();
+  }
+
+  function frame(time) {
+    raf = 0;
+    if (!cv || !cv.isConnected) return;
+    if (!drag) { spin += (.006 - spin) * .02; rot += spin; tiltX += (-.35 - tiltX) * .01; }
+    draw(time);
+    if (!still && seen && !document.hidden) raf = requestAnimationFrame(frame);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf && !still) raf = requestAnimationFrame(frame); });
+
+  // ---------- the page answers the pointer and the scroll ----------
+  if (!still) {
+    // A soft light follows the pointer across cards, and they lean towards it.
+    let lit = null;
+    document.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const c = e.target.closest && e.target.closest('#app .card:not(.hero):not(.core), #app .tile');
+      if (lit && lit !== c) { lit.classList.remove('lit'); lit.style.transform = ''; lit.style.transition = ''; }
+      lit = c;
+      if (!c || !c.classList.contains('in')) return;
+      const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      c.classList.add('lit');
+      c.style.setProperty('--mx', x + 'px'); c.style.setProperty('--my', y + 'px');
+      const big = r.width > 700 ? .35 : 1;   // wide cards only lean a little
+      c.style.transition = 'transform .2s ease-out';
+      c.style.transform = `perspective(1000px) rotateX(${((.5 - y / r.height) * 4 * big).toFixed(2)}deg) rotateY(${((x / r.width - .5) * 5 * big).toFixed(2)}deg) translateY(-2px)`;
+    }, {passive: true});
+    // Scroll: a progress bar, and the background drifts slower than the page.
+    const bar = document.createElement('div'); bar.className = 'scrollbar'; bar.setAttribute('aria-hidden', 'true'); document.body.appendChild(bar);
+    const aur = document.querySelector('.aurora');
+    let ticking = false;
+    const onScroll = () => {
+      ticking = false;
+      const y = scrollY, max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+      bar.style.transform = `scaleX(${(y / max).toFixed(4)})`;
+      if (aur) aur.style.transform = `translate3d(0, ${(-y * .12).toFixed(1)}px, 0)`;
+      const sc = document.querySelector('.hero .scene svg.sky');
+      if (sc && y < innerHeight * 1.5) sc.style.transform = `translate3d(0, ${(y * .15).toFixed(1)}px, 0) scale(${(1 + y * .0005).toFixed(4)})`;
+    };
+    addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, {passive: true});
+    addEventListener('resize', onScroll);
+    setTimeout(onScroll, 50);
+  }
+
+  window.asdCore = {build};
 })();

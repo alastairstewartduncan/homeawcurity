@@ -31,7 +31,8 @@ from . import upnp
 log = logging.getLogger("camhub.publicweather")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "public")
-FILES = {"site.js": "application/javascript", "site.css": "text/css", "pint.js": "application/javascript", "pint.css": "text/css", "fun.js": "application/javascript", "fun.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml"}
+FILES = {"site.js": "application/javascript", "site.css": "text/css", "pint.js": "application/javascript", "pint.css": "text/css", "fun.js": "application/javascript", "fun.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
+         "more.js": "application/javascript"}
 FIREWALL_RULE = "Home Camera weather website"
 MAPPING_NAME = "Home Camera weather website"
 DEFAULTS = {"enabled": False, "port": 8090, "title": "Garden weather station", "place": "", "about": "",
@@ -402,9 +403,18 @@ def build(hub, settings, now=None):
             skies = sl.public()
         except Exception:
             log.exception("Couldn't list the sky time-lapses for the website")
+    # The garden against the Met Office, rain gauge, garden jobs and on this day (wxinsights.py).
+    more = None
+    wm = getattr(hub, "wx_more", None)
+    if wm is not None:
+        try:
+            more = wm.public()
+        except Exception:
+            log.exception("Couldn't read the weather extras for the website")
     fun = fun_parts(hub)
     return {
         **fun,
+        "more": more,
         "pub": pub, "pint": pint, "review": review, "skies": skies,
         "site": {"title": settings.get("title") or DEFAULTS["title"], "place": settings.get("place", ""),
                  "about": settings.get("about", "")},

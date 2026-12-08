@@ -149,6 +149,10 @@ class Hub:
         # Weather badges: milestones like first frost or warmest day of the year (badges.py).
         from .badges import Badges
         self.badges = Badges(self)
+        # The garden against the Met Office, rain gauge, garden jobs, spoken warnings and on this
+        # day (wxinsights.py).
+        from .wxinsights import WeatherMore
+        self.wx_more = WeatherMore(self)
         # Your area: local crime, Met Office warnings and wind, sunrise and sunset, flood warnings
         # (area.py). Off until a postcode is set.
         from .area import Area
@@ -226,6 +230,7 @@ class Hub:
         self.weather_review.start()
         self.sky_lapse.start()
         self.bbq.start()
+        self.wx_more.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -285,6 +290,7 @@ class Hub:
         self.weather_review.stop()
         self.sky_lapse.stop()
         self.bbq.stop()
+        self.wx_more.stop()
         self.area.stop()
         self.doors.stop()
         self.ring.stop()

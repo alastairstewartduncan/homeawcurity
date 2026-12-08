@@ -906,6 +906,7 @@
       const b = e.target.closest('button'); if (!b) return; st.sky = b.dataset.v; render();
       const v = $('#sky-video'); if (v) v.play().catch(() => {});
     });
+    if (window.asdMore) { try { window.asdMore.apply(d, app); } catch (e) { console.error(e); } }
     wireTips(app);
     if (window.asdFx) window.asdFx.after(d);
   }
@@ -1290,8 +1291,10 @@
     ['Beer', 'beer', () => app.querySelector('.pub'), null],
     ['BBQ', 'bbq', () => app.querySelector('#bbq'), null],
     ['Badges', 'badges', () => app.querySelector('#badges'), null],
+    ['Garden', 'garden', () => app.querySelector('#garden-jobs') || app.querySelector('#otd'), 'In the garden', 'Jobs for today, and this date in years gone by'],
     ['48 h', 'recent', () => cardOf('#c-48') || cardOf('#c-ring'), 'The last two days', 'Every half hour from the garden sensor'],
     ['Ahead', 'ahead', () => { const h = cardByTitle('Next day'); return h ? h.closest('section') : cardOf('#c-fc'); }, 'Looking ahead', 'What the Met Office expects next'],
+    ['Rain', 'rain', () => app.querySelector('#rain-gauge'), null],
     ['Patterns', 'patterns', () => cardOf('#c-hh'), 'Patterns', 'How the days usually go'],
     ['History', 'history', () => app.querySelector('.rangebar'), null],
     ['Records', 'records', () => { const h = cardByTitle('Records'); return h ? h.closest('section') : null; }, 'Records and trends', 'The extremes, and which way things are heading'],

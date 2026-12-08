@@ -166,3 +166,28 @@ def test_extra_reading_with_a_sign_in(tmp_path):
         assert "user" not in ex.summary(public_only=True)[0]
     finally:
         srv.shutdown()
+
+
+def test_extra_days_kept_for_good_and_history_csv(tmp_path):
+    import datetime as dt
+
+    from camhub.weather import Weather
+
+    config, _ = make_config(tmp_path)
+    hub = Hub(config)
+    t = [dt.datetime(2026, 1, 1, 12).timestamp()]
+    ex = Extras(hub, folder=str(tmp_path / "stats"), clock=lambda: t[0], opener=lambda url: b"4")
+    hub.extras = ex
+    r = ex.add({"name": "Beer fridge", "url": "http://x"})
+    t[0] += 3600
+    ex.read_one(r)
+    # A year and a half later the readings have gone, but the day is kept.
+    t[0] += 550 * 86400
+    ex.read_all()
+    with ex._lock:
+        assert ex.db.execute("SELECT COUNT(*) FROM readings WHERE t < ?", (int(t[0]) - 400 * 86400,)).fetchone()[0] == 0
+    days = ex.days(r["id"], 100000)
+    assert days[0] == {"day": "2026-01-01", "low": 4.0, "high": 4.0, "avg": 4.0}
+    hub.weather = Weather(hub, folder=str(tmp_path / "stats"))
+    csv = hub.weather.history_csv()
+    assert csv.splitlines()[0].startswith("day,") and "Beer fridge average" in csv and "2026-01-01" in csv

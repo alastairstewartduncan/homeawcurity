@@ -20,7 +20,7 @@ import time
 log = logging.getLogger("camhub.climate")
 
 SAMPLE_SECONDS = 300
-FLUSH_SECONDS = 1800
+FLUSH_SECONDS = 120     # saved to disk every 2 minutes, so a power cut or update loses little
 KEEP_DAYS = 400
 WARM_AGAIN = 1.0          # degrees above the frost temperature before the alert clears
 

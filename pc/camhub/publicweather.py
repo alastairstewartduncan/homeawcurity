@@ -286,12 +286,19 @@ def build(hub, settings, now=None):
             h48 = [[p["t"], p["temperature"], p["humidity"]] for p in pts if p["temperature"] is not None]
         except Exception:
             log.exception("Couldn't read the last two days of temperatures")
+    hourly = []
+    if cl is not None and dev:
+        try:
+            pts = cl.history(dev, 24 * 30)["points"]
+            hourly = [[p["t"], p["temperature"], p["humidity"]] for p in pts if p["temperature"] is not None]
+        except Exception:
+            log.exception("Couldn't read the last month of temperatures")
     tnow = T.get("now") or {}
     temperature = {
         "now": {"temperature": _r(tnow.get("temperature")), "humidity": _r(tnow.get("humidity"), 0),
                 "t": tnow.get("t")} if tnow else {},
         "today": T.get("today"), "records": T.get("records"), "trend": T.get("trend"),
-        "months": T.get("months") or [], "h48": h48,
+        "months": T.get("months") or [], "h48": h48, "hourly": hourly,
         "sensor": next((s["name"] for s in T.get("sensors") or [] if s["id"] == dev), None),
     }
 
@@ -339,7 +346,7 @@ def build(hub, settings, now=None):
     if area is not None and settings.get("forecast"):
         try:
             for h in (area.data.get("forecast") or [])[:36]:
-                forecast.append({k: h.get(k) for k in ("time", "temp", "wind", "gust")})
+                forecast.append({k: h.get(k) for k in ("time", "temp", "low", "wind", "gust")})
             warnings = [{"title": x.get("title", ""), "level": x.get("level", ""), "kind": x.get("kind", "")}
                         for x in area.current_warnings()]
         except Exception:
@@ -628,6 +635,15 @@ def make_app(site):
             return PlainTextResponse("Not found", status_code=404)
         return FileResponse(os.path.join(STATIC, name), media_type=FILES[name],
                             headers={"Cache-Control": "public, max-age=300"})
+
+    @app.get("/history.csv")
+    async def history():
+        w = getattr(site.hub, "weather", None)
+        if w is None:
+            return PlainTextResponse("No weather log", status_code=404)
+        text = await asyncio.to_thread(w.history_csv)
+        return Response(text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="weather-history.csv"', "Cache-Control": "public, max-age=600"})
 
     @app.get("/api/weather.json")
     async def data():

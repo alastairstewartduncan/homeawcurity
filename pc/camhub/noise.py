@@ -39,7 +39,7 @@ import numpy as np
 
 log = logging.getLogger("camhub.noise")
 
-FLUSH_SECONDS = 1800
+FLUSH_SECONDS = 120     # saved to disk every 2 minutes, so a power cut or update loses little
 KEEP_DAYS = 400
 DEFAULTS = {"enabled": True, "camera": "", "offset": 100.0}
 FLOOR_DBFS = -90.0          # silence (all zeros) reads as this, not minus infinity

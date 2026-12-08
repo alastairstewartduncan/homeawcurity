@@ -163,3 +163,8 @@ details.tbl summary { cursor: pointer; color: var(--text2); font-size: 13px; mar
 @keyframes glow { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 .nz-today { margin-bottom: 14px; }
 .fc svg { width: 14px; height: 14px; vertical-align: -2px; }
+.multi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 900px) { .multi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.multi svg { display: block; width: 100%; height: auto; }
+.tscale span { gap: 0; }
+.fc-t { margin-bottom: 10px; }

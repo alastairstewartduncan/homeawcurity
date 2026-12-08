@@ -701,6 +701,8 @@
         <label class="check">Certificate file <input class="ws-cert" placeholder="C:\\certs\\fullchain.pem" size="28"></label>
         <label class="check">Key file <input class="ws-key" placeholder="C:\\certs\\privkey.pem" size="28"></label></div></details>
       <div class="ws-status hint"></div>
+      <p class="hint">Everything is kept on this PC: readings for 400 days, and each day's summary for good.
+        <a href="/api/weather/history.csv" download>Download every day as a spreadsheet (CSV)</a>.</p>
       <div class="st-row"><button class="ws-open">Open the website</button><button class="primary ws-save">Save</button></div></div>`);
     const F = {on: '.ws-on', port: '.ws-port', title: '.ws-title', place: '.ws-place', about: '.ws-about', noise: '.ws-noise', fc: '.ws-fc', upnp: '.ws-upnp', addr: '.ws-addr', cert: '.ws-cert', key: '.ws-key'};
     const f = Object.fromEntries(Object.entries(F).map(([k, c]) => [k, q(c, card)]));

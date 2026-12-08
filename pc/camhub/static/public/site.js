@@ -553,6 +553,197 @@
       </tbody></table></div></details>`;
   }
 
+  // ---------- more charts ----------
+  // Hour by hour, every day of the last month: one cell per hour, coloured by temperature.
+  function hourHeat(host, d) {
+    const pts = d.temperature.hourly || [];
+    if (pts.length < 48) { host.innerHTML = '<p class="empty">Needs a couple of days of readings.</p>'; return; }
+    const by = {};
+    for (const [t, v] of pts) {
+      const dt = new Date(t * 1000), k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      ((by[k] = by[k] || Array.from({length: 24}, () => []))[dt.getHours()]).push(v);
+    }
+    const days = Object.keys(by).sort();
+    const W = width(host), L = 54, Tm = 4, B = 22, cw = (W - L - 6) / 24, ch = Math.max(9, Math.min(16, cw * .7)), H = Tm + days.length * ch + B;
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Temperature hour by hour for the last month">`;
+    days.forEach((k, r) => {
+      if (r % Math.max(1, Math.round(16 / ch)) === 0 || r === days.length - 1) s += `<text class="lbl" x="${L - 6}" y="${Tm + r * ch + ch / 2 + 3.5}" text-anchor="end">${day(k, {day: 'numeric', month: 'short'})}</text>`;
+      by[k].forEach((vs, h) => {
+        if (!vs.length) return;
+        const v = vs.reduce((a, b) => a + b, 0) / vs.length;
+        s += `<rect x="${(L + h * cw).toFixed(1)}" y="${(Tm + r * ch).toFixed(1)}" width="${(cw - 1).toFixed(1)}" height="${(ch - 1).toFixed(1)}" rx="2" fill="${tColor(v)}" data-tip="${esc(`<div class="t">${day(k)}, ${String(h).padStart(2, '0')}:00</div><b>${fT(v)}</b>`)}"/>`;
+      });
+    });
+    for (let h = 0; h < 24; h += 3) s += `<text class="lbl" x="${(L + (h + .5) * cw).toFixed(1)}" y="${H - 6}" text-anchor="middle">${String(h).padStart(2, '0')}</text>`;
+    host.innerHTML = s + '</svg>' + tLegend();
+    wireTips(host);
+  }
+  function tLegend() {
+    const stops = [-5, 0, 5, 10, 15, 20, 25, 30];
+    return `<div class="legend tscale">${stops.map(t => `<span><i style="background:${tColor(t)}"></i>${t}°</span>`).join('')}</div>`;
+  }
+
+  // The typical day: average for each hour across the month, with the coldest and warmest it has been at that hour.
+  function typicalDay(host, d) {
+    const pts = d.temperature.hourly || [];
+    if (pts.length < 48) { host.innerHTML = '<p class="empty">Needs a couple of days of readings.</p>'; return; }
+    const hrs = Array.from({length: 24}, () => []);
+    for (const [t, v] of pts) hrs[new Date(t * 1000).getHours()].push(v);
+    const avg = hrs.map(a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null), lo = hrs.map(a => a.length ? Math.min(...a) : null), hi = hrs.map(a => a.length ? Math.max(...a) : null);
+    const W = width(host), H = 220, L = 38, R = 10, Tm = 10, B = 24;
+    const ny = nice(Math.min(...lo.filter(v => v != null)) - .5, Math.max(...hi.filter(v => v != null)) + .5, 5);
+    const x = lin(0, 23, L, W - R), y = lin(ny.lo, ny.hi, H - B, Tm), id = 'td' + Math.random().toString(36).slice(2, 7);
+    const band = hi.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('') + lo.map((v, i) => `L${x(23 - i).toFixed(1)} ${y(lo[23 - i]).toFixed(1)}`).join('') + 'Z';
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="A typical day's temperature, hour by hour"><defs>${tGradient(id, y, ny.lo, ny.hi)}</defs>
+      <g class="grid">${ny.ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>`).join('')}</g>
+      <g class="axis">${ny.ticks.map(t => `<text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}°</text>`).join('')}${[0, 3, 6, 9, 12, 15, 18, 21].map(h => `<text x="${x(h)}" y="${H - 6}" text-anchor="middle">${String(h).padStart(2, '0')}:00</text>`).join('')}</g>
+      <path d="${band}" fill="url(#${id})" opacity=".28"/>
+      <path d="${avg.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('')}" fill="none" stroke="url(#${id})" stroke-width="3" stroke-linecap="round"/>`;
+    const warm = avg.indexOf(Math.max(...avg)), cold = avg.indexOf(Math.min(...avg));
+    for (const [i, t] of [[warm, 'Warmest'], [cold, 'Coldest']]) s += `<circle cx="${x(i)}" cy="${y(avg[i])}" r="5" fill="${css('--card-solid')}" stroke="${tColor(avg[i])}" stroke-width="2.5"/><text class="lbl" x="${x(i)}" y="${y(avg[i]) - 10}" text-anchor="middle">${t} ${String(i).padStart(2, '0')}:00</text>`;
+    avg.forEach((v, i) => { s += `<rect x="${(x(i) - (W - L - R) / 48).toFixed(1)}" y="${Tm}" width="${((W - L - R) / 24).toFixed(1)}" height="${H - B - Tm}" fill="transparent" data-tip="${esc(`<div class="t">${String(i).padStart(2, '0')}:00</div>Average <b>${fT(v)}</b><br>Range ${fT(lo[i])} to ${fT(hi[i])}`)}"/>`; });
+    host.innerHTML = s + '</svg><div class="legend"><span>Line: the average at each hour over the last month · shading: the coldest to the warmest it has been at that hour</span></div>';
+    wireTips(host);
+  }
+
+  // How often each temperature comes up: daily averages in 1° buckets.
+  function histogram(host, d) {
+    const days = inRange(d).filter(x => x.avg != null);
+    if (days.length < 5) { host.innerHTML = '<p class="empty">Needs a few more days.</p>'; return; }
+    const b = {};
+    for (const x of days) { const k = Math.floor(x.avg); b[k] = (b[k] || 0) + 1; }
+    const ks = Object.keys(b).map(Number), lo = Math.min(...ks), hi = Math.max(...ks), n = hi - lo + 1;
+    const W = width(host), H = 200, L = 30, R = 8, Tm = 14, B = 24, bw = (W - L - R) / n, top = Math.max(...Object.values(b));
+    const y = lin(0, top, H - B, Tm);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="How many days had each average temperature">`;
+    for (let k = lo; k <= hi; k++) {
+      const c = b[k] || 0, x0 = L + (k - lo) * bw + 1;
+      if (c) s += `<rect x="${x0.toFixed(1)}" y="${y(c).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${(H - B - y(c)).toFixed(1)}" rx="4" fill="${tColor(k + .5)}" data-tip="${esc(`<div class="t">${k}° to ${k + 1}°</div><b>${c} day${c === 1 ? '' : 's'}</b>`)}"/>`;
+      if (c && bw > 16) s += `<text class="lbl" x="${(x0 + bw / 2 - 1).toFixed(1)}" y="${(y(c) - 4).toFixed(1)}" text-anchor="middle">${c}</text>`;
+      if ((k - lo) % Math.max(1, Math.ceil(n / 12)) === 0) s += `<text class="lbl" x="${(x0 + bw / 2 - 1).toFixed(1)}" y="${H - 6}" text-anchor="middle">${k}°</text>`;
+    }
+    host.innerHTML = s + `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" stroke="${css('--grid')}"/></svg><div class="legend"><span>Days by their average temperature, in 1° steps</span></div>`;
+    wireTips(host);
+  }
+
+  // Each day as a dot: average temperature across, humidity up.
+  function scatter(host, d) {
+    const days = inRange(d).filter(x => x.avg != null && x.hum != null);
+    if (days.length < 5) { host.innerHTML = '<p class="empty">Needs a few more days.</p>'; return; }
+    const W = width(host), H = 220, L = 38, R = 10, Tm = 10, B = 28;
+    const nx = nice(Math.min(...days.map(x => x.avg)) - .5, Math.max(...days.map(x => x.avg)) + .5, 6);
+    const ny = nice(Math.max(0, Math.min(...days.map(x => x.hum)) - 3), Math.min(100, Math.max(...days.map(x => x.hum)) + 3), 4);
+    const x = lin(nx.lo, nx.hi, L, W - R), y = lin(ny.lo, ny.hi, H - B, Tm);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Each day's average temperature against its humidity">
+      <g class="grid">${ny.ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>`).join('')}</g>
+      <g class="axis">${ny.ticks.map(t => `<text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}%</text>`).join('')}${nx.ticks.map(t => `<text x="${x(t)}" y="${H - 8}" text-anchor="middle">${t}°</text>`).join('')}</g>`;
+    for (const q of days) s += `<circle cx="${x(q.avg).toFixed(1)}" cy="${y(q.hum).toFixed(1)}" r="5" fill="${tColor(q.avg)}" stroke="${css('--card-solid')}" stroke-width="2" data-tip="${esc(`<div class="t">${day(q.day)}</div>Average <b>${fT(q.avg)}</b><br>Humidity <b>${Math.round(q.hum)}%</b>`)}"/>`;
+    host.innerHTML = s + '</svg><div class="legend"><span>Across: average temperature · up: average humidity · one dot a day</span></div>';
+    wireTips(host);
+  }
+
+  // Month totals as small multiples: sunshine, rain, daylight and frosty nights, each on its own scale.
+  function monthTotals(host, d) {
+    const m = {};
+    for (const x of d.days) {
+      const k = x.day.slice(0, 7), r = m[k] = m[k] || {sun: 0, rain: 0, light: 0, frost: 0, n: 0};
+      r.sun += x.sun || 0; r.rain += (x.rain || 0) + (x.snow || 0); r.light += x.light || 0; r.n += x.light != null ? 1 : 0;
+      if (x.low != null && x.low < 0) r.frost++;
+    }
+    const ks = Object.keys(m).sort().slice(-12);
+    if (!ks.length) { host.innerHTML = '<p class="empty">The first month is still being logged.</p>'; return; }
+    const parts = [['Sunshine', 'sun', '--sun', v => hm(v), v => v / 60], ['Rain and snow', 'rain', '--rain', v => hm(v), v => v / 60],
+                   ['Daylight a day', 'light', '--light', (v, r) => hm(v / Math.max(1, r.n)), (v, r) => v / Math.max(1, r.n) / 60], ['Frosty nights', 'frost', '--snow', v => String(v), v => v]];
+    host.innerHTML = `<div class="multi">${parts.map(() => '<div></div>').join('')}</div>`;
+    const cells = host.querySelectorAll('.multi > div');
+    parts.forEach(([name, k, col, show, val], i) => {
+      const box = cells[i], W = width(box), H = 130, Tm = 18, B = 20, bw = W / ks.length;
+      const vals = ks.map(q => val(m[q][k], m[q])), top = Math.max(1, ...vals), y = lin(0, top, H - B, Tm);
+      let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${name} each month"><text x="0" y="12" font-size="12.5" font-weight="600" fill="${css('--text')}">${name}</text>`;
+      ks.forEach((q, j) => {
+        const v = vals[j], x0 = j * bw + 1.5;
+        s += `<rect x="${x0.toFixed(1)}" y="${y(v).toFixed(1)}" width="${Math.max(1, bw - 3).toFixed(1)}" height="${Math.max(0, H - B - y(v)).toFixed(1)}" rx="3" fill="${css(col)}" data-tip="${esc(`<div class="t">${new Date(q + '-15T12:00:00').toLocaleDateString('en-GB', {month: 'long', year: 'numeric'})}</div><b>${show(m[q][k], m[q])}</b>`)}"/>`;
+        if (j % Math.max(1, Math.ceil(ks.length / 6)) === 0) s += `<text class="lbl" x="${(x0 + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${new Date(q + '-15T12:00:00').toLocaleDateString('en-GB', {month: 'short'})}</text>`;
+      });
+      box.innerHTML = s + '</svg>';
+    });
+    wireTips(host);
+  }
+
+  // The noise clock: the usual loudness at each hour, as bars round a 24-hour dial.
+  function noiseClock(host, d) {
+    const hrs = d.noise && d.noise.stats && d.noise.stats.hours;
+    if (!hrs || hrs.filter(v => v != null).length < 6) { host.innerHTML = '<p class="empty">Needs a day of listening.</p>'; return; }
+    const S = 280, c = S / 2, r0 = 46, r1 = 118, vals = hrs.filter(v => v != null), lo = Math.min(...vals) - 3, hi = Math.max(...vals);
+    let s = `<svg viewBox="0 0 ${S} ${S}" role="img" aria-label="Usual noise at each hour of the day">`;
+    for (const rr of [r0, (r0 + r1) / 2, r1]) s += `<circle cx="${c}" cy="${c}" r="${rr}" fill="none" stroke="${css('--grid')}"/>`;
+    hrs.forEach((v, h) => {
+      if (v == null) return;
+      const a0 = (h / 24) * 2 * Math.PI - Math.PI / 2 + .03, a1 = ((h + 1) / 24) * 2 * Math.PI - Math.PI / 2 - .03, r = r0 + (r1 - r0) * (v - lo) / ((hi - lo) || 1);
+      const p = (a, rad) => `${(c + rad * Math.cos(a)).toFixed(1)} ${(c + rad * Math.sin(a)).toFixed(1)}`;
+      s += `<path d="M${p(a0, r0)} L${p(a0, r)} A${r} ${r} 0 0 1 ${p(a1, r)} L${p(a1, r0)} A${r0} ${r0} 0 0 0 ${p(a0, r0)}Z" fill="${css('--noise')}" opacity="${(.35 + .65 * (v - lo) / ((hi - lo) || 1)).toFixed(2)}" data-tip="${esc(`<div class="t">${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00</div><b>${Math.round(v)} dB</b> usually`)}"/>`;
+    });
+    for (let h = 0; h < 24; h += 6) { const a = h / 24 * 2 * Math.PI - Math.PI / 2; s += `<text class="lbl" x="${(c + 132 * Math.cos(a)).toFixed(1)}" y="${(c + 132 * Math.sin(a) + 4).toFixed(1)}" text-anchor="middle">${String(h).padStart(2, '0')}</text>`; }
+    const st2 = d.noise.stats;
+    s += `<text x="${c}" y="${c - 4}" text-anchor="middle" font-size="18" font-weight="600" fill="${css('--text')}">${st2.avg == null ? '–' : Math.round(st2.avg) + ' dB'}</text><text x="${c}" y="${c + 14}" text-anchor="middle" font-size="11" fill="${css('--text2')}">on average</text></svg>`;
+    host.innerHTML = s;
+    wireTips(host);
+  }
+
+  // Noise by day of the week.
+  function noiseWeek(host, d) {
+    const w = Array.from({length: 7}, () => []);
+    for (const x of d.days) if (x.noise_day != null) w[(new Date(x.day + 'T12:00:00').getDay() + 6) % 7].push(x.noise_day);
+    const avg = w.map(a => a.length ? a.reduce((p, q) => p + q, 0) / a.length : null);
+    if (avg.filter(v => v != null).length < 3) { host.innerHTML = '<p class="empty">Needs a week of listening.</p>'; return; }
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], W = width(host), H = 200, Tm = 16, B = 22, bw = W / 7;
+    const vals = avg.filter(v => v != null), lo = Math.min(...vals) - 4, hi = Math.max(...vals) + 1, y = lin(lo, hi, H - B, Tm);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daytime noise by day of the week">`;
+    avg.forEach((v, i) => {
+      if (v == null) return;
+      s += `<rect x="${(i * bw + 6).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw - 12).toFixed(1)}" height="${(H - B - y(v)).toFixed(1)}" rx="6" fill="${css('--noise')}" data-tip="${esc(`<div class="t">${names[i]}s</div><b>${Math.round(v)} dB</b> in the daytime, on average (${w[i].length} days)`)}"/>
+        <text class="lbl" x="${(i * bw + bw / 2).toFixed(1)}" y="${(y(v) - 4).toFixed(1)}" text-anchor="middle">${Math.round(v)}</text><text class="lbl" x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${names[i]}</text>`;
+    });
+    host.innerHTML = s + '</svg>';
+    wireTips(host);
+  }
+
+  // Forecast: temperature, then wind and gusts on their own chart.
+  function forecastCharts(host, d) {
+    const f = (d.forecast || []).filter(h => h.temp != null);
+    if (f.length < 3) { host.innerHTML = ''; return; }
+    host.innerHTML = '<div class="fc-t"></div><div class="fc-w"></div>';
+    lineChart($('.fc-t', host), f.map(h => [Date.parse(h.time), h.temp]), {unit: '°C', temp: true, zero: true, height: 170, aria: 'Forecast temperature', label: (ms) => new Date(ms).toLocaleString('en-GB', {weekday: 'short', hour: '2-digit', minute: '2-digit'})});
+    const box = $('.fc-w', host), W = width(box), H = 130, L = 38, R = 10, Tm = 8, B = 22, bw = (W - L - R) / f.length;
+    const top = Math.max(10, ...f.map(h => h.gust || h.wind || 0)), ny = nice(0, top, 3), y = lin(0, ny.hi, H - B, Tm);
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forecast wind and gusts"><g class="grid">${ny.ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>`).join('')}</g>
+      <g class="axis">${ny.ticks.map(t => `<text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join('')}</g>`;
+    f.forEach((h, i) => {
+      const x0 = L + i * bw + 1, tip = esc(`<div class="t">${new Date(Date.parse(h.time)).toLocaleString('en-GB', {weekday: 'short', hour: '2-digit', minute: '2-digit'})}</div>Wind <b>${Math.round(h.wind || 0)} mph</b>${h.gust ? `<br>Gusts <b>${Math.round(h.gust)} mph</b>` : ''}`);
+      if (h.gust) s += `<rect x="${x0.toFixed(1)}" y="${y(h.gust).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${(H - B - y(h.gust)).toFixed(1)}" rx="3" fill="${css('--accent')}" opacity=".3" data-tip="${tip}"/>`;
+      s += `<rect x="${x0.toFixed(1)}" y="${y(h.wind || 0).toFixed(1)}" width="${Math.max(1, bw - 2).toFixed(1)}" height="${(H - B - y(h.wind || 0)).toFixed(1)}" rx="3" fill="${css('--accent')}" data-tip="${tip}"/>`;
+      if (i % Math.max(1, Math.ceil(f.length / 8)) === 0) s += `<text class="lbl" x="${(x0 + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${timeOf(Date.parse(h.time))}</text>`;
+    });
+    box.innerHTML = s + `</svg><div class="legend"><span><i style="background:${css('--accent')}"></i>Wind, mph</span><span><i style="background:${css('--accent')};opacity:.3"></i>Gusts</span></div>`;
+    wireTips(host);
+  }
+
+  // An extra reading's history: low to high each day.
+  function extraDays(host, x) {
+    const days = (x.days || []).slice(-st.range);
+    if (days.length < 2) { lineChart(host, (x.h48 || []).map(p => [p[0] * 1000, p[1]]), {unit: x.unit, color: css('--extra'), height: 180, aria: x.name}); return; }
+    const W = width(host), H = 200, L = 38, R = 8, Tm = 10, B = 24;
+    const ny = nice(Math.min(...days.map(q => q.low)) - .5, Math.max(...days.map(q => q.high)) + .5, 4), y = lin(ny.lo, ny.hi, H - B, Tm);
+    const {bw, ticks} = dayAxis(days, L, W, R), wid = Math.max(1, bw - (bw > 6 ? 2 : 0));
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(x.name)} each day"><g class="grid">${ny.ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>`).join('')}</g>
+      <g class="axis">${ny.ticks.map(t => `<text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>`).join('')}<g transform="translate(0 ${H - 6})">${ticks}</g></g>`;
+    days.forEach((q, i) => {
+      s += `<rect x="${(L + i * bw + 1).toFixed(1)}" y="${y(q.high).toFixed(1)}" width="${wid.toFixed(1)}" height="${Math.max(2, y(q.low) - y(q.high)).toFixed(1)}" rx="${Math.min(4, wid / 2).toFixed(1)}" fill="${css('--extra')}" data-tip="${esc(`<div class="t">${day(q.day)}</div>High <b>${fmt1(q.high)}${esc(x.unit)}</b><br>Low <b>${fmt1(q.low)}${esc(x.unit)}</b><br>Average ${fmt1(q.avg)}${esc(x.unit)}`)}"/>`;
+    });
+    host.innerHTML = s + '</svg>';
+    wireTips(host);
+  }
+
   // ---------- page ----------
   function render() {
     const d = st.data; if (!d) return;
@@ -568,14 +759,23 @@
       ${T.h48 && T.h48.some(p => p[2] != null) ? `<section class="card span12"><header><h2>Humidity</h2><p>Last 48 hours</p></header><div class="chart" id="c-hum"></div></section>` : ''}
       ${extraCharts.map((x, i) => `<section class="card span6"><header><h2>${esc(x.name)}</h2><p>Last 48 hours${x.now != null ? ` · now ${fmt1(x.now)}${esc(x.unit)}` : ''}</p></header><div class="chart" id="c-ex${i}"></div></section>`).join('')}
       ${forecast(d)}
+      ${has.forecast ? `<section class="card span12"><header><h2>Forecast charts</h2><p>Temperature, then wind and gusts</p></header><div class="chart" id="c-fc"></div></section>` : ''}
+      ${T.hourly && T.hourly.length > 48 ? `<section class="card span7"><header><h2>Hour by hour</h2><p>Every hour of the last month, coloured by temperature</p></header><div class="chart" id="c-hh"></div></section>
+      <section class="card span5"><header><h2>A typical day</h2><p>Last month, hour by hour</p></header><div class="chart" id="c-typ"></div></section>` : ''}
       <div class="rangebar"><h2>History</h2><div class="seg" id="range">${[[7, 'Week'], [30, 'Month'], [90, '3 months'], [365, 'Year']].map(([v, l]) => `<button data-v="${v}" class="${v === st.range ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${has.temperature ? `<section class="card span12"><header><h2>Temperature, day by day</h2><p>Low to high</p></header><div class="chart" id="c-range"></div>${table(d)}</section>` : ''}
       ${has.daylight ? `<section class="card span6"><header><h2>Daylight</h2><p>Sunrise to sunset, and what the camera saw</p></header><div class="chart" id="c-day"></div></section>
       <section class="card span6"><header><h2>Sunshine, rain and snow</h2><p>Hours seen by the camera each day</p></header><div class="chart" id="c-sky"></div></section>` : ''}
+      ${has.temperature ? `<section class="card span6"><header><h2>How warm, how often</h2><p>Days by average temperature</p></header><div class="chart" id="c-hist"></div></section>
+      <section class="card span6"><header><h2>Warm and damp</h2><p>Temperature against humidity</p></header><div class="chart" id="c-sc"></div></section>` : ''}
+      ${(d.extras || []).map((x, i) => `<section class="card span12"><header><h2>${esc(x.name)}, day by day</h2><p>Low to high</p></header><div class="chart" id="c-exd${i}"></div></section>`).join('')}
       ${records(d)}${trends(d)}
+      ${has.daylight ? `<section class="card span12"><header><h2>Month totals</h2><p>Last 12 months</p></header><div class="chart" id="c-mt"></div></section>` : ''}
       <section class="card span12"><header><h2>The year at a glance</h2><div class="seg" id="heat">${Object.entries(HEAT).filter(([k]) => k !== 'noise' || has.noise).map(([k, v]) => `<button data-v="${k}" class="${k === st.heat ? 'on' : ''}">${v[0]}</button>`).join('')}</div></header><div class="chart" id="c-cal"></div></section>
       ${has.temperature ? `<section class="card span12"><header><h2>Month by month</h2><p>Last two years</p></header><div class="chart" id="c-mon"></div></section>` : ''}
-      ${has.noise ? `<section class="card span12"><header><h2>Garden noise</h2><p>Today in 5-minute steps, then day by day</p></header><div class="chart" id="c-noise"></div></section>` : ''}`;
+      ${has.noise ? `<section class="card span8"><header><h2>Garden noise</h2><p>Today in 5-minute steps, then day by day</p></header><div class="chart" id="c-noise"></div></section>
+      <section class="card span4"><header><h2>The noise clock</h2><p>Usual loudness at each hour</p></header><div class="chart" id="c-nclock"></div></section>
+      <section class="card span12"><header><h2>Noise through the week</h2><p>Daytime average by day of the week</p></header><div class="chart" id="c-nweek"></div></section>` : ''}`;
     if ($('#c-48')) lineChart($('#c-48'), T.h48.map(p => [p[0] * 1000, p[1]]), {unit: '°C', temp: true, zero: true, aria: 'Temperature over the last 48 hours',
       extra: (p) => { const r = T.h48.find(q => q[0] * 1000 === p[0]); return r && r[2] != null ? `<br>Humidity ${Math.round(r[2])}%` : ''; }});
     if ($('#c-hum')) lineChart($('#c-hum'), T.h48.map(p => [p[0] * 1000, p[2]]), {unit: '%', color: css('--hum'), height: 150, aria: 'Humidity over the last 48 hours'});
@@ -587,6 +787,15 @@
     calendar($('#c-cal'), d);
     if ($('#c-mon')) monthsChart($('#c-mon'), d);
     if ($('#c-noise')) noiseChart($('#c-noise'), d);
+    if ($('#c-nclock')) noiseClock($('#c-nclock'), d);
+    if ($('#c-nweek')) noiseWeek($('#c-nweek'), d);
+    if ($('#c-fc')) forecastCharts($('#c-fc'), d);
+    if ($('#c-hh')) hourHeat($('#c-hh'), d);
+    if ($('#c-typ')) typicalDay($('#c-typ'), d);
+    if ($('#c-hist')) histogram($('#c-hist'), d);
+    if ($('#c-sc')) scatter($('#c-sc'), d);
+    if ($('#c-mt')) monthTotals($('#c-mt'), d);
+    (d.extras || []).forEach((x, i) => { const el2 = $('#c-exd' + i); if (el2) extraDays(el2, x); });
     $('#range').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.range = +b.dataset.v; render(); });
     $('#heat').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; st.heat = b.dataset.v; render(); });
     wireTips(app);

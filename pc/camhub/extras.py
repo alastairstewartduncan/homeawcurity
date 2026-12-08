@@ -5,8 +5,8 @@ public weather website can show and graph them.
 Each reading is {"id", "name", "url", "path", "unit", "public", "user", "password"}; the
 username and password (basic or digest sign-in, for gadgets that ask for one) never leave this PC. The address can answer with a
 plain number ("4.2") or JSON; "path" picks the number out of JSON, like "temperature" or
-"StatusSNS.DS18B20.Temperature" (dots go down a level, a number picks from a list). Readings are
-kept for 400 days in stats/extras.db.
+"StatusSNS.DS18B20.Temperature" (dots go down a level, a number picks from a list). Every reading
+is kept for 400 days in stats/extras.db, and each finished day's low, high and average for good.
 """
 import datetime
 import json
@@ -104,7 +104,9 @@ class Extras:
         self._lock = threading.RLock()
         self.db = sqlite3.connect(os.path.join(self.folder, "extras.db"), check_same_thread=False)
         self.db.executescript("CREATE TABLE IF NOT EXISTS readings (t INTEGER NOT NULL, id TEXT NOT NULL, v REAL);"
-                              "CREATE INDEX IF NOT EXISTS readings_id_t ON readings (id, t);")
+                              "CREATE INDEX IF NOT EXISTS readings_id_t ON readings (id, t);"
+                              "CREATE TABLE IF NOT EXISTS days (id TEXT NOT NULL, day TEXT NOT NULL, low REAL, high REAL, "
+                              "avg REAL, n INTEGER, PRIMARY KEY (id, day));")
         self.db.commit()
         self.latest = {}       # id -> {"t", "value"} or {"t", "error"}
         self._stop = threading.Event()
@@ -168,6 +170,7 @@ class Extras:
                 raise KeyError(rid)
             self.config.save()
             self.db.execute("DELETE FROM readings WHERE id = ?", (rid,))
+            self.db.execute("DELETE FROM days WHERE id = ?", (rid,))
             self.db.commit()
             self.latest.pop(rid, None)
 
@@ -202,11 +205,27 @@ class Extras:
         for r in list(self.readings):
             self.read_one(r)
         now = self.clock()
-        if now - self._pruned > 86400:
+        if now - self._pruned > 3600:
             self._pruned = now
+            self.finish_days()
             with self._lock:
                 self.db.execute("DELETE FROM readings WHERE t < ?", (int(now) - KEEP_DAYS * 86400,))
                 self.db.commit()
+
+    def finish_days(self):
+        """Keeps each finished day's low, high and average for good (the readings go after 400 days)."""
+        today = datetime.date.fromtimestamp(self.clock()).isoformat()
+        with self._lock:
+            rows = self.db.execute("SELECT id, t, v FROM readings ORDER BY id, t").fetchall()
+            done = {(r[0], r[1]) for r in self.db.execute("SELECT id, day FROM days")}
+            by = {}
+            for rid, t, v in rows:
+                d = datetime.date.fromtimestamp(t).isoformat()
+                if d < today and (rid, d) not in done:
+                    by.setdefault((rid, d), []).append(v)
+            self.db.executemany("INSERT OR REPLACE INTO days VALUES (?,?,?,?,?,?)",
+                                [(rid, d, min(vs), max(vs), sum(vs) / len(vs), len(vs)) for (rid, d), vs in by.items()])
+            self.db.commit()
 
     def start(self):
         threading.Thread(target=self._loop, name="extras", daemon=True).start()
@@ -233,15 +252,21 @@ class Extras:
         return [[t, _r(v)] for t, v in rows]
 
     def days(self, rid, days=400):
-        since = datetime.date.fromtimestamp(self.clock()) - datetime.timedelta(days=days - 1)
+        """Each day's low, high and average: the kept days, plus any not summed up yet (today)."""
+        since = datetime.date.fromtimestamp(self.clock()) - datetime.timedelta(days=min(days, 100000) - 1)
         a = int(datetime.datetime.combine(since, datetime.time()).timestamp())
         with self._lock:
-            rows = self.db.execute("SELECT t, v FROM readings WHERE id = ? AND t >= ? ORDER BY t", (rid, a)).fetchall()
+            kept = {r[0]: {"day": r[0], "low": _r(r[1]), "high": _r(r[2]), "avg": _r(r[3])} for r in self.db.execute(
+                "SELECT day, low, high, avg FROM days WHERE id = ? AND day >= ?", (rid, since.isoformat()))}
+            last = max(kept) if kept else ""
+            start = max(a, int(datetime.datetime.combine(datetime.date.fromisoformat(last), datetime.time()).timestamp()) + 86400) if last else a
+            rows = self.db.execute("SELECT t, v FROM readings WHERE id = ? AND t >= ? ORDER BY t", (rid, start)).fetchall()
         by = {}
         for t, v in rows:
             by.setdefault(datetime.date.fromtimestamp(t).isoformat(), []).append(v)
-        return [{"day": d, "low": _r(min(vs)), "high": _r(max(vs)), "avg": _r(sum(vs) / len(vs))}
-                for d, vs in sorted(by.items())]
+        for d, vs in by.items():
+            kept.setdefault(d, {"day": d, "low": _r(min(vs)), "high": _r(max(vs)), "avg": _r(sum(vs) / len(vs))})
+        return [kept[d] for d in sorted(kept)]
 
     def summary(self, public_only=False, hours=48):
         out = []

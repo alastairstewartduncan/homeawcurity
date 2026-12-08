@@ -206,6 +206,7 @@ class Hub:
         self.daylight.start()
         self.noise.start()
         self.extras.start()
+        self.weather.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -214,6 +215,22 @@ class Hub:
         self.evening.start()
         for cam in self.cameras.values():
             cam.start()
+
+    def save_logs(self):
+        """Writes the weather logs kept in memory to disk now (before an update stops us)."""
+        for name in ("climate", "daylight", "noise"):
+            part = getattr(self, name, None)
+            if part is not None and hasattr(part, "flush"):
+                try:
+                    part.flush()
+                except Exception:
+                    logging.getLogger("camhub").exception("Couldn't save the %s log", name)
+        w = getattr(self, "weather", None)
+        if w is not None:
+            try:
+                w.finish_days()
+            except Exception:
+                pass
 
     def _clip_busy(self, clip_id):
         for cam in list(getattr(self, "cameras", {}).values()):
@@ -243,6 +260,7 @@ class Hub:
         self.daylight.stop()
         self.noise.stop()
         self.extras.stop()
+        self.weather.stop()
         self.public_weather.stop()
         self.area.stop()
         self.doors.stop()

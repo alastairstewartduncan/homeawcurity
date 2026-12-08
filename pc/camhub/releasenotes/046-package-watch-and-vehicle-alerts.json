@@ -1,0 +1,9 @@
+{
+  "pr": 46,
+  "version": "1.0.115",
+  "date": "2026-11-30",
+  "kind": "new",
+  "title": "Package watch and vehicle alerts",
+  "text": "Says who took a parcel, and alerts for cars that arrive or stay.",
+  "where": "Smart"
+}

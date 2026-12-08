@@ -1,0 +1,9 @@
+{
+  "pr": 8,
+  "version": "1.0.28",
+  "date": "2026-11-26",
+  "kind": "new",
+  "title": "Turn, zoom, listen and talk",
+  "text": "Pan, tilt and zoom the camera, listen to its microphone, save positions and run a patrol.",
+  "where": "Live"
+}

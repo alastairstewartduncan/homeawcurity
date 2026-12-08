@@ -1,0 +1,9 @@
+{
+  "pr": 35,
+  "version": "1.0.84",
+  "date": "2026-11-29",
+  "kind": "new",
+  "title": "Ring doorbell",
+  "text": "Shows your Ring doorbell beside the cameras (this one goes through Ring's own servers).",
+  "where": "Settings › Ring doorbell"
+}

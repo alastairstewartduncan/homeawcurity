@@ -1,0 +1,9 @@
+{
+  "pr": 47,
+  "version": "1.0.116",
+  "date": "2026-11-30",
+  "kind": "new",
+  "title": "Monthly security report",
+  "text": "A PDF on the 1st of each month, also downloadable from Stats.",
+  "where": "Stats"
+}

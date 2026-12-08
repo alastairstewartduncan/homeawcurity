@@ -1,0 +1,9 @@
+{
+  "pr": 28,
+  "version": "1.0.71",
+  "date": "2026-11-27",
+  "kind": "new",
+  "title": "Delete several recordings at once",
+  "text": "Press Select (or long-press on the phone), tick recordings and delete them together.",
+  "where": "Recordings"
+}

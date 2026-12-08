@@ -1,0 +1,9 @@
+{
+  "pr": 67,
+  "version": "1.0.168",
+  "date": "2026-12-02",
+  "kind": "better",
+  "title": "Faster phone app, smaller old recordings",
+  "text": "The phone app opens much faster, and recordings older than a week are shrunk unless starred.",
+  "where": "Settings › Recordings and backup"
+}

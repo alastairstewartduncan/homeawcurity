@@ -1,0 +1,9 @@
+{
+  "pr": 37,
+  "version": "1.0.90",
+  "date": "2026-11-30",
+  "kind": "new",
+  "title": "Sonoff switch control",
+  "text": "Turn the garden switch on and off from the app, over your own network, and at set times.",
+  "where": "Settings › Smart home"
+}

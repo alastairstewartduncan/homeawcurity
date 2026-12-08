@@ -1,0 +1,9 @@
+{
+  "pr": 55,
+  "version": "1.0.137",
+  "date": "2026-11-30",
+  "kind": "fix",
+  "title": "Ring picture after switching tabs",
+  "text": "The Ring doorbell picture no longer goes blank.",
+  "where": "Live"
+}

@@ -36,6 +36,7 @@
     'Smart home': 'sonoff alexa voice monkey switch lights garden',
     'Show on TV': 'tv television cast chromecast',
     'Watch on TV': 'tv television cast chromecast',
+    'Release notes': "what's new whats changes changelog new features version history",
   };
 
   const advOpen = () => { try { return localStorage.getItem(ADV_KEY) === '1'; } catch (e) { return false; } };
@@ -99,6 +100,8 @@
       const key = Object.keys(WORDS).find(k => t.startsWith(k));
       card.dataset.findWords = key ? WORDS[key] : ' ';
     }
+    // Release notes would match almost any word, so only their title and other names count.
+    if (card.dataset.findTitleOnly) return norm(titleOf(card) + ' ' + card.dataset.findWords);
     const extra = $$('input[placeholder], input[aria-label], button[title]', card)
       .map(el => (el.placeholder || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.title || '')).join(' ');
     return norm(card.textContent + ' ' + card.dataset.findWords + ' ' + extra);

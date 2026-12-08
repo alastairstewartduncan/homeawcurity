@@ -1,0 +1,8 @@
+{
+  "pr": 1,
+  "version": "1.0.6",
+  "date": "2026-11-25",
+  "kind": "new",
+  "title": "Windows setup program",
+  "text": "Install the recorder on the PC with HomeCameraSetup.exe. It starts by itself when the PC turns on."
+}

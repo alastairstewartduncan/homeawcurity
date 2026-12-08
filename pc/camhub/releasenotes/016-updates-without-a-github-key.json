@@ -1,0 +1,8 @@
+{
+  "pr": 16,
+  "version": "1.0.48",
+  "date": "2026-11-26",
+  "kind": "fix",
+  "title": "Updates without a GitHub key",
+  "text": "No key is needed now the project is public."
+}

@@ -1,0 +1,9 @@
+{
+  "pr": 75,
+  "version": "1.0.191",
+  "date": "2026-12-07",
+  "kind": "new",
+  "title": "Weather tab",
+  "text": "The camera as a weather detector: daylight, sunshine, rain and snow, with temperature history and records.",
+  "where": "Weather"
+}

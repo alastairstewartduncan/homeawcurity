@@ -1,0 +1,8 @@
+{
+  "pr": 83,
+  "version": "1.0.200",
+  "date": "2026-12-07",
+  "kind": "better",
+  "title": "Fewer face checks",
+  "text": "Smart rules skip still \"people\" unless the visit began with movement."
+}

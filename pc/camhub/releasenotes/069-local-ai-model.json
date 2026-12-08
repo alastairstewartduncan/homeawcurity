@@ -1,0 +1,9 @@
+{
+  "pr": 69,
+  "version": "1.0.172",
+  "date": "2026-12-06",
+  "kind": "new",
+  "title": "Local AI model",
+  "text": "Run the AI on your own PC (Qwen3-VL through Ollama) instead of an online service.",
+  "where": "AI"
+}

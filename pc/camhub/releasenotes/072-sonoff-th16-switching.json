@@ -1,0 +1,9 @@
+{
+  "pr": 72,
+  "version": "1.0.179",
+  "date": "2026-12-06",
+  "kind": "fix",
+  "title": "Sonoff TH16 switching",
+  "text": "The TH16 switch now turns on and off when told to.",
+  "where": "Settings › Smart home"
+}

@@ -953,6 +953,7 @@ const SETTINGS_SECTIONS = [
   ['storage', 'Recordings and backup', '<ellipse cx="12" cy="6" rx="7.5" ry="2.5"/><path d="M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>'],
   ['away', 'Away from home and TV', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>'],
   ['app', 'Updates and look', '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'],
+  ['news', "What's new", '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M5 18.5h6M5 21h10"/>'],
 ];
 let settingsSection = store('settings-section') || 'cameras';
 let settingsBuilding = null;
@@ -993,6 +994,7 @@ async function buildSettings() {
   if (window.appearanceCard) groups.app.push(window.appearanceCard());
   if (window.tourCard) groups.app.push(window.tourCard());
   groups.app.push(aboutCard());
+  if (window.releaseNotesCard) groups.news.push(await window.releaseNotesCard());
 
   const wrap = $('#settings'), nav = $('#settings-nav');
   wrap.innerHTML = ''; nav.innerHTML = '';
@@ -1025,6 +1027,7 @@ function showSettingsSection(key, user) {
     if (on && user) b.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
   });
   $$('#settings .settings-pane').forEach(p => p.classList.toggle('hidden', p.dataset.sec !== key));
+  if (key === 'news' && window.markNotesSeen) window.markNotesSeen();
   if (user) window.scrollPageTop();
 }
 // Brings a settings card into view, switching to its section first.
@@ -1128,7 +1131,10 @@ function aboutCard() {
       Updates above), or run the newest HomeCameraSetup.exe from the
       <a href="https://github.com/alastairstewartduncan/homeawcurity/releases/tag/latest" target="_blank" rel="noopener">download page</a>.
       Your settings and recordings are kept.</p>
-    ${v.commit ? `<p class="muted">Build ${esc(v.commit)}</p>` : ''}`;
+    ${v.commit ? `<p class="muted">Build ${esc(v.commit)}</p>` : ''}
+    ${window.openReleaseNotes ? '<p><a href="#" class="about-news">See what\'s new in each version</a></p>' : ''}`;
+  const news = card.querySelector('.about-news');
+  if (news) news.addEventListener('click', (e) => { e.preventDefault(); window.openReleaseNotes(); });
   return card;
 }
 

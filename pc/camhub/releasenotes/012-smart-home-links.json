@@ -1,0 +1,9 @@
+{
+  "pr": 12,
+  "version": "1.0.39",
+  "date": "2026-11-26",
+  "kind": "new",
+  "title": "Smart home links",
+  "text": "Turn on lights, sound a siren or run an Alexa routine when a camera sees something.",
+  "where": "Settings › Smart home"
+}

@@ -1,0 +1,9 @@
+{
+  "pr": 48,
+  "version": "1.0.120",
+  "date": "2026-11-30",
+  "kind": "new",
+  "title": "Find by description and timelapses",
+  "text": "Search recordings by typing what you remember (\"red van\"), and watch a whole day in a minute.",
+  "where": "Recordings"
+}

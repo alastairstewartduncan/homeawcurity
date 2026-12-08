@@ -1,0 +1,9 @@
+{
+  "pr": 13,
+  "version": "1.0.39",
+  "date": "2026-11-26",
+  "kind": "new",
+  "title": "Automatic updates",
+  "text": "The PC and phone app update themselves at night, never while recording.",
+  "where": "Settings › Updates and look"
+}

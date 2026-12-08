@@ -1,0 +1,9 @@
+{
+  "pr": 9,
+  "version": "1.0.30",
+  "date": "2026-11-26",
+  "kind": "new",
+  "title": "Off-site backup",
+  "text": "Copies recordings into your OneDrive or Google Drive folder so they survive a stolen PC.",
+  "where": "Settings › Recordings and backup"
+}

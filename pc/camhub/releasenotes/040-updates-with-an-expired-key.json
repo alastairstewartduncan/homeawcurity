@@ -1,0 +1,8 @@
+{
+  "pr": 40,
+  "version": "1.0.101",
+  "date": "2026-11-30",
+  "kind": "fix",
+  "title": "Updates with an expired key",
+  "text": "Updates still work if an old saved GitHub key has expired."
+}

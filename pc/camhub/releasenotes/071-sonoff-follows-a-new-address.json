@@ -1,0 +1,9 @@
+{
+  "pr": 71,
+  "version": "1.0.177",
+  "date": "2026-12-06",
+  "kind": "fix",
+  "title": "Sonoff follows a new address",
+  "text": "The app finds the switch again when the router gives it a new address.",
+  "where": "Settings › Smart home"
+}

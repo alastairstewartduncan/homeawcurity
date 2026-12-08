@@ -1,0 +1,8 @@
+{
+  "pr": 24,
+  "version": "1.0.64",
+  "date": "2026-11-27",
+  "kind": "fix",
+  "title": "Clear messages away from home",
+  "text": "The phone app explains what's wrong instead of showing a blank screen."
+}

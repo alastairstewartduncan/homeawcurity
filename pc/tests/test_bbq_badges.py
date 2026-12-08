@@ -156,4 +156,4 @@ def test_website_carries_both(tmp_path):
     d = c.get("/api/weather.json").json()
     assert d["bbq"]["best"] == "2026-12-08" and d["badges"]["count"] == 1
     assert c.get("/fun.js").status_code == 200 and c.get("/fun.css").status_code == 200
-    assert '<script src="/fun.js">' in c.get("/").text
+    assert '<script src="fun.js">' in c.get("/").text

@@ -66,7 +66,7 @@ def test_public_app_shows_only_the_weather(tmp_path):
     site = pw.PublicWeather(hub)
     c = TestClient(pw.make_app(site))
     r = c.get("/")
-    assert r.status_code == 200 and "Content-Security-Policy" in r.headers and "<script src=\"/site.js\">" in r.text
+    assert r.status_code == 200 and "Content-Security-Policy" in r.headers and "<script src=\"site.js\">" in r.text
     assert c.get("/site.js").status_code == 200 and c.get("/site.css").status_code == 200
     d = c.get("/api/weather.json").json()
     raw = json.dumps(d)
@@ -79,6 +79,32 @@ def test_public_app_shows_only_the_weather(tmp_path):
     assert c.post("/api/login", json={"password": "x"}).status_code == 405
     assert c.put("/api/weather.json").status_code == 405
     assert len(site.visits) == 1
+
+
+def test_station_view_inside_the_app(tmp_path):
+    """Weather tab > Station: the website's page and data from the app's own port, framed only by the app."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    config, _ = make_config(tmp_path)
+    config.data.setdefault("public_weather", {})["noise"] = False   # the website hides noise; the app doesn't
+    hub = Hub(config)
+    hub.weather = FakeWeather()
+    hub.public_weather = pw.PublicWeather(hub)
+    app = FastAPI()
+    pw.add_station_routes(app, hub)
+    c = TestClient(app)
+    r = c.get("/station/")
+    assert r.status_code == 200 and r.headers["X-Frame-Options"] == "SAMEORIGIN"
+    assert "frame-ancestors 'self'" in r.headers["Content-Security-Policy"]
+    # Every file the page asks for is relative, so it loads from /station/ as well as from the website's /.
+    assert 'src="/' not in r.text and 'href="/' not in r.text
+    for name in ("site.js", "site.css", "more.js", "fun.js", "fun.css", "pint.js", "pint.css", "logo.svg"):
+        assert c.get("/station/" + name).status_code == 200, name
+    assert c.get("/station/config.json").status_code == 404
+    d = c.get("/station/api/weather.json").json()
+    assert d["temperature"]["now"]["temperature"] == 3.2 and d["daylight"]["now"]["words"] == "Sunny"
+    assert c.get("/station/sky/2026-12-08.mp4").status_code == 404
 
 
 def test_insights():

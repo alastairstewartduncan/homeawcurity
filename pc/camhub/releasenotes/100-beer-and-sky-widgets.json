@@ -1,0 +1,9 @@
+{
+  "pr": 100,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Beer fridge and weather, noise and daylight widgets",
+  "text": "Two new home screen widgets for your phone. Beer fridge shows the fridge and garage temperatures, the pint of the day, door openings and what's in stock. Weather, noise and daylight shows the sun's path and day length, garden noise hour by hour, and today's sunshine and rain.",
+  "where": "Phone home screen › Widgets"
+}

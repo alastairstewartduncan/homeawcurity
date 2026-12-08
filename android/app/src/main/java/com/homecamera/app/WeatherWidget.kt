@@ -472,7 +472,7 @@ class WeatherWidget : AppWidgetProvider() {
             c.drawCircle(nx, ny, dp(2f), p)
         }
 
-        private fun drawStrip(c: Canvas, bar: RectF, runs: JSONArray?, wruns: JSONArray?, minute: Int, scale: Float, p: Paint) {
+        internal fun drawStrip(c: Canvas, bar: RectF, runs: JSONArray?, wruns: JSONArray?, minute: Int, scale: Float, p: Paint) {
             fun dp(x: Float) = x * scale
             fun mx(m: Int) = bar.left + bar.width() * (m / 1440f)
             p.style = Paint.Style.FILL
@@ -554,7 +554,7 @@ class WeatherWidget : AppWidgetProvider() {
         }
 
         /** A simple picture of the sky: sun, cloud, rain, snow, or a moon when dark. */
-        private fun drawSky(c: Canvas, cx: Float, cy: Float, r: Float, sky: String, frosty: Boolean, p: Paint) {
+        internal fun drawSky(c: Canvas, cx: Float, cy: Float, r: Float, sky: String, frosty: Boolean, p: Paint) {
             p.shader = null
             p.style = Paint.Style.FILL
             val s = sky.lowercase(Locale.UK)

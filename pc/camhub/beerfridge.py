@@ -551,6 +551,40 @@ class BeerFridge:
             ctx["fridge"] = (ex.latest.get(fr["id"]) or {}).get("value")
         return pint.choose(self.stock(), ctx, datetime.date.fromtimestamp(self.clock()))
 
+    def widget(self):
+        """Just what the phone's beer fridge widget draws: fridge and garage now with today's low and
+        high and the last 24 hours, door openings, the pint of the day, and what's in stock."""
+        def block(which):
+            try:
+                b = self._block(which, 7)
+            except Exception:
+                log.exception("Beer fridge widget: %s", which)
+                return None
+            if not b:
+                return None
+            t = b.get("today") or {}
+            out = {"name": b["name"], "now": b["now"], "t": b["t"], "low": t.get("low"), "high": t.get("high"),
+                   "h24": [p for p in (b.get("h48") or []) if p[0] >= int(self.clock()) - 86400],
+                   "week_avg": b.get("week_avg"), "state": b.get("state") or {}}
+            if which == "fridge":
+                out.update({"in_range_pct": b.get("in_range_pct"), "opening_now": b.get("opening_now"),
+                            "serves": b.get("serves")})
+            return out
+        stock = self.stock()
+        try:
+            pint = self.pint()
+        except Exception:
+            log.exception("Pint of the day for the widget")
+            pint = None
+        op = self.openings(7)
+        return {"fridge": block("fridge"), "garage": block("garage"),
+                "openings": {"today": op["today"], "week": op["week"], "last": op["last"],
+                             "by_day": op["by_day"][-7:]},
+                "pint": pint, "bottles": sum(b["count"] for b in stock), "kinds": len(stock),
+                "stock": [{"name": b["name"], "style": b["style_name"], "count": b["count"]} for b in stock[:6]],
+                "drunk_week": sum(d["count"] for d in self.drunk(7)),
+                "updated": datetime.datetime.fromtimestamp(self.clock()).strftime("%H:%M")}
+
     def public(self, data):
         """What the weather website shows: the pint of the day, and the stock only if allowed."""
         if not self.cfg.get("pint_on_website", True):
@@ -581,6 +615,10 @@ def add_routes(app, hub):
     @app.get("/api/fridge")
     def get_fridge(days: int = 30):
         return bf.summary(days)
+
+    @app.get("/api/fridge/widget")
+    def get_fridge_widget():
+        return bf.widget()
 
     @app.put("/api/fridge/settings")
     async def put_settings(request: Request):

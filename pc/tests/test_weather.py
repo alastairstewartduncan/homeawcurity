@@ -290,3 +290,22 @@ def test_weather_widget_data(tmp_path):
     b = w.widget()
     assert b["graph"] == [[1, 3.0], [3, 4.3]] and b["temperature"] == 4.3
     assert b["week"] == [] and b["updated"] == "00:00" and b["lines"]
+
+
+def test_weather_widget_noise_and_light(tmp_path):
+    hub = Hub(make_config(tmp_path))
+
+    class Noise:
+        def now_reading(self):
+            return {"db": 41.2, "word": "Quiet", "listening": True}
+
+        def summarise(self, day):
+            return {}
+
+        def _shown(self, s):
+            return {"avg": 45.0, "bg": 33.0, "peak": 71.0, "peak_at": "08:12", "loud": 3, "hours": [40] * 24}
+
+    hub.noise = Noise()
+    w = Weather(hub, folder=str(tmp_path / "stats"), now=lambda: DAY)
+    n = w.widget()["noise"]
+    assert n["db"] == 41.2 and n["peak_at"] == "08:12" and len(n["hours"]) == 24

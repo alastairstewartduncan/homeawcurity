@@ -385,6 +385,29 @@ class Weather:
                 out["minute"] = now.hour * 60 + now.minute
             except Exception as err:
                 log.debug("No daylight strip for the widget: %s", err)
+        # Daylight: when it got light and dark today (seen by the camera), and light now.
+        if dl is not None:
+            try:
+                now = dl.now()
+                t = dl.summarise(now.date(), upto=now.hour * 60 + now.minute)
+                y = dl.summarise(now.date() - datetime.timedelta(days=1))
+                out["light"] = {"now": dl.state, "since": dl.since, "light_from": t["light_from"],
+                                "dark_from": t["dark_from"],
+                                "yesterday": y["light"] + y["est_light"] if y else None}
+            except Exception as err:
+                log.debug("No light for the widget: %s", err)
+        # Garden noise from the camera's microphone.
+        nz = getattr(self.hub, "noise", None)
+        if nz is not None:
+            try:
+                n = nz.now_reading()
+                today = nz._shown(nz.summarise(self.now().date())) or {}
+                out["noise"] = {"db": n.get("db"), "word": n.get("word"), "listening": n.get("listening"),
+                                "avg": today.get("avg"), "bg": today.get("bg"), "peak": today.get("peak"),
+                                "peak_at": today.get("peak_at"), "loud": today.get("loud"),
+                                "hours": today.get("hours") or []}
+            except Exception as err:
+                log.debug("No noise for the widget: %s", err)
         if self.now is not None:
             out["updated"] = self.now().strftime("%H:%M")
         return out

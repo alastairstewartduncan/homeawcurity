@@ -204,3 +204,22 @@ def test_alexa_beer_answers(tmp_path):
     hub.extras.add({"name": "Beer fridge", "url": "http://x"})
     f = alexa.answer(hub, "how cold is the beer")["speech"]
     assert "4 degrees" in f and "6 beers in it" in f
+
+
+def test_widget(tmp_path):
+    hub, clock, vals = make(tmp_path)
+    ex, bf = hub.extras, hub.beer_fridge
+    ex.add({"name": "Beer fridge", "url": "https://x/fridge-proxy.php"})
+    ex.add({"name": "Garage", "url": "https://x/garage"})
+    for _ in range(5):
+        clock[0] += 600
+        ex.read_all()
+        bf.check()
+    app = FastAPI()
+    beerfridge.add_routes(app, hub)
+    c = TestClient(app)
+    c.post("/api/fridge/stock", json={"name": "Camden Hells", "count": 4})
+    w = c.get("/api/fridge/widget").json()
+    assert w["fridge"]["now"] == 4.0 and w["fridge"]["low"] == 4.0 and w["fridge"]["h24"]
+    assert w["garage"]["now"] == 9.0 and w["bottles"] == 4 and w["kinds"] == 1
+    assert w["pint"]["name"] == "Camden Hells" and len(w["openings"]["by_day"]) == 7

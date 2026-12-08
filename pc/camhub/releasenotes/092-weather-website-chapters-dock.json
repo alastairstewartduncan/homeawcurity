@@ -1,0 +1,9 @@
+{
+  "pr": 92,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "better",
+  "title": "A.S.D Weather: chapters, a floating menu and a richer sky",
+  "text": "The weather website is split into numbered chapters with a floating menu along the bottom that follows you down the page and jumps to any part. The sky picture has soft, shaded clouds and layered hills, the big temperature glows in its own colour, and the charts and cards have a sharper finish.",
+  "where": "Weather website"
+}

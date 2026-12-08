@@ -48,7 +48,7 @@
   function render() {
     wrap.innerHTML = '';
     const garden = h('<div class="wx-garden"></div>');
-    wrap.append(toolbar(), nowCard(), todayCard(), daylightCard(), skyCard(), noiseCard(), tempCard(), garden, settingsCard());
+    wrap.append(toolbar(), nowCard(), todayCard(), daylightCard(), skyCard(), noiseCard(), tempCard(), garden, settingsCard(), extrasCard(), siteCard());
     startNoiseMeter();
     if (window.gardenCardsInto) window.gardenCardsInto(garden);
   }
@@ -612,6 +612,118 @@
         saveNoise({reading: Number(rd.value)});
       });
     }
+    return card;
+  }
+
+
+  // ---------- extra readings (the beer fridge...) ----------
+  function extrasCard() {
+    const card = h(`<div class="card wide"><h2>Extra readings</h2>
+      <p class="hint">Numbers from other gadgets on your home network, such as a beer fridge, greenhouse or pond thermometer. The PC reads
+        each web address once a minute and keeps a log. The address can answer with a plain number or JSON; for JSON, say where the
+        number is, like <code>temperature</code> or <code>StatusSNS.DS18B20.Temperature</code>.</p>
+      <div class="wx-ex-list muted">Loading…</div>
+      <h3>Add one</h3>
+      <div class="st-row">
+        <label class="check">Name <input class="wx-ex-name" placeholder="Beer fridge" maxlength="40"></label>
+        <label class="check">Address <input class="wx-ex-url" placeholder="http://192.168.0.50/temp" size="30"></label>
+        <label class="check">Number at <input class="wx-ex-path" placeholder="temperature (blank for a plain number)" size="22"></label>
+        <label class="check">Unit <input class="wx-ex-unit num" value="°C" maxlength="8"></label>
+        <label class="check"><input type="checkbox" class="wx-ex-pub" checked> Show on the weather website</label>
+      </div>
+      <div class="st-row"><button class="wx-ex-test">Try it</button><button class="primary wx-ex-add">Add</button><span class="wx-ex-msg muted"></span></div></div>`);
+    const val = (c) => q(c, card).value.trim();
+    const body = () => ({name: val('.wx-ex-name'), url: val('.wx-ex-url'), path: val('.wx-ex-path'), unit: val('.wx-ex-unit'), public: q('.wx-ex-pub', card).checked});
+    const msg = q('.wx-ex-msg', card);
+    async function list() {
+      let r;
+      try { r = await api('/api/extras'); } catch (e) { q('.wx-ex-list', card).textContent = e.message; return; }
+      const el = q('.wx-ex-list', card);
+      if (!r.readings.length) { el.textContent = 'None yet.'; return; }
+      el.innerHTML = r.readings.map(x => `<div class="st-row" data-id="${esc(x.id)}"><b>${esc(x.name)}</b>
+        <span>${x.now == null ? '–' : esc(x.now + x.unit)}</span>
+        <span class="muted small">${x.error ? 'Couldn\'t read it: ' + esc(x.error) : esc(x.url)}</span>
+        <label class="check"><input type="checkbox" class="wx-ex-p" ${x.public ? 'checked' : ''}> On the website</label>
+        <button class="wx-ex-del">Remove</button></div>`).join('');
+      qa('[data-id]', el).forEach(row => {
+        const id = row.dataset.id;
+        q('.wx-ex-del', row).addEventListener('click', async () => {
+          if (!confirm('Remove this reading and its log?')) return;
+          try { await api('/api/extras/' + encodeURIComponent(id), {method: 'DELETE'}); list(); } catch (e) { toast(e.message); }
+        });
+        q('.wx-ex-p', row).addEventListener('change', async (e) => {
+          try { await api('/api/extras/' + encodeURIComponent(id), {method: 'PUT', body: JSON.stringify({public: e.target.checked})}); toast('Saved'); } catch (er) { toast(er.message); }
+        });
+      });
+    }
+    q('.wx-ex-test', card).addEventListener('click', async () => {
+      msg.textContent = 'Reading…';
+      try { const r = await api('/api/extras/test', {method: 'POST', body: JSON.stringify(body())}); msg.textContent = `Got ${r.value}${r.unit}`; }
+      catch (e) { msg.textContent = e.message; }
+    });
+    q('.wx-ex-add', card).addEventListener('click', async () => {
+      try { await api('/api/extras', {method: 'POST', body: JSON.stringify(body())}); msg.textContent = 'Added'; q('.wx-ex-name', card).value = ''; q('.wx-ex-url', card).value = ''; list(); }
+      catch (e) { msg.textContent = e.message; }
+    });
+    list();
+    return card;
+  }
+
+  // ---------- the public weather website ----------
+  function siteCard() {
+    const card = h(`<div class="card wide"><h2>Weather website</h2>
+      <p class="hint">A public, read-only page with this weather log: charts, records and trends, for anyone with the address.
+        It only shows numbers (temperature, humidity, daylight, sunshine, rain, snow, noise, sun times and the forecast): never camera
+        pictures, recordings or settings. It runs on its own port, which can't reach anything else on this PC.</p>
+      <div class="st-row">
+        <label class="check"><input type="checkbox" class="ws-on"> Publish the weather website</label>
+        <label class="check">Port <input type="number" class="ws-port num" min="80" max="65535"></label>
+      </div>
+      <div class="st-row">
+        <label class="check">Title <input class="ws-title" maxlength="60" size="26"></label>
+        <label class="check">Place <input class="ws-place" maxlength="60" placeholder="e.g. a town, not your address" size="22"></label>
+      </div>
+      <div class="st-row"><label class="check" style="flex:1">About <input class="ws-about" maxlength="400" placeholder="A line about your weather station" style="width:100%"></label></div>
+      <div class="st-row">
+        <label class="check"><input type="checkbox" class="ws-noise"> Show garden noise</label>
+        <label class="check"><input type="checkbox" class="ws-fc"> Show the Met Office forecast</label>
+        <label class="check"><input type="checkbox" class="ws-upnp"> Open the port on the router automatically (UPnP)</label>
+      </div>
+      <div class="st-row"><label class="check">Web address <input class="ws-addr" placeholder="duncan.co.uk" size="24"></label></div>
+      <details><summary class="muted">https with your own certificate</summary><div class="st-row">
+        <label class="check">Certificate file <input class="ws-cert" placeholder="C:\\certs\\fullchain.pem" size="28"></label>
+        <label class="check">Key file <input class="ws-key" placeholder="C:\\certs\\privkey.pem" size="28"></label></div></details>
+      <div class="ws-status hint"></div>
+      <div class="st-row"><button class="ws-open">Open the website</button><button class="primary ws-save">Save</button></div></div>`);
+    const F = {on: '.ws-on', port: '.ws-port', title: '.ws-title', place: '.ws-place', about: '.ws-about', noise: '.ws-noise', fc: '.ws-fc', upnp: '.ws-upnp', addr: '.ws-addr', cert: '.ws-cert', key: '.ws-key'};
+    const f = Object.fromEntries(Object.entries(F).map(([k, c]) => [k, q(c, card)]));
+    function show(s) {
+      f.on.checked = s.enabled; f.port.value = s.port; f.title.value = s.title || ''; f.place.value = s.place || ''; f.about.value = s.about || '';
+      f.noise.checked = s.noise; f.fc.checked = s.forecast; f.upnp.checked = s.upnp; f.addr.value = s.address || ''; f.cert.value = s.https_cert || ''; f.key.value = s.https_key || '';
+      const L = s.listening || {}, R = s.router || {};
+      const lines = [];
+      if (s.enabled) {
+        lines.push(L.state === 'ok' ? `✓ ${esc(L.message)}` : `⚠ ${esc(L.message || 'Starting…')}`);
+        if (s.home_url) lines.push(`At home: <a href="${esc(s.home_url)}" target="_blank" rel="noopener">${esc(s.home_url)}</a>`);
+        if (s.public_url) lines.push(`From anywhere: <a href="${esc(s.public_url)}" target="_blank" rel="noopener">${esc(s.public_url)}</a>`);
+        if (R.message) lines.push(esc(R.message));
+        if (s.firewall && s.firewall !== 'ok') lines.push(esc(s.firewall));
+        lines.push(`${s.visits_24h} visits in the last day, ${s.visits_7d} in the last week.`);
+        if (s.address && !s.upnp) lines.push(`For <b>${esc(s.address)}</b>: point its DNS (an A record) at your home's internet address${R.external_ip ? ` (${esc(R.external_ip)})` : ''}, and forward port ${s.port} on the router to this PC.`);
+      } else lines.push('Off. Nothing is published.');
+      q('.ws-status', card).innerHTML = lines.join('<br>');
+      const open = q('.ws-open', card);
+      open.onclick = () => window.open(s.home_url, '_blank', 'noopener'); open.hidden = !s.enabled || !s.home_url;
+    }
+    q('.ws-save', card).addEventListener('click', async () => {
+      try {
+        show(await api('/api/public-weather', {method: 'PUT', body: JSON.stringify({enabled: f.on.checked, port: Number(f.port.value), title: f.title.value,
+          place: f.place.value, about: f.about.value, noise: f.noise.checked, forecast: f.fc.checked, upnp: f.upnp.checked, address: f.addr.value,
+          https_cert: f.cert.value, https_key: f.key.value})}));
+        toast('Saved');
+      } catch (e) { toast(e.message); }
+    });
+    api('/api/public-weather').then(show).catch(e => { q('.ws-status', card).textContent = e.message; });
     return card;
   }
 

@@ -665,6 +665,12 @@ def create_app(hub):
     if getattr(hub, "weather", None) is not None:
         from .weather import add_routes as add_weather_routes
         add_weather_routes(app, hub)
+    if getattr(hub, "extras", None) is not None:
+        from .extras import add_routes as add_extra_routes
+        add_extra_routes(app, hub)
+    if getattr(hub, "public_weather", None) is not None:
+        from .publicweather import add_routes as add_site_routes
+        add_site_routes(app, hub)
     if getattr(hub, "area", None) is not None:
         from .area import add_routes as add_area_routes
         add_area_routes(app, hub)

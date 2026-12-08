@@ -1,0 +1,124 @@
+"""The public weather website and extra readings.  Run:  python -m pytest tests"""
+import datetime
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from camhub import publicweather as pw  # noqa: E402
+from camhub.extras import Extras, clean_reading, parse, pick  # noqa: E402
+from test_alerts import make_config  # noqa: E402
+
+
+class Hub:
+    def __init__(self, config):
+        self.config = config
+        self.cameras = {}
+
+
+class FakeWeather:
+    def summary(self, days=30, device=None):
+        return {
+            "temperature": {"sensors": [{"id": "secret-device-id", "name": "Garden"}], "device": "secret-device-id",
+                            "now": {"t": 1, "temperature": 3.21, "humidity": 80.4},
+                            "today": {"day": "2026-12-08", "low": -1.0, "high": 4.0, "avg": 1.5, "hum": 80, "low_at": "06:00",
+                                      "high_at": "14:00", "n": 10},
+                            "days": [{"day": "2026-12-07", "low": 1.0, "high": 6.0, "avg": 3.0, "hum": 70}],
+                            "records": None, "trend": {}, "months": []},
+            "daylight": {"settings": {"camera": "front-cam-id"}, "cameras": [{"id": "front-cam-id", "name": "Front"}],
+                         "now": {"light": True, "words": "Sunny", "since": 1, "latest": {"level": 140}},
+                         "today": None, "days": [], "stats": None, "sun_today": {"sunrise": "07:52", "sunset": "15:52", "length": 480}},
+            "noise": None,
+        }
+
+
+def test_settings_checked():
+    cur = dict(pw.DEFAULTS)
+    out = pw.clean_settings({"port": 8091, "title": "  My   weather ", "enabled": 1, "address": "https://Duncan.co.uk/x"}, cur)
+    assert out["port"] == 8091 and out["title"] == "My weather" and out["enabled"] is True and out["address"] == "duncan.co.uk"
+    assert pw.clean_settings({"port": 80}, cur)["port"] == 80
+    for bad in ({"port": 8080}, {"port": 22}, {"port": "x"}, {"address": "a b"}, {"https_cert": "/no/such/file"}):
+        with pytest.raises(ValueError):
+            pw.clean_settings(bad, cur)
+    with pytest.raises(ValueError):
+        pw.clean_settings({"port": 8443}, cur, away_port=8443)
+    assert pw.clean_settings({"title": ""}, cur)["title"] == pw.DEFAULTS["title"]
+
+
+def test_limiter():
+    t = [0.0]
+    lim = pw.Limiter(per_minute=3, clock=lambda: t[0])
+    assert all(lim.allow("a") for _ in range(3)) and not lim.allow("a") and lim.allow("b")
+    t[0] = 61
+    assert lim.allow("a")
+
+
+def test_public_app_shows_only_the_weather(tmp_path):
+    from fastapi.testclient import TestClient
+
+    config, _ = make_config(tmp_path)
+    hub = Hub(config)
+    hub.weather = FakeWeather()
+    site = pw.PublicWeather(hub)
+    c = TestClient(pw.make_app(site))
+    r = c.get("/")
+    assert r.status_code == 200 and "Content-Security-Policy" in r.headers and "<script src=\"/site.js\">" in r.text
+    assert c.get("/site.js").status_code == 200 and c.get("/site.css").status_code == 200
+    d = c.get("/api/weather.json").json()
+    raw = json.dumps(d)
+    assert d["temperature"]["now"]["temperature"] == 3.2 and d["daylight"]["now"]["words"] == "Sunny"
+    for secret in ("secret-device-id", "front-cam-id", "settings", "password", "cameras"):
+        assert secret not in raw
+    # Nothing of the recorder can be reached, and nothing can be changed.
+    for path in ("/api/clips", "/api/live/front.jpg", "/login", "/static/app.js", "/index.html", "/../config.json", "/api/weather"):
+        assert c.get(path).status_code == 404, path
+    assert c.post("/api/login", json={"password": "x"}).status_code == 405
+    assert c.put("/api/weather.json").status_code == 405
+    assert len(site.visits) == 1
+
+
+def test_insights():
+    today = datetime.date(2026, 12, 8)
+    days = []
+    for i in range(30, 0, -1):
+        d = today - datetime.timedelta(days=i)
+        days.append({"day": d.isoformat(), "low": 2.0 if i != 3 else -1.5, "high": 8.0, "avg": 5.0})
+    days.append({"day": today.isoformat(), "low": -3.0, "high": 12.0, "avg": 4.0})
+    data = {"temperature": {"now": {"humidity": 97}, "today": days[-1], "records": {}, "trend": {"week_change": -1.2}},
+            "days": days, "daylight": {}, "noise": {"stats": {"quietest_hour": 3, "loudest_hour": 17}}}
+    txt = " | ".join(n["text"] for n in pw.insights(data, today, hour=16))
+    assert "4.0° above the average" in txt
+    assert "Frost today, down to -3.0°C" in txt
+    assert "colder than last week" in txt and "Quietest around 03:00" in txt
+    # In the morning the day's high isn't known yet, so it isn't compared.
+    assert "above the average" not in " ".join(n["text"] for n in pw.insights(data, today, hour=8))
+    assert pw.next_solstice(today) == (datetime.date(2026, 12, 21), "shortest")
+
+
+def test_extra_readings(tmp_path):
+    assert pick({"StatusSNS": {"DS18B20": {"Temperature": 4.5}}}, "StatusSNS.DS18B20.Temperature") == 4.5
+    assert pick({"sensors": [{"t": "3.2 C"}]}, "sensors.0.t") == 3.2
+    assert parse(b"  -1.25\n", "") == -1.25 and parse(b'{"temp": true}', "temp") is None
+    with pytest.raises(ValueError):
+        clean_reading({"name": "Fridge", "url": "ftp://x"})
+    config, _ = make_config(tmp_path)
+    hub = Hub(config)
+    answers = {"v": b'{"temperature": 4.2}'}
+    ex = Extras(hub, folder=str(tmp_path / "stats"), opener=lambda url: answers["v"])
+    r = ex.add({"name": "Beer fridge", "url": "http://192.168.0.50/temp", "path": "temperature"})
+    assert ex.latest[r["id"]]["value"] == 4.2
+    answers["v"] = b'{"temperature": 5.0}'
+    ex.read_all()
+    s = ex.summary()[0]
+    assert s["now"] == 5.0 and s["today"]["low"] == 4.2 and s["today"]["high"] == 5.0
+    pub = ex.summary(public_only=True)[0]
+    assert "url" not in pub and "id" not in pub
+    ex.change(r["id"], {"public": False})
+    assert ex.summary(public_only=True) == []
+    assert ex.test({"url": "http://x", "path": "temperature"})["value"] == 5.0
+    ex.remove(r["id"])
+    assert ex.summary() == []

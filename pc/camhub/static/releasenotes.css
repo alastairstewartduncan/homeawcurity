@@ -24,7 +24,7 @@
 .rn-more { margin-top: 12px; }
 
 /* A dot on the Settings tab and the What's new section while there are notes you haven't opened. */
-nav button[data-tab="settings"], #settings-nav button[data-sec="news"] { position: relative; }
+nav button[data-tab="settings"], nav button[data-tab="more"], #settings-nav button[data-sec="news"] { position: relative; }
 nav button.has-news::after, #settings-nav button.has-news::after {
   content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%;
   background: var(--rec, #e11d48); box-shadow: 0 0 0 2px var(--panel, #fff); }

@@ -1,0 +1,9 @@
+{
+  "pr": 93,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "better",
+  "title": "Tidier phone app",
+  "text": "The phone has five tabs now: Stats, Weather, Doors, AI, Server and Settings are under More. Tap full screen on a camera, or turn the phone sideways, and swipe to go between your cameras. Dates are shown the UK way everywhere, and an empty Recordings day no longer sits in half the screen.",
+  "where": "Phone app, bottom bar › More"
+}

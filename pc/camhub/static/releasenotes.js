@@ -41,7 +41,7 @@
   // ---------- the dot on the Settings tab and the What's new section button ----------
   function markDots() {
     const on = !!data && data.releases.some(r => isNew(r.version));
-    $$('nav button[data-tab="settings"], #settings-nav button[data-sec="news"]').forEach(b => b.classList.toggle('has-news', on));
+    $$('nav button[data-tab="settings"], nav button[data-tab="more"], .ms-item[data-tab="settings"], #settings-nav button[data-sec="news"]').forEach(b => b.classList.toggle('has-news', on));
   }
   window.markNotesSeen = function () {
     if (!data || !newest()) return;

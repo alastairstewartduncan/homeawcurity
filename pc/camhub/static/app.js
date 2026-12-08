@@ -54,10 +54,10 @@ function toast(text, onTap) {
 
 // ---------- tabs ----------
 function showTab(name) {
-  // On phones Stats, Weather and Server (perf) have no button of their own: they open from Who's been
-  // (Server from Stats > System health), so that one stays lit. Doors opens from the strip on the Live tab.
+  // On phones the less-used pages (Stats, Weather, Doors, AI, Server, Settings) open from More
+  // (phone.js), so More stays lit while one of them is showing.
   const phone = matchMedia('(max-width: 760px)').matches;
-  const lit = phone && (name === 'stats' || name === 'weather' || name === 'perf') ? 'seen' : phone && name === 'doors' ? 'live' : name;
+  const lit = phone && (window.MORE_TABS || []).includes(name) ? 'more' : name;
   $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === lit));
   $$('main > section').forEach(s => s.classList.toggle('hidden', s.id !== 'tab-' + name));
   // Only stream live video while the Live tab is open, to save bandwidth on phones.
@@ -143,6 +143,8 @@ function buildLive() {
       a.click();
     });
     $('.full', el).addEventListener('click', () => {
+      // Full screen, swiping sideways between cameras (phone.js).
+      if (window.openCamViewer) { window.openCamViewer(c.id); return; }
       const v = $('.video-wrap', el);
       (v.requestFullscreen || v.webkitRequestFullscreen || (() => {})).call(v);
     });

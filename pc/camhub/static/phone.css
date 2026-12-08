@@ -1,0 +1,86 @@
+/* Phone tidy-ups (phone.js): More tab, full-screen camera viewer, and Recordings layout fixes. */
+
+/* ---------- tab bar: Live, Recordings, Smart, Who's been, More ---------- */
+nav button.phone-only { display: none; }
+@media (max-width: 760px) {
+  nav button.phone-only { display: inline-flex; }
+  nav button[data-tab="ai"], nav button[data-tab="settings"] { display: none; }
+  nav button[data-tab="more"].open { color: var(--tabbar-active-ink); }
+  /* Sign out lives in More on phones, so the top bar has room to breathe. */
+  #logout { display: none; }
+}
+
+.more-sheet { position: fixed; inset: 0; z-index: 60; }
+.more-sheet .ms-back { position: absolute; inset: 0; background: rgba(5, 8, 18, .55); opacity: 0; transition: opacity .2s; }
+.more-sheet .ms-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: 85%; overflow-y: auto;
+  background: var(--panel); color: var(--text); border-radius: 22px 22px 0 0; border-top: 1px solid var(--line);
+  padding: 8px 14px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -18px 40px rgba(0,0,0,.35);
+  transform: translateY(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+.more-sheet.in .ms-back { opacity: 1; }
+.more-sheet.in .ms-panel { transform: none; }
+.ms-grab { width: 40px; height: 5px; border-radius: 99px; background: var(--line); margin: 2px auto 12px; }
+.ms-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ms-item { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; text-align: left;
+  padding: 14px; min-height: 104px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
+.ms-item svg { width: 26px; height: 26px; fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.ms-item span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ms-item b { font-size: 15px; }
+.ms-item small { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.ms-item.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.ms-item:active { transform: scale(.98); }
+.ms-item.has-news::after { content: ""; position: absolute; top: 12px; right: 12px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--bad, #dc3c3d); }
+.ms-signout { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px;
+  padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: none; color: var(--muted); }
+.ms-signout svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- full-screen camera viewer: swipe sideways between cameras ---------- */
+.swipe-view { position: fixed; inset: 0; z-index: 80; background: #000; color: #fff; overscroll-behavior: contain;
+  -webkit-user-select: none; user-select: none; }
+.sv-track { position: absolute; inset: 0; display: flex; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.sv-track::-webkit-scrollbar { display: none; }
+.sv-slide { position: relative; flex: 0 0 100%; width: 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always;
+  display: grid; place-items: center; }
+.sv-slide img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sv-slide img:not([src]) { visibility: hidden; }
+.sv-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 99px;
+  background: rgba(0,0,0,.55); font-size: 14px; color: #dfe6f5; pointer-events: none; text-align: center; max-width: 80%; }
+.sv-top { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left));
+  background: linear-gradient(rgba(0,0,0,.6), transparent); transition: opacity .2s; pointer-events: none; }
+.sv-name { display: flex; flex-direction: column; min-width: 0; flex: 1; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.sv-name b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-name small { font-size: 12.5px; color: #c8d1e4; }
+.swipe-view button { pointer-events: auto; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(15,20,35,.55); color: #fff;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: opacity .2s; }
+.swipe-view button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sv-prev, .sv-next { position: absolute; top: 50%; transform: translateY(-50%); }
+.sv-prev { left: calc(12px + env(safe-area-inset-left)); }
+.sv-next { right: calc(12px + env(safe-area-inset-right)); }
+.swipe-view button:disabled { opacity: 0; pointer-events: none; }
+.sv-dots { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); display: flex;
+  justify-content: center; gap: 8px; transition: opacity .2s; }
+.sv-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.4); cursor: pointer; transition: width .2s, background .2s; }
+.sv-dots i.on { width: 22px; border-radius: 99px; background: #fff; }
+.sv-hint { position: absolute; left: 50%; bottom: calc(40px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  padding: 7px 14px; border-radius: 99px; background: rgba(15,20,35,.7); font-size: 13.5px; white-space: nowrap;
+  pointer-events: none; transition: opacity .5s; }
+.sv-hint.gone { opacity: 0; }
+.swipe-view.bare .sv-top, .swipe-view.bare .sv-dots, .swipe-view.bare .sv-prev, .swipe-view.bare .sv-next { opacity: 0; }
+.swipe-view.bare .sv-top *, .swipe-view.bare button { pointer-events: none; }
+/* Touch screens swipe, so the arrows are only for mouse users. */
+@media (pointer: coarse) { .sv-prev, .sv-next { display: none; } }
+.ring-tile .ring-pic img { cursor: zoom-in; }
+
+/* ---------- Recordings on phones ---------- */
+/* "No recordings" and other notes span the whole list instead of sitting in one narrow column. */
+.clips > :not(.clip) { grid-column: 1 / -1; }
+.ns-head { flex-wrap: wrap; row-gap: 2px; }
+@media (max-width: 760px) {
+  .ns-head .ns-note, .ns-head .tl-note { flex-basis: 100%; order: 3; }
+  .ns-card { width: 150px; }
+  .ns-meta { padding: 6px 8px; font-size: 12.5px; }
+  .ns-strip { margin-bottom: 10px; }
+}

@@ -5,12 +5,10 @@
 }
 :root[data-look="light"] { --s1: #257de0; --s2: #f47230; --s3: #00b894; --st-none: #dfe5ef; }
 
-/* Phones: Who's been | Stats switch at the top of both. Wide screens have a Stats tab instead. */
+/* The old Who's been | Stats | Weather switch is not shown: phones reach Stats and Weather from More. */
 .st-switch { display: none; margin: 0 0 12px; }
 @media (max-width: 760px) {
   nav button.wide-only { display: none; }
-  .st-switch { display: inline-flex; width: 100%; }
-  .st-switch button { flex: 1; }
 }
 
 .st-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }

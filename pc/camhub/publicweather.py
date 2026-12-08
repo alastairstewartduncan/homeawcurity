@@ -271,8 +271,11 @@ def _sky_now(dl):
     return {"words": words, "light": n.get("light"), "since": n.get("since")}
 
 
-def build(hub, settings, now=None):
-    """The public summary: only numbers and words, no ids, pictures or settings."""
+def build(hub, settings, now=None, private=False):
+    """The public summary: only numbers and words, no ids, pictures or settings.
+
+    private=True is the same page inside the app (signed in): every extra reading and every
+    sky time-lapse show, whatever the website is allowed to share."""
     now = now or datetime.datetime.now()
     today = now.date()
     w = getattr(hub, "weather", None)
@@ -361,7 +364,7 @@ def build(hub, settings, now=None):
     ex = getattr(hub, "extras", None)
     if ex is not None:
         try:
-            extras = ex.summary(public_only=True)
+            extras = ex.summary(public_only=not private)
         except Exception:
             log.exception("Couldn't read the extra readings for the website")
     others = []
@@ -400,7 +403,7 @@ def build(hub, settings, now=None):
     sl = getattr(hub, "sky_lapse", None)
     if sl is not None:
         try:
-            skies = sl.public()
+            skies = sl.public(everything=private)
         except Exception:
             log.exception("Couldn't list the sky time-lapses for the website")
     # The garden against the Met Office, rain gauge, garden jobs and on this day (wxinsights.py).
@@ -450,6 +453,7 @@ class PublicWeather:
             cfg.setdefault(k, v)
         self.limiter = Limiter()
         self._cache = (0.0, None)
+        self._station_cache = (0.0, None)
         self._cache_lock = threading.Lock()
         self._loop = None
         self._server = None
@@ -477,10 +481,22 @@ class PublicWeather:
             self._cache = (time.monotonic(), data)
             return data
 
+    def station(self):
+        """The same page for the station view inside the app: noise and forecast always on, every
+        extra reading and sky time-lapse, whatever the website is allowed to share."""
+        with self._cache_lock:
+            at, data = self._station_cache
+            if data is not None and time.monotonic() - at < CACHE_SECONDS:
+                return data
+            data = build(self.hub, {**self.cfg, "noise": True, "forecast": True}, private=True)
+            self._station_cache = (time.monotonic(), data)
+            return data
+
     def forget(self):
         """Drops the cached summary, so a change shows at once."""
         with self._cache_lock:
             self._cache = (0.0, None)
+            self._station_cache = (0.0, None)
 
     def visits_since(self, seconds):
         cut = time.time() - seconds
@@ -495,8 +511,7 @@ class PublicWeather:
         old_port = self._running_port
         self.config.data["public_weather"] = new
         self.config.save()
-        with self._cache_lock:
-            self._cache = (0.0, None)
+        self.forget()
         self.apply(old_port)
         return self.status()
 
@@ -768,3 +783,62 @@ def add_routes(app, hub):
     async def preview():
         """What the website would show, so the Weather tab can preview it before it's switched on."""
         return await asyncio.to_thread(site.summary)
+
+    add_station_routes(app, hub)
+
+
+# The weather website inside the app (Weather tab > Station): the same page and drawings, served
+# from the app's own port behind its sign-in, so it works at home and away whether or not the
+# public website is switched on. The Weather tab shows it in a frame, so these may be framed by
+# the app itself (and nothing else).
+STATION_HEADERS = {"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'"}
+
+
+def add_station_routes(app, hub):
+    from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+
+    site = hub.public_weather
+
+    @app.get("/station")
+    def station_root():
+        return RedirectResponse("/station/")
+
+    @app.get("/station/")
+    def station_page():
+        return FileResponse(os.path.join(STATIC, "index.html"), media_type="text/html",
+                            headers={"Cache-Control": "no-cache", **STATION_HEADERS})
+
+    @app.get("/station/api/weather.json")
+    async def station_data():
+        try:
+            d = await asyncio.to_thread(site.station)
+        except Exception:
+            log.exception("Station view summary failed")
+            return JSONResponse({"error": "The weather log can't be read just now."}, status_code=503,
+                                headers=STATION_HEADERS)
+        return JSONResponse(d, headers={"Cache-Control": "no-store", **STATION_HEADERS})
+
+    @app.get("/station/history.csv")
+    async def station_history():
+        w = getattr(hub, "weather", None)
+        if w is None:
+            return PlainTextResponse("No weather log", status_code=404)
+        text = await asyncio.to_thread(w.history_csv)
+        return Response(text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="weather-history.csv"'})
+
+    @app.get("/station/sky/{date}.{ext}")
+    def station_sky(date: str, ext: str):
+        sl = getattr(hub, "sky_lapse", None)
+        p = sl.public_file(date, "." + ext, everything=True) if sl is not None else None
+        if not p:
+            return Response(status_code=404)
+        return FileResponse(p, media_type="video/mp4" if ext == "mp4" else "image/jpeg",
+                            headers={"Cache-Control": "private, max-age=3600", **STATION_HEADERS})
+
+    @app.get("/station/{name}")
+    def station_asset(name: str):
+        if name not in FILES:
+            return PlainTextResponse("Not found", status_code=404)
+        return FileResponse(os.path.join(STATIC, name), media_type=FILES[name],
+                            headers={"Cache-Control": "no-cache", **STATION_HEADERS})

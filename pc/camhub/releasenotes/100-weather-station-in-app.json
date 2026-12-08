@@ -1,0 +1,9 @@
+{
+  "pr": 100,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Your weather website inside the app",
+  "text": "The Weather tab now opens on Station: the whole weather website, with every chart, the Station core, beer garden, Pint of the day, barbecue outlook, badges, the nightly review and on this day. It works at home and away, even with the public website switched off. Tap Readings for the app's own cards and the settings.",
+  "where": "Weather tab (phone: More › Weather)"
+}

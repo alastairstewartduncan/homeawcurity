@@ -262,11 +262,11 @@
     const cur = S.find(x => x.date === st.sky);
     const grad = (c) => c && c.length ? `<div class="sky-cols" style="background:linear-gradient(90deg,${c.map(esc).join(',')})"></div>` : '';
     return `<section class="card span12 skylapse"><header><h2>${icon('sun', css('--sun'))} The day's sky</h2><p>A time-lapse from first light to last, made each evening</p></header>
-      <video id="sky-video" controls playsinline muted loop preload="metadata" ${cur.picture ? `poster="/sky/${esc(cur.date)}.jpg"` : ''} src="/sky/${esc(cur.date)}.mp4"></video>
+      <video id="sky-video" controls playsinline muted loop preload="metadata" ${cur.picture ? `poster="sky/${esc(cur.date)}.jpg"` : ''} src="sky/${esc(cur.date)}.mp4"></video>
       <p class="sky-txt"><b>${esc(day(cur.date, {weekday: 'long', day: 'numeric', month: 'long'}))}</b> · ${esc(cur.text || '')}</p>
       ${grad(cur.colours)}
       ${S.length > 1 ? `<div class="sky-days" id="sky-days">${S.map(x => `<button data-v="${esc(x.date)}" class="${x.date === st.sky ? 'on' : ''}">
-        ${x.picture ? `<img src="/sky/${esc(x.date)}.jpg" alt="" loading="lazy">` : ''}<span>${esc(day(x.date))}</span>${grad(x.colours)}</button>`).join('')}</div>` : ''}
+        ${x.picture ? `<img src="sky/${esc(x.date)}.jpg" alt="" loading="lazy">` : ''}<span>${esc(day(x.date))}</span>${grad(x.colours)}</button>`).join('')}</div>` : ''}
     </section>`;
   }
 
@@ -914,7 +914,7 @@
   let lastOk = 0;
   async function load() {
     try {
-      const r = await fetch('/api/weather.json', {cache: 'no-store'});
+      const r = await fetch('api/weather.json', {cache: 'no-store'});
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The weather station is not answering.');
       st.data = await r.json();
       lastOk = Date.now();

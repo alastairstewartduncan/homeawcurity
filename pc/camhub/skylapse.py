@@ -496,10 +496,11 @@ class SkyLapse:
 
     # ---- the website --------------------------------------------------------------------
 
-    def public(self):
-        """What the weather website may show: the last few days with a video, when switched on."""
+    def public(self, everything=False):
+        """What the weather website may show: the last few days with a video, when switched on.
+        everything=True is for the station view inside the app, which shows them whatever the website shares."""
         s = self.settings
-        if not s["enabled"] or not s["website"]:
+        if not everything and (not s["enabled"] or not s["website"]):
             return []
         out = []
         for info in self.items(limit=s["website_days"]):
@@ -508,11 +509,11 @@ class SkyLapse:
                                                      "picture", "text")})
         return out
 
-    def public_file(self, date, ext):
+    def public_file(self, date, ext, everything=False):
         """The path of a video or picture the website may serve, or None."""
         if ext not in (".mp4", ".jpg") or not DATE_RE.match(date or ""):
             return None
-        if not any(i["date"] == date for i in self.public()):
+        if not any(i["date"] == date for i in self.public(everything)):
             return None
         p = self.path(date, ext)
         return p if p and os.path.isfile(p) else None

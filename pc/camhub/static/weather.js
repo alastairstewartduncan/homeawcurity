@@ -7,7 +7,7 @@
   const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   const q = (s, el) => el.querySelector(s);
   const qa = (s, el) => [...el.querySelectorAll(s)];
-  const st = {days: 30, device: ''};
+  const st = {days: 30, device: '', view: localStorage.getItem('asd-wx-view') === 'readings' ? 'readings' : 'station'};
   let wx = null, wrap = null;
 
   const hm = (min) => { if (min == null) return '–'; const m = Math.round(min); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
@@ -47,6 +47,9 @@
 
   function render() {
     wrap.innerHTML = '';
+    // Station: the weather website itself (every chart, the Station core, beer garden, badges, barbecue
+    // outlook, review, on this day...), inside the app. Readings: the app's own cards and the settings.
+    if (st.view === 'station') { wrap.append(toolbar(), stationCard()); sizeStation(); return; }
     const garden = h('<div class="wx-garden"></div>');
     const fun = h('<div class="wx-fun"></div>');
     // Garden jobs, the Met Office comparison, rain gauge and on this day (wxmore.js) fill these two.
@@ -61,21 +64,61 @@
   let resizeTimer = null;
   addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (wx && wrap && !$('#tab-weather').classList.contains('hidden')) render(); }, 200);
+    resizeTimer = setTimeout(() => {
+      if (!wx || !wrap || $('#tab-weather').classList.contains('hidden')) return;
+      if (st.view === 'station') sizeStation(); else render();
+    }, 200);
   });
+
+  // ---------- station (the weather website, framed) ----------
+  // The frame is kept between visits to the tab, so the page doesn't start again each time, and
+  // emptied when the tab has been out of sight for a while, so its moving graphics stop using the PC/phone.
+  let station = null, stationOff = null;
+  function stationCard() {
+    if (!station) {
+      station = h(`<div class="card wide wx-station"><iframe title="Weather station" allow="fullscreen"></iframe></div>`);
+      const fr = q('iframe', station);
+      new IntersectionObserver((es) => {
+        const seen = es.some(e => e.isIntersecting);
+        clearTimeout(stationOff);
+        if (seen) { if (!fr.getAttribute('src') || fr.getAttribute('src') === 'about:blank') fr.src = '/station/'; }
+        else stationOff = setTimeout(() => { fr.src = 'about:blank'; }, 30000);
+      }).observe(station);
+    }
+    return station;
+  }
+  function sizeStation() {
+    if (!station) return;
+    const main = document.querySelector('main');
+    const scrolls = main && /auto|scroll/.test(getComputedStyle(main).overflowY) && main.scrollHeight >= main.clientHeight;
+    const hdr = document.querySelector('body > header');
+    const room = scrolls ? main.clientHeight - 24 : innerHeight - (hdr ? hdr.offsetHeight : 0) - 40;
+    q('iframe', station).style.height = Math.max(440, room) + 'px';
+  }
 
   // ---------- period ----------
   function toolbar() {
     const T = wx.temperature || {};
-    const bar = h(`<div class="card wide st-bar">
-      <div><h2>Weather</h2><p class="muted">As your camera and garden sensor see it. Kept on this PC.</p></div>
+    const bar = h(`<div class="card wide st-bar ${st.view === 'station' ? 'wx-bar-station' : ''}">
+      <div><h2>Weather</h2><p class="muted">${st.view === 'station' ? 'Your weather station, as the website shows it, with everything in it.' : 'As your camera and garden sensor see it. Kept on this PC.'}</p></div>
       <div class="st-controls">
-        <div class="seg wx-range" role="group" aria-label="Period">
-          ${[[7, 'Week'], [30, 'Month'], [90, '3 months'], [365, 'Year']].map(([d, l]) => `<button data-d="${d}">${l}</button>`).join('')}
+        <div class="seg wx-view" role="group" aria-label="View">
+          <button data-v="station">Station</button><button data-v="readings">Readings<span class="wx-v-long"> and settings</span></button>
         </div>
-        ${T.sensors && T.sensors.length > 1 ? `<select class="wx-dev" aria-label="Sensor">${T.sensors.map(s =>
+        ${st.view === 'station' ? '<a class="link wx-open" href="/station/" target="_blank" rel="noopener">Open full screen</a>' : ''}
+        ${st.view === 'station' ? '' : `<div class="seg wx-range" role="group" aria-label="Period">
+          ${[[7, 'Week'], [30, 'Month'], [90, '3 months'], [365, 'Year']].map(([d, l]) => `<button data-d="${d}">${l}</button>`).join('')}
+        </div>`}
+        ${st.view !== 'station' && T.sensors && T.sensors.length > 1 ? `<select class="wx-dev" aria-label="Sensor">${T.sensors.map(s =>
           `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>` : ''}
       </div></div>`);
+    qa('.wx-view button', bar).forEach(b => {
+      b.classList.toggle('active', b.dataset.v === st.view);
+      b.addEventListener('click', () => {
+        if (st.view === b.dataset.v) return;
+        st.view = b.dataset.v; localStorage.setItem('asd-wx-view', st.view); render();
+      });
+    });
     qa('.wx-range button', bar).forEach(b => {
       b.classList.toggle('active', +b.dataset.d === st.days);
       b.addEventListener('click', () => { st.days = +b.dataset.d; load(); });

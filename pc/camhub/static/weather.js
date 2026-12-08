@@ -48,7 +48,7 @@
   function render() {
     wrap.innerHTML = '';
     const garden = h('<div class="wx-garden"></div>');
-    wrap.append(toolbar(), nowCard(), reviewCard(), todayCard(), daylightCard(), skyCard(), noiseCard(), tempCard(), garden, settingsCard(), extrasCard(), siteCard());
+    wrap.append(toolbar(), nowCard(), reviewCard(), todayCard(), daylightCard(), skyCard(), lapseCard(), noiseCard(), tempCard(), garden, settingsCard(), extrasCard(), siteCard());
     startNoiseMeter();
     if (window.gardenCardsInto) window.gardenCardsInto(garden);
   }
@@ -395,6 +395,104 @@
     q('.st-table', card).appendChild(h(`<table><thead><tr><th>Day</th><th>Sunshine</th><th>Rain</th><th>Snow falling</th><th>Snow lying</th></tr></thead>
       <tbody>${[...days].reverse().map(d => `<tr><td>${esc(dayLabel(d.day))}</td><td>${d.sun ? hm(d.sun) : '–'}</td><td>${d.rain ? hm(d.rain) : '–'}</td>
         <td>${d.snow ? hm(d.snow) : '–'}</td><td>${d.lying ? hm(d.lying) : '–'}</td></tr>`).join('')}</tbody></table>`));
+    return card;
+  }
+
+  // ---------- sky time-lapse (skylapse.py): the weather camera's daylight as a video each evening ----------
+  const lapse = {data: null, date: ''};
+  const colourStrip = (cols) => cols && cols.length ? `<div class="wx-lapse-cols" aria-hidden="true" style="background:linear-gradient(90deg,${cols.join(',')})"></div>` : '';
+  const lapseDay = (date) => {
+    const t = new Date(), iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (date === iso(t)) return 'Today';
+    t.setDate(t.getDate() - 1); if (date === iso(t)) return 'Yesterday';
+    return dayLabel(date);
+  };
+  function lapseCard() {
+    const card = h(`<div class="card wide wx-lapse"><h2>Sky time-lapse</h2>
+      <p class="muted wx-lapse-sub">The day's sky from first light to last, as a short video made each evening, with the temperature and what the camera saw.</p>
+      <div class="wx-lapse-main"></div><div class="wx-lapse-days"></div><div class="wx-lapse-today hint"></div>
+      <details class="wx-lapse-set"><summary class="muted">Time-lapse settings</summary>
+        <div class="st-row">
+          <label class="check"><input type="checkbox" class="sl-on"> Make a sky time-lapse each day</label>
+          <label class="check">A picture every <select class="sl-every">${[[60, '1 minute'], [90, '90 seconds'], [120, '2 minutes'], [180, '3 minutes'], [300, '5 minutes']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+          <label class="check">Video about <select class="sl-secs">${[10, 15, 20, 30, 45, 60].map(v => `<option value="${v}">${v} seconds</option>`).join('')}</select></label>
+          <label class="check">Keep for <select class="sl-keep">${[[14, '2 weeks'], [30, 'a month'], [60, '2 months'], [180, '6 months'], [365, 'a year']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+        </div>
+        <div class="st-row"><label class="check" style="flex:1">Show the top <input type="range" class="sl-top" min="20" max="100" step="5" style="flex:1"> <b class="sl-topv"></b> of the picture</label></div>
+        <p class="hint">Use this to show only the sky and leave the garden out (it applies from the next video). Pictures are held in memory during the day
+          and the video is written once, about half an hour after dark, so the disk isn't written to all day.</p>
+        <div class="st-row">
+          <label class="check"><input type="checkbox" class="sl-web"> Show these videos on the weather website</label>
+          <label class="check">Last <select class="sl-wdays">${[1, 3, 7, 14, 30].map(v => `<option value="${v}">${v} day${v > 1 ? 's' : ''}</option>`).join('')}</select></label>
+        </div>
+        <p class="hint">Off unless you tick it. When on, anyone with the website's address can watch them, so set the slider above to keep only the sky if the camera sees your garden or a neighbour's.</p>
+      </details></div>`);
+    const main = q('.wx-lapse-main', card), list = q('.wx-lapse-days', card), today = q('.wx-lapse-today', card);
+    const f = {on: q('.sl-on', card), every: q('.sl-every', card), secs: q('.sl-secs', card), keep: q('.sl-keep', card),
+      top: q('.sl-top', card), topv: q('.sl-topv', card), web: q('.sl-web', card), wdays: q('.sl-wdays', card)};
+
+    function play(info) {
+      lapse.date = info.date;
+      main.innerHTML = '';
+      const v = h(`<div class="wx-lapse-player"><video controls playsinline muted loop preload="metadata"></video>
+        <div class="wx-lapse-info"><b></b><span class="muted"></span><a class="sl-dl" download>Download</a></div>${colourStrip(info.colours)}</div>`);
+      const vid = q('video', v), m = encodeURIComponent(info.made || '');
+      if (info.picture) vid.poster = `/api/skylapse/${info.date}/picture.jpg?m=${m}`;
+      vid.src = `/api/skylapse/${info.date}/video?m=${m}`;
+      q('b', v).textContent = lapseDay(info.date) + (info.partial ? ' so far' : '');
+      q('.muted', v).textContent = info.text || '';
+      q('.sl-dl', v).href = `/api/skylapse/${info.date}/video?download=1`;
+      main.append(v);
+      qa('.wx-lapse-day', list).forEach(b => b.classList.toggle('active', b.dataset.d === info.date));
+    }
+
+    function show(d) {
+      lapse.data = d;
+      const s = d.settings || {}, items = (d.items || []).filter(i => i.video);
+      f.on.checked = s.enabled; f.every.value = s.every; f.secs.value = s.seconds; f.keep.value = s.keep_days;
+      f.top.value = s.keep_top; f.topv.textContent = s.keep_top >= 100 ? 'all' : s.keep_top + '%'; f.web.checked = s.website; f.wdays.value = s.website_days;
+      list.innerHTML = '';
+      for (const it of items.slice(0, 30)) {
+        const b = h(`<button class="wx-lapse-day" data-d="${esc(it.date)}"><span class="wx-lapse-thumb"></span><b>${esc(lapseDay(it.date))}${it.partial ? ' so far' : ''}</b>
+          <span class="muted small">${esc(it.from)}–${esc(it.to)}${it.high != null ? ` · ${fmtT(it.high)}` : ''}</span>${colourStrip(it.colours)}</button>`);
+        if (it.picture) q('.wx-lapse-thumb', b).style.backgroundImage = `url('/api/skylapse/${it.date}/picture.jpg?m=${encodeURIComponent(it.made || '')}')`;
+        b.addEventListener('click', () => play(it));
+        list.append(b);
+      }
+      const T = d.today || {};
+      const parts = [];
+      if (d.busy) parts.push(`Making the video… ${Math.round((d.progress || 0) * 100)}%`);
+      else if (!s.enabled) parts.push('Switched off.');
+      else if (T.pictures) parts.push(`Today so far: ${T.pictures} pictures, ${esc(T.from)}–${esc(T.to)}, ${T.megabytes} MB in memory.`);
+      else parts.push(d.window ? `Pictures are taken from ${esc(d.window[0])} to ${esc(d.window[1])}.` : 'Pictures are taken while it\'s light.');
+      if (d.error) parts.push(`⚠ ${esc(d.error)}`);
+      today.innerHTML = `${parts.join(' ')} ${s.enabled && T.pictures >= 2 && !d.busy ? '<button class="link sl-now">Make today\'s so far</button>' : ''}${T.colours && T.colours.length ? colourStrip(T.colours) : ''}`;
+      const now = q('.sl-now', today);
+      if (now) now.addEventListener('click', async () => {
+        try { await api('/api/skylapse/make', {method: 'POST', body: '{}'}); toast('Making today\'s sky time-lapse so far…'); setTimeout(refresh, 2500); }
+        catch (e) { toast(e.message); }
+      });
+      if (!items.length) main.innerHTML = '<p class="muted">The first video appears this evening, about half an hour after dark.</p>';
+      else if (!lapse.date || !items.some(i => i.date === lapse.date)) play(items[0]);
+      else if (!q('video', main)) play(items.find(i => i.date === lapse.date));
+      else qa('.wx-lapse-day', list).forEach(b => b.classList.toggle('active', b.dataset.d === lapse.date));
+      if (d.busy) setTimeout(refresh, 3000);
+    }
+    async function refresh() {
+      if (!card.isConnected) return;
+      try { show(await api('/api/skylapse')); } catch (e) { today.textContent = e.message; }
+    }
+    const save = async () => {
+      try {
+        show(await api('/api/skylapse/settings', {method: 'PUT', body: JSON.stringify({enabled: f.on.checked, every: Number(f.every.value),
+          seconds: Number(f.secs.value), keep_days: Number(f.keep.value), keep_top: Number(f.top.value), website: f.web.checked, website_days: Number(f.wdays.value)})}));
+        toast('Saved');
+      } catch (e) { toast(e.message); }
+    };
+    [f.on, f.every, f.secs, f.keep, f.top, f.web, f.wdays].forEach(x => x.addEventListener('change', save));
+    f.top.addEventListener('input', () => { f.topv.textContent = Number(f.top.value) >= 100 ? 'all' : f.top.value + '%'; });
+    if (lapse.data) show(lapse.data);
+    setTimeout(refresh, 0);      // once the card is on the page
     return card;
   }
 
@@ -796,8 +894,8 @@
   function siteCard() {
     const card = h(`<div class="card wide"><h2>Weather website</h2>
       <p class="hint">A public, read-only page with this weather log: charts, records and trends, for anyone with the address.
-        It only shows numbers (temperature, humidity, daylight, sunshine, rain, snow, noise, sun times and the forecast): never camera
-        pictures, recordings or settings. It runs on its own port, which can't reach anything else on this PC.</p>
+        It only shows numbers (temperature, humidity, daylight, sunshine, rain, snow, noise, sun times and the forecast), plus the sky
+        time-lapse videos if you tick that above: never live pictures, recordings or settings. It runs on its own port, which can't reach anything else on this PC.</p>
       <div class="st-row">
         <label class="check"><input type="checkbox" class="ws-on"> Publish the weather website</label>
         <label class="check">Port <input type="number" class="ws-port num" min="80" max="65535"></label>

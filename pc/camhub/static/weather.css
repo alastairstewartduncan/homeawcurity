@@ -107,3 +107,20 @@
 .wx-a { margin: 0; line-height: 1.55; white-space: pre-line; }
 .wx-rv-set { margin-top: 10px; }
 .wx-rv-set summary { cursor: pointer; color: var(--muted); }
+
+/* Sky time-lapse (skylapse.py) */
+.wx-lapse-sub { margin-top: 0; }
+.wx-lapse-player { max-width: calc(62vh * 16 / 9); margin: 0 auto; }
+.wx-lapse-player video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; display: block; }
+.wx-lapse-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 8px 0 4px; }
+.wx-lapse-info .sl-dl { margin-left: auto; }
+.wx-lapse-cols { height: 8px; border-radius: 4px; margin-top: 6px; }
+.wx-lapse-days { display: flex; gap: 10px; overflow-x: auto; padding: 10px 2px 6px; scroll-snap-type: x proximity; }
+.wx-lapse-day { flex: 0 0 150px; display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px; text-align: left;
+  border-radius: 10px; scroll-snap-align: start; }
+.wx-lapse-day.active { outline: 2px solid var(--accent); }
+.wx-lapse-day .wx-lapse-cols { height: 5px; margin-top: 2px; }
+.wx-lapse-thumb { display: block; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--panel-2) center / cover no-repeat; }
+.wx-lapse-today .wx-lapse-cols { margin-top: 8px; }
+.wx-lapse-set { margin-top: 10px; }
+@media (max-width: 760px) { .wx-lapse-day { flex-basis: 124px; } }

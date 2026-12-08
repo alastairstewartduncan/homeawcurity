@@ -307,3 +307,17 @@ svg circle.sweep { animation: sweep 1.6s cubic-bezier(.2, .8, .2, 1) both; }
   #app > section, #app > .tiles > .tile, #app > .rangebar { opacity: 1 !important; transform: none !important; }
   .tick-track { animation: none; } .aurora i { animation: none; }
 }
+
+/* The day's sky: time-lapse video (skylapse.py) */
+.skylapse h2 { display: flex; align-items: center; gap: 8px; }
+.skylapse h2 svg { width: 22px; height: 22px; }
+.skylapse video { width: 100%; max-width: 1040px; margin: 0 auto; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; display: block; }
+.skylapse .sky-txt { margin: 10px 0 6px; }
+.sky-cols { height: 8px; border-radius: 4px; }
+.sky-days { display: flex; gap: 10px; overflow-x: auto; margin-top: 12px; padding-bottom: 4px; }
+.sky-days button { flex: 0 0 132px; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 12px;
+  border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.sky-days button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sky-days img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.sky-days span { font-size: 13px; }
+.sky-days .sky-cols { height: 5px; }

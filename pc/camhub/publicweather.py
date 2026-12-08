@@ -3,6 +3,8 @@
 It runs on its own port (default 8090), as a separate little web app that only knows four things:
 the page, its own script and style, and one JSON summary of the weather. Nothing else of the
 recorder (cameras, recordings, settings, the login) can be reached through it, whatever is asked.
+The one exception is Ask Alexa's link (/alexa/<key>/ask, alexa.py), when you allow it: it needs
+its own long key, and only answers questions out loud.
 
 What goes out is boiled down on purpose: temperatures, humidity, daylight and darkness, sunshine,
 rain and snow minutes, garden noise in decibels, sunrise and sunset, and (when Your area has a
@@ -636,6 +638,11 @@ def make_app(site):
         for k, v in HEADERS.items():
             resp.headers[k] = v
         return resp
+
+    # Ask Alexa: Voice Monkey reaches this port from the internet, so its links work here too,
+    # when that's allowed (alexa.py checks the key and the setting).
+    from .alexa import add_public_route
+    add_public_route(app, site.hub, "website")
 
     @app.get("/")
     def page():

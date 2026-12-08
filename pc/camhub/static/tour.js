@@ -25,7 +25,7 @@
       where: 'You can see this again any time from Settings, Updates and look.'},
     {icon: 'live', title: 'Live and today', target: ['nav [data-tab="live"]'],
       text: "The Live tab shows each camera, with today's people, cars and parcels at a glance. Drag the picture to turn the camera, and pinch or scroll to zoom."},
-    {icon: 'door', title: 'Doors and windows', target: ['nav [data-tab="doors"]', '#doors-strip'],
+    {icon: 'door', title: 'Doors and windows', target: ['nav [data-tab="doors"]', '#doors-strip', 'nav [data-tab="more"]'],
       text: "Give each door and window sensor a name and you'll see at a glance what's open, get an alert with a photo if one opens while everyone's out, and a \"Post's arrived\" alert from the letterbox.",
       where: () => phone() ? 'Tap the doors strip on the Live tab.' : 'In the Doors tab. You can try it with pretend sensors before yours arrive.'},
     {icon: 'ask', title: 'Ask about anything', target: ['.ask-btn'],
@@ -38,10 +38,10 @@
     {icon: 'car', title: 'Car tax and MOT',
       text: "When a car stops on your drive and its number plate is read, you can see its make, tax and MOT. Open the recording and press Car.",
       where: 'Turn it on in Settings, Car tax and MOT.'},
-    {icon: 'stats', title: 'Stats and reports', target: ['nav [data-tab="stats"]', 'nav [data-tab="seen"]'],
+    {icon: 'stats', title: 'Stats and reports', target: ['nav [data-tab="stats"]', 'nav [data-tab="more"]'],
       text: 'Busiest times, hot spots and system health, with a weekly report on Mondays and a monthly security report you can download as a PDF.',
-      where: () => phone() ? "In Who's been, switch to Stats at the top." : 'In the Stats tab.'},
-    {icon: 'settings', title: 'Settings, light and dark', target: ['nav [data-tab="settings"]'],
+      where: () => phone() ? "Tap More, then Stats." : 'In the Stats tab.'},
+    {icon: 'settings', title: 'Settings, light and dark', target: ['nav [data-tab="settings"]', 'nav [data-tab="more"]'],
       text: 'Settings has a search box now, and the options most people never need are tucked under Advanced. The app goes light or dark with your phone, or pick one in Updates and look.'},
   ];
 

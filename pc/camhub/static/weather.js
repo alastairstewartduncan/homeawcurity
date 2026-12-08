@@ -48,7 +48,7 @@
   function render() {
     wrap.innerHTML = '';
     const garden = h('<div class="wx-garden"></div>');
-    wrap.append(toolbar(), nowCard(), todayCard(), daylightCard(), skyCard(), noiseCard(), tempCard(), garden, settingsCard(), extrasCard(), siteCard());
+    wrap.append(toolbar(), nowCard(), reviewCard(), todayCard(), daylightCard(), skyCard(), noiseCard(), tempCard(), garden, settingsCard(), extrasCard(), siteCard());
     startNoiseMeter();
     if (window.gardenCardsInto) window.gardenCardsInto(garden);
   }
@@ -110,6 +110,122 @@
         <span class="muted small">${N.light == null ? 'Waiting for the camera' : (N.light ? 'Light' : 'Dark') + sinceTxt}</span></div>
       ${items.map(([k, v, sub, cls]) => `<div class="st-tile ${cls || ''}"><span class="muted">${k}</span><b>${esc(v)}</b><span class="muted small">${esc(sub)}</span></div>`).join('')}
     </div>`);
+  }
+
+  // ---------- the nightly AI review, and Ask about the weather (weatherai.py) ----------
+  const rv = {day: '', chat: [], data: null};
+  function reviewCard() {
+    const card = h(`<div class="card wide wx-review"><div class="wx-rv-top"><div><h2>Weather review</h2>
+        <p class="muted wx-rv-sub">Written each night from the log: the day, the week, the month, last year and the season.</p></div>
+        <div class="wx-rv-nav"><button class="icon-btn wx-rv-prev" aria-label="Earlier review">‹</button>
+          <select class="wx-rv-day" aria-label="Review of"></select>
+          <button class="icon-btn wx-rv-next" aria-label="Later review">›</button></div></div>
+      <div class="wx-rv-body"><p class="muted">Loading…</p></div>
+      <h3>Ask about the weather</h3>
+      <div class="wx-ask-log"></div>
+      <form class="wx-ask"><input type="text" maxlength="300" placeholder="Ask about the weather log…" aria-label="Ask about the weather">
+        <button class="primary">Ask</button></form>
+      <div class="as-suggest wx-ask-sug"></div>
+      <details class="wx-rv-set"><summary>Review settings</summary>
+        <div class="st-row">
+          <label class="check"><input type="checkbox" class="wx-rv-on"> Write a review each night at <input type="time" class="wx-rv-time"></label>
+          <label class="check"><input type="checkbox" class="wx-rv-web"> Show it on the weather website</label>
+        </div>
+        <div class="st-row"><label class="check">Written by <select class="wx-rv-src"><option value="">the default AI source</option></select></label>
+          <button class="wx-rv-now">Write yesterday's again now</button></div>
+        <p class="hint">The app works out every number itself and the AI only puts them into words. With no AI source, the app writes a plainer review.
+          Questions need an AI source (the local AI model on this PC works, but can take a minute or two). Reviews aren't sent to your phone;
+          the latest one is shown here and, if ticked, on the weather website (the review only, not your questions).</p>
+      </details></div>`);
+    const body = q('.wx-rv-body', card), sel = q('.wx-rv-day', card);
+    const show = (d) => {
+      rv.data = d;
+      const R = d.review, S = d.settings || {};
+      sel.innerHTML = (d.days || []).map(x => `<option value="${esc(x)}">${esc(dayLabel(x, {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'}))}</option>`).join('');
+      if (R) sel.value = R.day;
+      sel.hidden = !(d.days || []).length;
+      const i = (d.days || []).indexOf(R && R.day);
+      q('.wx-rv-prev', card).disabled = !R || i < 0 || i >= d.days.length - 1;
+      q('.wx-rv-next', card).disabled = !R || i <= 0;
+      if (!R) {
+        body.innerHTML = `<p class="muted">${d.writing ? 'Writing the first review now…' : S.enabled ? `The first review is written tonight at ${esc(S.time)}, once a day of readings is logged.` : 'Nightly reviews are off (Review settings below).'}</p>`;
+      } else {
+        const by = R.by && R.by.model ? `Written by ${esc(R.by.model)}${R.by.seconds ? ` in ${R.by.seconds}s` : ''}` : 'Written by the app (no AI)';
+        body.innerHTML = `<p class="wx-rv-when muted">${esc(dayLabel(R.day, {weekday: 'long', day: 'numeric', month: 'long'}))}</p>
+          ${R.headline ? `<h3 class="wx-rv-head">${esc(R.headline)}</h3>` : ''}
+          <p class="wx-rv-sum">${esc(R.summary)}</p>
+          ${R.points && R.points.length ? `<ul class="wx-rv-pts">${R.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+          ${R.outlook ? `<p class="wx-rv-out"><b>Next:</b> ${esc(R.outlook)}</p>` : ''}
+          <p class="hint">${by}${R.note ? ' · ' + esc(R.note) : ''}</p>`;
+      }
+      q('.wx-rv-on', card).checked = !!S.enabled; q('.wx-rv-time', card).value = S.time || '00:30';
+      q('.wx-rv-web', card).checked = !!S.website;
+      const src = q('.wx-rv-src', card);
+      src.innerHTML = '<option value="">the default AI source</option>' + (d.sources || []).map(x => `<option value="${esc(x.id)}">${esc(x.name)}${x.model ? ' (' + esc(x.model) + ')' : ''}</option>`).join('');
+      src.value = S.source || '';
+      q('.wx-ask-sug', card).innerHTML = (d.suggestions || []).map(x => `<button type="button" class="chip">${esc(x)}</button>`).join('');
+    };
+    const get = async (day) => {
+      rv.day = day || '';
+      try { show(await api('/api/weather/review' + (day ? '?day=' + encodeURIComponent(day) : ''))); }
+      catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+    };
+    sel.addEventListener('change', () => get(sel.value));
+    q('.wx-rv-prev', card).addEventListener('click', () => { const d = rv.data.days, i = d.indexOf(sel.value); if (i < d.length - 1) get(d[i + 1]); });
+    q('.wx-rv-next', card).addEventListener('click', () => { const d = rv.data.days, i = d.indexOf(sel.value); if (i > 0) get(d[i - 1]); });
+    const saveSet = async () => {
+      try {
+        await api('/api/weather/review/settings', {method: 'PUT', body: JSON.stringify({enabled: q('.wx-rv-on', card).checked,
+          time: q('.wx-rv-time', card).value || '00:30', website: q('.wx-rv-web', card).checked, source: q('.wx-rv-src', card).value})});
+        toast('Saved');
+      } catch (e) { toast(e.message); }
+    };
+    qa('.wx-rv-on, .wx-rv-time, .wx-rv-web, .wx-rv-src', card).forEach(x => x.addEventListener('change', saveSet));
+    q('.wx-rv-now', card).addEventListener('click', async (e) => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Writing… (the AI can take a few minutes)';
+      try {
+        await api('/api/weather/review/write', {method: 'POST', body: '{}'});
+        for (let i = 0; i < 400; i++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const d = await api('/api/weather/review');
+          if (!d.writing) { if (b.isConnected) show(d); toast('Review written'); break; }
+        }
+      } catch (er) { toast(er.message); }
+      b.disabled = false; b.textContent = "Write yesterday's again now";
+    });
+    // Questions: each one is a job, polled until the model has answered.
+    const logEl = q('.wx-ask-log', card), form = q('.wx-ask', card), input = q('input', form);
+    const paint = () => {
+      logEl.innerHTML = rv.chat.map(c => `<div class="wx-qa"><p class="wx-q">${esc(c.q)}</p>
+        <p class="wx-a ${c.a == null ? 'muted' : ''}">${c.a == null ? `Thinking… ${c.waited ? c.waited + 's' : ''}` : esc(c.a)}</p>
+        ${c.by ? `<p class="hint">${esc(c.by)}</p>` : ''}</div>`).join('');
+    };
+    const ask = async (text) => {
+      text = (text || '').trim(); if (!text) return;
+      const item = {q: text, a: null};
+      const history = rv.chat.filter(c => c.a && !c.error).slice(-3).map(c => ({q: c.q, a: c.a}));
+      rv.chat.push(item); rv.chat = rv.chat.slice(-6); paint(); input.value = '';
+      try {
+        const {id} = await api('/api/weather/ask', {method: 'POST', body: JSON.stringify({q: text, history})});
+        for (;;) {
+          await new Promise(r => setTimeout(r, 1500));
+          const j = await api('/api/weather/ask/' + id);
+          item.waited = j.waited;
+          if (j.done) {
+            if (j.error) { item.a = j.error; item.error = true; } else { item.a = j.answer; item.by = j.by && j.by.model ? `Answered by ${j.by.model} in ${j.seconds}s` : ''; }
+            break;
+          }
+          rv.paint();
+        }
+      } catch (e) { item.a = e.message; item.error = true; }
+      rv.paint();
+    };
+    rv.paint = paint;
+    form.addEventListener('submit', (e) => { e.preventDefault(); ask(input.value); });
+    q('.wx-ask-sug', card).addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (b) ask(b.textContent); });
+    paint();
+    get(rv.day);
+    return card;
   }
 
   // ---------- today's strip: light and dark through the day ----------

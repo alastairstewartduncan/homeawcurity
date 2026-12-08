@@ -233,6 +233,16 @@
       <ul class="notes">${d.insights.map(n => `<li>${icon(n.icon, css(col[n.icon] || '--accent'))}<span>${esc(n.text)}</span></li>`).join('')}</ul></section>`;
   }
 
+  // Last night's review, written each night from the log (by the AI when the station has one).
+  function reviewCard(d) {
+    const R = d.review; if (!R || !R.summary) return '';
+    return `<section class="card span12 review"><header><h2>${icon('calendar', css('--accent'))} Yesterday's weather</h2><p>${esc(day(R.day, {weekday: 'long', day: 'numeric', month: 'long'}))} · written overnight from the station's log</p></header>
+      ${R.headline ? `<h3 class="rv-head">${esc(R.headline)}</h3>` : ''}
+      <p class="rv-sum">${esc(R.summary)}</p>
+      ${R.points && R.points.length ? `<ul class="rv-pts">${R.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+      ${R.outlook ? `<p class="rv-out"><b>Next:</b> ${esc(R.outlook)}</p>` : ''}</section>`;
+  }
+
   function warnings(d) {
     if (!d.warnings || !d.warnings.length) return '';
     return `<div class="warnings">${d.warnings.map(w => `<div class="warn ${/red|amber/i.test(w.level) ? 'red' : ''}">${icon('warn')}<span>${esc(w.title)}</span></div>`).join('')}</div>`;
@@ -817,7 +827,7 @@
     $('#about').textContent = d.site.about || '';
     const T = d.temperature, has = d.has || {};
     const extraCharts = (d.extras || []).filter(x => x.h48 && x.h48.length > 2);
-    app.innerHTML = `${warnings(d)}${hero(d)}${tiles(d)}${pubCard(d)}${notes(d)}
+    app.innerHTML = `${warnings(d)}${hero(d)}${tiles(d)}${reviewCard(d)}${pubCard(d)}${notes(d)}
       ${has.temperature ? `<section class="card span8"><header><h2>Last 48 hours</h2><p>Temperature${T.sensor ? ' · ' + esc(T.sensor) : ''}, every half hour</p></header><div class="chart" id="c-48"></div></section>` : ''}
       <section class="card span4"><header><h2>Today, round the clock</h2><p>Hover for times</p></header><div class="chart" id="c-ring"></div></section>
       ${T.h48 && T.h48.some(p => p[2] != null) ? `<section class="card span12"><header><h2>Humidity</h2><p>Last 48 hours</p></header><div class="chart" id="c-hum"></div></section>` : ''}

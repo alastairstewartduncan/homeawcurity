@@ -1,0 +1,9 @@
+{
+  "pr": 89,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "new",
+  "title": "Nightly AI weather review, and Ask about the weather",
+  "text": "Each night the app looks back at the day against the day before, the last week and month, the same time last year and the season so far, and writes it up as a short review. You can ask questions about the whole weather log too, such as how this autumn compares with last. The latest review also appears on the weather website.",
+  "where": "Weather tab › Weather review"
+}

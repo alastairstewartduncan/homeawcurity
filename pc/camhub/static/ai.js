@@ -488,7 +488,7 @@ function openSourceEditor(card, s, presetKind) {
     const done = busy(ev.target, 'Testing…');
     out.classList.remove('hidden'); out.textContent = 'Asking the AI to reply…';
     try { const r = await api('/api/ai/sources/test', {method: 'POST', body: JSON.stringify(body())});
-      out.textContent = `It works. ${r.model ? (r.auto ? 'It chose the model ' : 'Model ') + r.model + '. ' : ''}The AI replied: "${r.reply}"`; }
+      out.textContent = `It works. ${r.replaced ? `${r.replaced} has been retired by the service, so it used ${r.model} instead. Clear the Model box (or pick ${r.model}) and Save. ` : ''}${r.model && !r.replaced ? (r.auto ? 'It chose the model ' : 'Model ') + r.model + '. ' : ''}The AI replied: "${r.reply}"`; }
     catch (e) { out.textContent = e.message; }
     done();
   });

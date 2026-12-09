@@ -142,8 +142,10 @@ def add_ai_routes(app, hub):
                 ai.chat, src, "", "Reply with the single word: ready", (), model, 50, None, "Testing")
         except ai.AIError as e:
             raise ai_error(e)
-        return {"ok": True, "reply": text[:200], "model": model,
-                "auto": not (src.get("model") or ai.KINDS[src["kind"]]["model"])}
+        used = ai.resolve_model(src, model)
+        return {"ok": True, "reply": text[:200], "model": used,
+                "auto": not (src.get("model") or ai.KINDS[src["kind"]]["model"]),
+                "replaced": model if used != model else ""}
 
     @app.post("/api/ai/ask-source")
     async def save_ask_source(request: Request):

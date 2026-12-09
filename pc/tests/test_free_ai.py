@@ -53,6 +53,9 @@ class Fake:
                 fake.requests.append(("POST", self.path, self._key(), body))
                 if self._key() == "used-up":
                     return self._json({"error": {"message": "Resource has been exhausted"}}, 429)
+                if "gemini-2.0-flash:" in self.path:
+                    return self._json({"error": {"message": "This model models/gemini-2.0-flash is no longer "
+                                                            "available."}}, 404)
                 if ":generateContent" in self.path:
                     return self._json({"candidates": [{"content": {"parts": [
                         {"text": "thinking about it", "thought": True}, {"text": "ready"}]}}],
@@ -184,3 +187,18 @@ def test_ai_tab_free_sources_backup_and_ask_ai(tmp_path, fake):
     client.delete("/api/ai/sources/" + g["id"])
     saved = json.loads(cfg_path.read_text())["ai"]
     assert saved["ask_source"] == "" and saved["sources"][0]["backup"] == ""
+
+
+def test_retired_model_switches_to_a_current_one(fake):
+    src = {"id": "g", "name": "Gemini", "kind": "gemini", "base_url": fake.url, "api_key": "AIzaGood",
+           "model": "gemini-2.0-flash"}
+    assert ai.chat(src, "", "hi") == "ready"
+    assert fake.requests[-1][1].startswith("/models/gemini-3.5-flash-lite:")
+    # Next time it goes straight to the current model.
+    assert ai.resolve_model(src) == "gemini-3.5-flash-lite"
+    ai._retired.clear()
+
+
+def test_paid_services_pick_current_models():
+    assert ai.pick_model("openai", ["gpt-4o-mini", "gpt-5-mini", "gpt-5.2-mini", "gpt-5.2-mini-tts", "gpt-5"]) == "gpt-5.2-mini"
+    assert ai.pick_model("anthropic", ["claude-haiku-4-5", "claude-haiku-5-5", "claude-opus-5-5"]) == "claude-haiku-5-5"

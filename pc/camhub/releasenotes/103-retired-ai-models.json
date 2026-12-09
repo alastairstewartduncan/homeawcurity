@@ -1,0 +1,9 @@
+{
+  "pr": 103,
+  "version": "next",
+  "date": "2026-12-08",
+  "kind": "fix",
+  "title": "Old AI model names no longer break AI",
+  "text": "When an AI service retires a model (Google switched off gemini-2.0-flash), the app now picks a current model from that service by itself and carries on, and Test tells you which one it used. Gemini and OpenAI no longer suggest old model names: leave Model blank to have a current one chosen for you.",
+  "where": "AI tab › AI sources"
+}

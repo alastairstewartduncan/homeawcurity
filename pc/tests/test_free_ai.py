@@ -35,7 +35,20 @@ class Fake:
             def _key(self):
                 return self.headers.get("x-goog-api-key") or (self.headers.get("Authorization") or "")[7:]
 
+            def _blocked(self):
+                # Like Cloudflare in front of Groq: Python's default name is turned away.
+                if (self.headers.get("User-Agent") or "").startswith("Python-urllib"):
+                    data = b"error code: 1010"
+                    self.send_response(403)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return True
+                return False
+
             def do_GET(self):
+                if self._blocked():
+                    return
                 fake.requests.append(("GET", self.path, self._key(), None))
                 if self.path.startswith("/models?"):
                     names = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite",
@@ -50,6 +63,8 @@ class Fake:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self._blocked():
+                    return
                 fake.requests.append(("POST", self.path, self._key(), body))
                 if self._key() == "used-up":
                     return self._json({"error": {"message": "Resource has been exhausted"}}, 429)
@@ -202,3 +217,13 @@ def test_retired_model_switches_to_a_current_one(fake):
 def test_paid_services_pick_current_models():
     assert ai.pick_model("openai", ["gpt-4o-mini", "gpt-5-mini", "gpt-5.2-mini", "gpt-5.2-mini-tts", "gpt-5"]) == "gpt-5.2-mini"
     assert ai.pick_model("anthropic", ["claude-haiku-4-5", "claude-haiku-5-5", "claude-opus-5-5"]) == "claude-haiku-5-5"
+
+
+def test_firewall_block_is_not_blamed_on_the_key(fake, monkeypatch):
+    src = {"id": "q", "name": "Groq", "kind": "groq", "base_url": fake.url, "api_key": "gsk"}
+    assert ai.chat(src, "", "hi") == "ready"             # our own User-Agent gets through
+    monkeypatch.setattr(ai, "_agent", lambda: "Python-urllib/3.13")
+    ai._auto.clear()
+    with pytest.raises(ai.AIError) as e:
+        ai.chat(dict(src, model="qwen/qwen3.8-27b"), "", "hi")
+    assert "Cloudflare" in str(e.value) and "isn't your key" in str(e.value)

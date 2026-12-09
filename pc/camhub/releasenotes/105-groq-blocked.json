@@ -1,0 +1,9 @@
+{
+  "pr": 105,
+  "version": "next",
+  "date": "2026-12-09",
+  "kind": "fix",
+  "title": "Groq and other services no longer refuse the app",
+  "text": "Groq turned the app away with \"error code: 1010\", which looked like a bad key. The app now tells AI services its name, which fixes that, and if a service's firewall ever blocks it again the message says so instead of blaming your key.",
+  "where": "AI tab › AI sources"
+}

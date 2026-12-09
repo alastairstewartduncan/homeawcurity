@@ -81,8 +81,8 @@ def test_public_app_shows_only_the_weather(tmp_path):
     assert len(site.visits) == 1
 
 
-def test_station_view_inside_the_app(tmp_path):
-    """Weather tab > Station: the website's page and data from the app's own port, framed only by the app."""
+def test_full_weather_for_the_app(tmp_path):
+    """The Weather tab's own cards read everything the website shows, with noise and forecast on."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -92,19 +92,10 @@ def test_station_view_inside_the_app(tmp_path):
     hub.weather = FakeWeather()
     hub.public_weather = pw.PublicWeather(hub)
     app = FastAPI()
-    pw.add_station_routes(app, hub)
-    c = TestClient(app)
-    r = c.get("/station/")
-    assert r.status_code == 200 and r.headers["X-Frame-Options"] == "SAMEORIGIN"
-    assert "frame-ancestors 'self'" in r.headers["Content-Security-Policy"]
-    # Every file the page asks for is relative, so it loads from /station/ as well as from the website's /.
-    assert 'src="/' not in r.text and 'href="/' not in r.text
-    for name in ("site.js", "site.css", "more.js", "fun.js", "fun.css", "pint.js", "pint.css", "logo.svg"):
-        assert c.get("/station/" + name).status_code == 200, name
-    assert c.get("/station/config.json").status_code == 404
-    d = c.get("/station/api/weather.json").json()
+    pw.add_routes(app, hub)
+    d = TestClient(app).get("/api/weather/full").json()
     assert d["temperature"]["now"]["temperature"] == 3.2 and d["daylight"]["now"]["words"] == "Sunny"
-    assert c.get("/station/sky/2026-12-08.mp4").status_code == 404
+    assert "insights" in d and "pub" in d and "forecast" in d
 
 
 def test_insights():

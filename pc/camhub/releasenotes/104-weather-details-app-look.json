@@ -1,0 +1,9 @@
+{
+  "pr": 104,
+  "version": "next",
+  "date": "2026-12-09",
+  "kind": "better",
+  "title": "Weather tab: everything from the website, in the app's own look",
+  "text": "The website view has gone from the Weather tab, and the settings are back. Instead, the details the website shows now sit in the tab as normal app cards: weather warnings, worth knowing, the next day's forecast and its charts, the beer garden forecast, Pint of the day, today round the clock, humidity, your extra readings, hour by hour, a typical day, how warm how often, warm and damp, month totals, the year at a glance and the noise clock.",
+  "where": "Weather tab (phone: More › Weather)"
+}

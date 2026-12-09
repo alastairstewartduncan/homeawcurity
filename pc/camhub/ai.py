@@ -186,14 +186,28 @@ class AIError(Exception):
         self.busy = busy
 
 
+def _agent():
+    try:
+        from . import __version__ as v
+    except Exception:
+        v = "dev"
+    return f"ASD-Home-Security/{v}"
+
+
+# Some services sit behind Cloudflare, which turns away Python's own "Python-urllib" name with a
+# 403 "error code: 1010" before the request reaches the service (Groq does). So say who we are.
+def _headers(extra):
+    return {"User-Agent": _agent(), "Accept": "application/json", **extra}
+
+
 def _post(url, body, headers, timeout=TIMEOUT):
     req = urllib.request.Request(url, data=json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json", **headers})
+                                 headers=_headers({"Content-Type": "application/json", **headers}))
     return _send(req, timeout)
 
 
 def _get(url, headers, timeout=20):
-    return _send(urllib.request.Request(url, headers=headers), timeout)
+    return _send(urllib.request.Request(url, headers=_headers(headers)), timeout)
 
 
 def _send(req, timeout):
@@ -208,6 +222,10 @@ def _send(req, timeout):
             msg = (err.get("message") if isinstance(err, dict) else err) or j.get("message") or text
         except ValueError:
             msg = text
+        if e.code == 403 and ("1010" in str(msg) or "1020" in str(msg) or "cloudflare" in str(msg).lower()):
+            raise AIError(f"The service's firewall (Cloudflare) turned the request away ({e.code}: {str(msg)[:80]}). "
+                          "This isn't your key. Try again after updating the app; if it keeps happening, "
+                          "the service may be blocking your internet connection.")
         if e.code in (401, 403):
             raise AIError(f"The AI service didn't accept the API key ({e.code}): {str(msg)[:200]}")
         if e.code == 404:

@@ -1,6 +1,6 @@
 {
   "pr": 103,
-  "version": "next",
+  "version": "1.0.267",
   "date": "2026-12-08",
   "kind": "fix",
   "title": "Old AI model names no longer break AI",

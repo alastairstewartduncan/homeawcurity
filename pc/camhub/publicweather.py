@@ -482,7 +482,7 @@ class PublicWeather:
             return data
 
     def station(self):
-        """The same page for the station view inside the app: noise and forecast always on, every
+        """The same summary for the Weather tab's own cards: noise and forecast always on, every
         extra reading and sky time-lapse, whatever the website is allowed to share."""
         with self._cache_lock:
             at, data = self._station_cache
@@ -757,6 +757,7 @@ def make_app(site):
 
 def add_routes(app, hub):
     from fastapi import HTTPException, Request
+    from fastapi.responses import JSONResponse
 
     site = hub.public_weather
 
@@ -784,61 +785,9 @@ def add_routes(app, hub):
         """What the website would show, so the Weather tab can preview it before it's switched on."""
         return await asyncio.to_thread(site.summary)
 
-    add_station_routes(app, hub)
+    @app.get("/api/weather/full")
+    async def full():
+        """Everything the website shows, for the Weather tab's own cards (wxsite.js): noise and forecast
+        always on, every extra reading and sky time-lapse, whatever the website is allowed to share."""
+        return JSONResponse(await asyncio.to_thread(site.station), headers={"Cache-Control": "no-store"})
 
-
-# The weather website inside the app (Weather tab > Station): the same page and drawings, served
-# from the app's own port behind its sign-in, so it works at home and away whether or not the
-# public website is switched on. The Weather tab shows it in a frame, so these may be framed by
-# the app itself (and nothing else).
-STATION_HEADERS = {"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'"}
-
-
-def add_station_routes(app, hub):
-    from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
-
-    site = hub.public_weather
-
-    @app.get("/station")
-    def station_root():
-        return RedirectResponse("/station/")
-
-    @app.get("/station/")
-    def station_page():
-        return FileResponse(os.path.join(STATIC, "index.html"), media_type="text/html",
-                            headers={"Cache-Control": "no-cache", **STATION_HEADERS})
-
-    @app.get("/station/api/weather.json")
-    async def station_data():
-        try:
-            d = await asyncio.to_thread(site.station)
-        except Exception:
-            log.exception("Station view summary failed")
-            return JSONResponse({"error": "The weather log can't be read just now."}, status_code=503,
-                                headers=STATION_HEADERS)
-        return JSONResponse(d, headers={"Cache-Control": "no-store", **STATION_HEADERS})
-
-    @app.get("/station/history.csv")
-    async def station_history():
-        w = getattr(hub, "weather", None)
-        if w is None:
-            return PlainTextResponse("No weather log", status_code=404)
-        text = await asyncio.to_thread(w.history_csv)
-        return Response(text, media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="weather-history.csv"'})
-
-    @app.get("/station/sky/{date}.{ext}")
-    def station_sky(date: str, ext: str):
-        sl = getattr(hub, "sky_lapse", None)
-        p = sl.public_file(date, "." + ext, everything=True) if sl is not None else None
-        if not p:
-            return Response(status_code=404)
-        return FileResponse(p, media_type="video/mp4" if ext == "mp4" else "image/jpeg",
-                            headers={"Cache-Control": "private, max-age=3600", **STATION_HEADERS})
-
-    @app.get("/station/{name}")
-    def station_asset(name: str):
-        if name not in FILES:
-            return PlainTextResponse("Not found", status_code=404)
-        return FileResponse(os.path.join(STATIC, name), media_type=FILES[name],
-                            headers={"Cache-Control": "no-cache", **STATION_HEADERS})

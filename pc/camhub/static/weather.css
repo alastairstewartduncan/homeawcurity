@@ -124,19 +124,3 @@
 .wx-lapse-today .wx-lapse-cols { margin-top: 8px; }
 .wx-lapse-set { margin-top: 10px; }
 @media (max-width: 760px) { .wx-lapse-day { flex-basis: 124px; } }
-
-/* Station: the weather website inside the tab, filling the screen below the bar. */
-.wx-station { padding: 0; overflow: hidden; background: #060b1d; border-radius: 14px; }
-.wx-station iframe { display: block; width: 100%; height: 70vh; border: 0; background: #060b1d; }
-.st-controls .wx-open { white-space: nowrap; }
-html.in-app .wx-open { display: none; }
-@media (max-width: 760px) {
-  .wx-open { display: none; }
-  .wx-station { border-radius: 12px; margin-left: -4px; margin-right: -4px; }
-  .st-bar .wx-view { width: 100%; display: flex; }
-  .st-bar .wx-view button { flex: 1; padding: 7px 10px; }
-  .wx-v-long { display: none; }
-  .st-bar.wx-bar-station { padding: 10px 12px; gap: 8px; }
-  .st-bar.wx-bar-station h2 { font-size: 17px; }
-  .st-bar.wx-bar-station p { display: none; }
-}

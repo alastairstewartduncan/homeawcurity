@@ -1,0 +1,102 @@
+/* The weather website's extra details in the app's own cards (wxsite.js). The chart code is shared with
+   the website, so its colour names are given here in the app's look. */
+:root { --text2: var(--muted); --text3: var(--muted); --grid: color-mix(in srgb, var(--line) 80%, transparent); --card-solid: var(--panel);
+  --sun: #f5b82e; --rain: #4da3ff; --snow: #9fc0f2; --light: #e8b941; --dark: #3c4f8f; --noise: #9887ef; --hum: #12b39a; --extra: #e24d8b;
+  --good: #22a447; --bad: #e25555; }
+:root[data-look="light"] { --sun: #e09a00; --rain: #257de0; --snow: #6f8fc4; --light: #e0a800; --dark: #3a4a7a; --noise: #6a4ce2; --hum: #00a383;
+  --extra: #d9578f; --good: #138a2c; --bad: #d63c3c; }
+
+.wx-site { display: contents; }
+.wxs-card { min-width: 0; }
+.wxs-card > header { position: static; z-index: auto; height: auto; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; display: flex; align-items: baseline; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.wxs-card > header h2 { margin: 0; }
+.wxs-card > header p { margin: 0; font-size: 13px; color: var(--muted); }
+.wxs-card h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 12px 0 6px; }
+.wxs-card .small { font-size: 12px; }
+
+/* charts */
+.wxs-card .chart { position: relative; width: 100%; }
+.wxs-card .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.wxs-card .axis text, .wxs-card .lbl { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.wxs-card .grid line { stroke: var(--grid); }
+.wxs-card .zero { stroke: var(--rain); stroke-dasharray: 3 4; opacity: .7; }
+.wxs-card .hit { fill: transparent; cursor: crosshair; }
+.wxs-card .xh { stroke: var(--muted); stroke-width: 1; pointer-events: none; }
+.wxs-card .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+.wxs-card .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.wxs-card .empty { color: var(--muted); padding: 20px 0; text-align: center; margin: 0; }
+.wxs-card .multi { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 900px) { .wxs-card .multi { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wxs-card .multi svg { display: block; width: 100%; height: auto; }
+.wxs-card .fc-t { margin-bottom: 10px; }
+.wxs-card .nz-today { margin-bottom: 14px; }
+.wxs-tip b { font-variant-numeric: tabular-nums; }
+.wxs-tip .t { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+svg rect.grow { transform-box: fill-box; transform-origin: 50% 100%; animation: wxs-grow .7s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes wxs-grow { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+
+/* warnings, worth knowing, forecast */
+.wxs-warn { padding: 10px; }
+.wxs-card .warnings { display: grid; gap: 8px; }
+.wxs-card .warn { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 10px; background: rgba(210, 142, 5, .16);
+  border: 1px solid rgba(210, 142, 5, .4); font-size: 14px; }
+.wxs-card .warn.red { background: rgba(235, 98, 99, .16); border-color: rgba(235, 98, 99, .45); }
+.wxs-card .warn svg { width: 20px; height: 20px; flex: none; }
+.wxs-card .notes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+.wxs-card .notes li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); font-size: 14px; }
+.wxs-card .notes li svg { flex: 0 0 26px; width: 26px; height: 26px; padding: 4px; border-radius: 8px; background: var(--panel); }
+.wxs-card .fc { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.wxs-card .fc > div { flex: 0 0 62px; text-align: center; padding: 8px 4px; border-radius: 10px; background: var(--panel-2); font-size: 12px; }
+.wxs-card .fc b { display: block; font-size: 17px; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.wxs-card .fc svg { width: 14px; height: 14px; vertical-align: -2px; }
+
+/* beer garden */
+.wxs-card .pub-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .wxs-card .pub-grid { grid-template-columns: 1fr; } }
+.wxs-card .pub-score { display: flex; gap: 14px; align-items: center; }
+.wxs-card .pint { width: 96px; flex: none; }
+.wxs-card .bub { animation: wxs-bub 2.6s linear infinite; }
+@keyframes wxs-bub { from { transform: translateY(0); opacity: .8; } to { transform: translateY(-140px); opacity: 0; } }
+.wxs-card .pub-num { font-size: 46px; font-weight: 700; line-height: 1; color: var(--sun); font-variant-numeric: tabular-nums; }
+.wxs-card .pub-num small { font-size: 18px; color: var(--muted); font-weight: 500; }
+.wxs-card .pub-word { font-size: 17px; font-weight: 600; margin: 4px 0 8px; }
+.wxs-card .why { display: flex; flex-wrap: wrap; gap: 6px; }
+.wxs-card .why .w { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--panel-2); }
+.wxs-card .why .pos { background: color-mix(in srgb, var(--good) 20%, transparent); } .wxs-card .why .neg { background: color-mix(in srgb, var(--bad) 20%, transparent); }
+.wxs-card .where { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--sun) 12%, transparent); }
+.wxs-card .where .big { font-size: 26px; }
+.wxs-card .where b { display: block; font-size: 16px; }
+.wxs-card .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wxs-card .chip { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border-radius: 999px; background: var(--panel-2); font-size: 13px; }
+.wxs-card .pub-fridge svg { width: 100%; height: auto; display: block; margin-top: 4px; }
+.wxs-card .pub-fridge h3 { font-size: 15px; color: var(--text); }
+.wxs-card .style b { display: block; font-size: 15px; color: var(--sun); margin: 6px 0 2px; }
+.wxs-card .style span { font-size: 13px; }
+.wxs-card .tipline { margin-top: 10px; font-size: 13px; padding: 8px 12px; border-radius: 10px; background: var(--panel-2); }
+.wxs-card .hrs-h { margin-top: 16px; }
+.wxs-card .hrs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; height: 90px; align-items: end; }
+.wxs-card .hrs > div { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.wxs-card .hrs i { width: 100%; border-radius: 5px 5px 2px 2px; display: block; }
+.wxs-card .hrs span { font-size: 11px; color: var(--muted); }
+
+/* pint of the day */
+.wxs-card .pd-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, .9fr); gap: 20px; align-items: start; }
+.wxs-card .pd-grid.two { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr); }
+@media (max-width: 1000px) { .wxs-card .pd-grid, .wxs-card .pd-grid.two { grid-template-columns: 1fr; } }
+.wxs-card .pd-hero { display: flex; gap: 16px; align-items: center; }
+.wxs-card .pd-glass { width: 80px; flex: none; }
+.wxs-card .pd-name { font-size: 24px; font-weight: 700; line-height: 1.15; }
+.wxs-card .pd-style { color: var(--sun); font-weight: 600; margin-top: 4px; }
+.wxs-card .pd-why { margin: 8px 0 0; color: var(--muted); }
+.wxs-card .pd-facts { display: grid; gap: 8px; }
+.wxs-card .pd-fact { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: 10px; background: var(--panel-2); }
+.wxs-card .pd-fact > span { font-size: 18px; line-height: 1; }
+.wxs-card .pd-fact div { display: flex; flex-direction: column; font-size: 14px; }
+.wxs-card .pd-fact div span { color: var(--muted); }
+.wxs-card .pd-stock h3 { margin-top: 0; }
+.wxs-card .pd-stock ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.wxs-card .pd-stock li { display: grid; grid-template-columns: 1fr auto 2.2em; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--panel-2); font-size: 14px; }
+.wxs-card .pd-stock li b { text-align: right; }
+.wxs-card .pd-bub { fill: #fff6d6; opacity: .75; animation: wxs-pd 2.6s linear infinite; }
+@keyframes wxs-pd { from { transform: translateY(0); opacity: .8; } to { transform: translateY(-90px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wxs-card .bub, .wxs-card .pd-bub, svg rect.grow { animation: none; } }

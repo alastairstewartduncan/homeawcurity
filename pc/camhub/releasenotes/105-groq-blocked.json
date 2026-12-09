@@ -1,6 +1,6 @@
 {
   "pr": 105,
-  "version": "next",
+  "version": "1.0.272",
   "date": "2026-12-09",
   "kind": "fix",
   "title": "Groq and other services no longer refuse the app",

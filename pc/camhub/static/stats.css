@@ -122,3 +122,15 @@ button.small { padding: 4px 10px; font-size: 13px; }
 /* Monthly report */
 .mr-month { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); }
 .mr-dl { font-size: 13px; }
+/* Garden graph: Day / Week / Month / Year, and ‹ › to step back through earlier ones */
+.st-garden .cl-ctl { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.st-garden .cl-nav { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.st-garden .cl-nav .cl-back, .st-garden .cl-nav .cl-fwd { min-width: 34px; padding: 4px 8px; font-size: 16px; line-height: 1; }
+.st-garden .cl-nav button:disabled { opacity: .35; cursor: default; }
+.st-garden .cl-when { color: var(--muted); min-width: 9em; text-align: center; white-space: nowrap; }
+.st-chart .band { fill: var(--s1); fill-opacity: .18; stroke: none; }
+@media (max-width: 760px) {
+  .st-garden .cl-ctl { align-items: stretch; width: 100%; }
+  .st-garden .cl-range { width: 100%; } .st-garden .cl-range button { flex: 1; }
+  .st-garden .cl-nav { justify-content: space-between; }
+}

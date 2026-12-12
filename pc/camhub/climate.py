@@ -1,7 +1,8 @@
 """Garden temperature and humidity, from Sonoff switches that have a sensor (such as the TH16).
 
 Every 5 minutes each Sonoff in Settings > Smart home is read over the home network (sonoff.py).
-Readings are kept in memory and written to stats/climate.db twice an hour, and kept for a year.
+Readings are kept in memory and written to stats/climate.db every 2 minutes, and kept for ten years
+(about 100,000 small rows a year per sensor), so the graphs can show whole years and compare them.
 
 Frost alert ("climate" in config.json):
   {"frost_alert": true, "frost_below": 2.0,     alert when it drops below this (°C)
@@ -21,7 +22,7 @@ log = logging.getLogger("camhub.climate")
 
 SAMPLE_SECONDS = 300
 FLUSH_SECONDS = 120     # saved to disk every 2 minutes, so a power cut or update loses little
-KEEP_DAYS = 400
+KEEP_DAYS = 3650        # ten years: the graphs go back a day, week, month or year at a time
 WARM_AGAIN = 1.0          # degrees above the frost temperature before the alert clears
 
 SCHEMA = """
@@ -170,35 +171,75 @@ class Climate:
 
     # ---- graphs ----------------------------------------------------------------------------
 
-    def history(self, device, hours=24):
-        """Readings for the graph. Over a day, averaged into half hours to keep it light."""
-        hours = max(1, min(24 * 31, int(hours)))
-        since = int(self.clock()) - hours * 3600
-        step = 1 if hours <= 24 else 1800
+    def history(self, device, hours=24, end=None):
+        """Readings for the graph over `hours` up to `end` (a time; now when left out).
+        A day shows every reading, a week or month half-hour averages, and anything longer one point
+        a day with that day's low and high ("lo", "hi"), so a whole year stays light."""
+        hours = max(1, min(24 * 366, int(hours)))
+        now = int(self.clock())
+        end = now if not end else min(now, int(end))
+        since = end - hours * 3600
+        daily = hours > 24 * 32
         with self._lock:
-            rows = self.db.execute(
-                "SELECT (t / ?) * ? AS b, AVG(temperature), AVG(humidity), MIN(temperature), MAX(temperature) "
-                "FROM climate WHERE device = ? AND t >= ? GROUP BY b ORDER BY b",
-                (step, step, device, since)).fetchall()
-            pend = [r for r in self._buffer if r[1] == device and r[0] >= since]
-        pts = [{"t": r[0], "temperature": _r(r[1]), "humidity": _r(r[2], 0)} for r in rows]
-        pts += [{"t": r[0], "temperature": _r(r[2]), "humidity": _r(r[3], 0)} for r in pend]
-        temps = [p["temperature"] for p in pts if p["temperature"] is not None]
-        return {"points": pts, "min": min(temps) if temps else None, "max": max(temps) if temps else None}
+            if daily:
+                rows = self.db.execute(
+                    "SELECT date(t, 'unixepoch', 'localtime') AS d, AVG(temperature), AVG(humidity), MIN(temperature), "
+                    "MAX(temperature) FROM climate WHERE device = ? AND t >= ? AND t <= ? GROUP BY d ORDER BY d",
+                    (device, since, end)).fetchall()
+            else:
+                step = 1 if hours <= 24 else 1800
+                rows = self.db.execute(
+                    "SELECT (t / ?) * ? AS b, AVG(temperature), AVG(humidity), MIN(temperature), MAX(temperature) "
+                    "FROM climate WHERE device = ? AND t >= ? AND t <= ? GROUP BY b ORDER BY b",
+                    (step, step, device, since, end)).fetchall()
+            pend = [r for r in self._buffer if r[1] == device and since <= r[0] <= end]
+            first = self.db.execute("SELECT MIN(t) FROM climate WHERE device = ?", (device,)).fetchone()[0]
+        if daily:
+            by = {r[0]: {"t": _midday(r[0]), "day": r[0], "temperature": _r(r[1]), "humidity": _r(r[2], 0),
+                         "lo": _r(r[3]), "hi": _r(r[4])} for r in rows}
+            extra = {}
+            for r in pend:
+                extra.setdefault(datetime.date.fromtimestamp(r[0]).isoformat(), []).append(r)
+            for d, rs in extra.items():
+                ts = [r[2] for r in rs if r[2] is not None]
+                hs = [r[3] for r in rs if r[3] is not None]
+                p = by.get(d)
+                if p is None and ts:
+                    by[d] = {"t": _midday(d), "day": d, "temperature": _r(sum(ts) / len(ts)),
+                             "humidity": _r(sum(hs) / len(hs), 0) if hs else None, "lo": _r(min(ts)), "hi": _r(max(ts))}
+                elif p is not None and ts:
+                    p["lo"] = _r(min([p["lo"]] + ts) if p["lo"] is not None else min(ts))
+                    p["hi"] = _r(max([p["hi"]] + ts) if p["hi"] is not None else max(ts))
+            pts = [by[d] for d in sorted(by)]
+            lows = [p["lo"] for p in pts if p.get("lo") is not None]
+            highs = [p["hi"] for p in pts if p.get("hi") is not None]
+            lo, hi = (min(lows) if lows else None), (max(highs) if highs else None)
+        else:
+            pts = [{"t": r[0], "temperature": _r(r[1]), "humidity": _r(r[2], 0)} for r in rows]
+            pts += [{"t": r[0], "temperature": _r(r[2]), "humidity": _r(r[3], 0)} for r in pend]
+            temps = [p["temperature"] for p in pts if p["temperature"] is not None]
+            lo, hi = (min(temps) if temps else None), (max(temps) if temps else None)
+        if first is None and pend:
+            first = min(r[0] for r in pend)
+        return {"points": pts, "min": lo, "max": hi, "daily": daily, "first": first}
 
-    def summary(self, hours=24):
+    def summary(self, hours=24, end=None):
+        hours = max(1, min(24 * 366, int(hours)))
+        now = int(self.clock())
+        end = None if not end or int(end) >= now - 60 else int(end)
         out = []
         for dev in self.sensors():
             latest = self.latest.get(dev["id"])
-            hist = self.history(dev["id"], hours)
-            if not latest and not hist["points"]:
+            hist = self.history(dev["id"], hours, end)
+            if not latest and not hist["points"] and hist["first"] is None:
                 continue
             out.append({"id": dev["id"], "name": dev.get("name") or "Sonoff", "latest": latest,
                         "frosty": dev["id"] in self.frosty, **hist})
         switches = [{"id": d["id"], "name": d.get("name") or d["id"]}
                     for d in (self.hub.home_links.data["devices"] if getattr(self.hub, "home_links", None) else [])
                     if "off" in _actions(d)]
-        return {"sensors": out, "settings": self.settings, "switches": switches, "hours": hours}
+        return {"sensors": out, "settings": self.settings, "switches": switches, "hours": hours,
+                "end": end or now, "now": now, "live": end is None}
 
     def current(self):
         """The reading now for each sensor, with today's low and high, for the home screen."""
@@ -261,6 +302,11 @@ class Climate:
                 return
 
 
+def _midday(day):
+    """Noon on a day ("2026-12-12"), local time, as a timestamp: where a day's point sits on the graph."""
+    return int(datetime.datetime.combine(datetime.date.fromisoformat(day), datetime.time(12)).timestamp())
+
+
 def _r(v, places=1):
     return None if v is None else round(float(v), places)
 
@@ -277,8 +323,8 @@ def add_routes(app, hub):
     cl = hub.climate
 
     @app.get("/api/climate")
-    def get_climate(hours: int = 24):
-        return cl.summary(hours)
+    def get_climate(hours: int = 24, end: int = 0):
+        return cl.summary(hours, end or None)
 
     @app.put("/api/climate/settings")
     async def put_climate(request: Request):

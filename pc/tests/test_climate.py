@@ -105,3 +105,37 @@ def test_current_reading_for_home_screen(tmp_path):
     cl.latest.clear()
     now[0] += 7 * 3600
     assert cl.current() == []
+
+
+def test_month_year_and_going_back(tmp_path):
+    import sqlite3  # noqa: F401
+    cl, hub, _, _, now = make(tmp_path, [])
+    t0 = now[0]
+    # Two years of hourly readings, written straight to the log.
+    rows = [(t0 - i * 3600, "s1", 5 + (i % 24) * 0.1, 80, None) for i in range(2 * 366 * 24)]
+    cl.db.executemany("INSERT INTO climate VALUES (?,?,?,?,?)", rows)
+    cl.db.commit()
+    m = cl.history("s1", 720)
+    assert not m["daily"] and 700 <= len(m["points"]) <= 1442
+    y = cl.history("s1", 8760)
+    assert y["daily"] and 364 <= len(y["points"]) <= 367
+    p = y["points"][10]
+    assert p["lo"] <= p["temperature"] <= p["hi"] and "day" in p
+    # A year back: the same number of days, ending a year ago, and the earliest reading is known.
+    back = cl.history("s1", 8760, end=t0 - 8760 * 3600)
+    assert back["points"][-1]["t"] <= t0 - 8760 * 3600 + 86400
+    assert back["first"] == min(r[0] for r in rows)
+    s = cl.summary(8760, end=t0 - 8760 * 3600)
+    assert s["live"] is False and s["end"] == t0 - 8760 * 3600 and s["hours"] == 8760
+    assert cl.summary(24)["live"] is True
+
+
+def test_extras_days_all_never_before_1971(tmp_path):
+    from camhub.extras import EARLIEST, Extras
+    import types
+    hub = types.SimpleNamespace(config=types.SimpleNamespace(data={}, path=str(tmp_path / "config.json"), save=lambda: None))
+    ex = Extras(hub, folder=str(tmp_path / "stats"))
+    ex.db.execute("INSERT INTO readings VALUES (?,?,?)", (int(__import__("time").time()), "f", 4.0))
+    days = ex.days("f", 100000)
+    assert days and days[-1]["low"] == 4.0
+    assert EARLIEST.year == 1971

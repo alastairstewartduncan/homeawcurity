@@ -1,0 +1,9 @@
+{
+  "pr": 106,
+  "version": "next",
+  "date": "2026-12-12",
+  "kind": "new",
+  "title": "Garden temperature by day, week, month or year",
+  "text": "The garden temperature graphs now have Day, Week, Month and Year, with ‹ › arrows to step back through earlier weeks, months and years. A year shows each day's average with its low-to-high range shaded behind it. Readings are now kept for ten years instead of one, so you can compare whole years. Also fixed: the beer fridge card on the Weather tab showed \"Internal Server Error\" on Windows, and the weather CSV download failed the same way.",
+  "where": "Weather tab › garden temperature card"
+}

@@ -88,6 +88,9 @@ def clean_reading(body, current=None):
     return out
 
 
+EARLIEST = datetime.date(1971, 1, 1)
+
+
 def _r(v, places=1):
     return None if v is None else round(float(v), places)
 
@@ -253,7 +256,10 @@ class Extras:
 
     def days(self, rid, days=400):
         """Each day's low, high and average: the kept days, plus any not summed up yet (today)."""
-        since = datetime.date.fromtimestamp(self.clock()) - datetime.timedelta(days=min(days, 100000) - 1)
+        today = datetime.date.fromtimestamp(self.clock())
+        # "All of them" asks for a huge number of days. Never reach back before 1971: Windows can't
+        # turn a date before 1970 into a time (OSError), which broke the beer fridge card and the CSV.
+        since = max(today - datetime.timedelta(days=max(1, min(days, 100000)) - 1), EARLIEST)
         a = int(datetime.datetime.combine(since, datetime.time()).timestamp())
         with self._lock:
             kept = {r[0]: {"day": r[0], "low": _r(r[1]), "high": _r(r[2]), "avg": _r(r[3])} for r in self.db.execute(

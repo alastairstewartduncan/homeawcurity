@@ -7,7 +7,7 @@
   const q = (s, el) => el.querySelector(s);
   const qa = (s, el) => [...el.querySelectorAll(s)];
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const st = {days: 7, camera: '', heat: 'people', climateHours: 24};
+  const st = {days: 7, camera: '', heat: 'people', climateHours: 24, climateEnd: 0};
   let data = null, health = null, wrap = null, climate = null, area = null;
 
   const hourName = (hr) => `${String(hr).padStart(2, '0')}:00`;
@@ -336,11 +336,20 @@
   }
 
   // ---------- garden temperature and humidity (Sonoff sensors), shown in the Weather tab ----------
+  // Day, week, month or year, with ‹ › to step back through earlier ones. st.climateEnd is the end
+  // of the period shown (0 = now). A year draws one point a day with the day's low-to-high band.
+  const RANGES = [[24, 'Day'], [168, 'Week'], [720, 'Month'], [8760, 'Year']];
+  const RANGE_WORD = {24: 'day', 168: 'week', 720: 'month', 8760: 'year'};
   let gardenBox = null;
   const renderGarden = () => { if (gardenBox) gardenBox.replaceChildren(...gardenCards()); };
+  const loadClimate = async () => {
+    const qs = new URLSearchParams({hours: st.climateHours});
+    if (st.climateEnd) qs.set('end', st.climateEnd);
+    climate = await api(`/api/climate?${qs}`);
+  };
   window.gardenCardsInto = async (box) => {
     gardenBox = box;
-    try { climate = await api(`/api/climate?hours=${st.climateHours}`); } catch (e) { climate = null; }
+    try { await loadClimate(); } catch (e) { climate = null; }
     renderGarden();
   };
   function gardenCards() {
@@ -348,16 +357,38 @@
     return climate.sensors.map(gardenCard);
   }
 
+  // "12 Dec", "6–12 Dec", "13 Nov – 12 Dec", "Dec 2025 – Dec 2026": what the graph covers.
+  function periodLabel() {
+    const end = new Date(climate.end * 1000), start = new Date((climate.end - climate.hours * 3600 + 1) * 1000);
+    const dm = {day: 'numeric', month: 'short'}, my = {month: 'short', year: 'numeric'};
+    const thisYear = end.getFullYear() === new Date().getFullYear();
+    if (climate.hours <= 24) {
+      const t = (d) => d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+      return climate.live ? 'Last 24 hours' : `${start.toLocaleDateString([], {weekday: 'short', ...dm})} ${t(start)} – ${end.toLocaleDateString([], {weekday: 'short', ...dm})} ${t(end)}`;
+    }
+    if (climate.hours > 24 * 32) return climate.live ? 'Last 12 months' : `${start.toLocaleDateString([], my)} – ${end.toLocaleDateString([], my)}`;
+    const o = thisYear ? dm : {...dm, year: 'numeric'};
+    return `${start.toLocaleDateString([], dm)} – ${end.toLocaleDateString([], o)}`;
+  }
+
   function gardenCard(sen) {
     const cs = climate.settings, L = sen.latest || {};
     const fmtT = (v) => `${Number(v).toFixed(1)}°C`;
+    const span = climate.hours * 3600;
+    const canBack = sen.first != null && climate.end - span > sen.first;
     const card = h(`<div class="card wide st-garden"><div class="st-bar">
         <div><h2>${esc(sen.name)}: temperature</h2>
           <p class="muted">${L.temperature != null ? `Now <b class="${sen.frosty ? 'warn-text' : ''}">${fmtT(L.temperature)}</b>` : 'Waiting for a reading'}
           ${L.humidity != null ? ` · ${Math.round(L.humidity)}% humidity` : ''}
-          ${sen.min != null ? ` · low ${fmtT(sen.min)}, high ${fmtT(sen.max)} in this ${climate.hours <= 24 ? 'day' : 'week'}` : ''}
+          ${sen.min != null ? ` · low ${fmtT(sen.min)}, high ${fmtT(sen.max)} ${climate.live ? `in the last ${RANGE_WORD[climate.hours] || 'while'}` : 'then'}` : ''}
           ${sen.frosty ? ' · <span class="warn-text">Frost</span>' : ''}</p></div>
-        <div class="seg cl-range" role="group" aria-label="Period"><button data-h="24">Day</button><button data-h="168">Week</button></div>
+        <div class="cl-ctl">
+          <div class="seg cl-range" role="group" aria-label="Period">${RANGES.map(([hh, l]) => `<button data-h="${hh}">${l}</button>`).join('')}</div>
+          <div class="cl-nav"><button class="cl-back" aria-label="Earlier" ${canBack ? '' : 'disabled'}>‹</button>
+            <span class="cl-when">${esc(periodLabel())}</span>
+            <button class="cl-fwd" aria-label="Later" ${climate.live ? 'disabled' : ''}>›</button>
+            ${climate.live ? '' : '<button class="cl-now link">Now</button>'}</div>
+        </div>
       </div>
       <div class="cl-temp"></div><h3>Humidity</h3><div class="cl-hum"></div>
       <h3>Frost alert</h3>
@@ -369,15 +400,20 @@
       </div>
       <p class="hint">It switches back off when it's 1°C warmer again. Smart home rules can also use "Frost in the garden".</p>
     </div>`);
+    const go = async (hours, end) => {
+      st.climateHours = hours; st.climateEnd = end > 0 && end < Date.now() / 1000 - 60 ? Math.round(end) : 0;
+      try { await loadClimate(); renderGarden(); } catch (e) { toast(e.message); }
+    };
     qa('.cl-range button', card).forEach(b => {
       b.classList.toggle('active', +b.dataset.h === climate.hours);
-      b.addEventListener('click', async () => {
-        st.climateHours = +b.dataset.h;
-        try { climate = await api(`/api/climate?hours=${st.climateHours}`); renderGarden(); } catch (e) { toast(e.message); }
-      });
+      b.addEventListener('click', () => go(+b.dataset.h, st.climateEnd));
     });
-    q('.cl-temp', card).appendChild(timeChart(sen.points, 'temperature', fmtT, cs.frost_alert ? cs.frost_below : null));
-    q('.cl-hum', card).appendChild(timeChart(sen.points, 'humidity', (v) => `${Math.round(v)}%`, null, [0, 100]));
+    q('.cl-back', card).addEventListener('click', () => go(climate.hours, climate.end - span));
+    q('.cl-fwd', card).addEventListener('click', () => go(climate.hours, climate.end + span));
+    const nowBtn = q('.cl-now', card);
+    if (nowBtn) nowBtn.addEventListener('click', () => go(climate.hours, 0));
+    q('.cl-temp', card).appendChild(timeChart(sen.points, 'temperature', fmtT, cs.frost_alert ? cs.frost_below : null, null, sen.daily));
+    q('.cl-hum', card).appendChild(timeChart(sen.points, 'humidity', (v) => `${Math.round(v)}%`, null, [0, 100], sen.daily));
     const on = q('.cl-on', card), below = q('.cl-below', card), sw = q('.cl-sw', card);
     on.checked = cs.frost_alert; below.value = cs.frost_below; sw.value = cs.frost_switch || '';
     const save = async () => {
@@ -391,16 +427,22 @@
     return card;
   }
 
-  // A line over the last day or week, with an optional dashed line (the frost temperature).
-  function timeChart(points, key, fmt, refLine, fixed) {
+  // A line over the period shown, with an optional dashed line (the frost temperature).
+  // For a year (daily points) a shaded band shows each day's low to high behind the average.
+  function timeChart(points, key, fmt, refLine, fixed, daily) {
     const box = h('<div class="st-chart"></div>');
     const pts = points.filter(p => p[key] != null);
-    if (pts.length < 2) { box.innerHTML = '<p class="muted">Not enough readings yet. It reads the sensor every 5 minutes.</p>'; return box; }
+    if (pts.length < 2) {
+      box.innerHTML = `<p class="muted">${climate.live ? 'Not enough readings yet. It reads the sensor every 5 minutes.' : 'No readings for this time.'}</p>`;
+      return box;
+    }
     const hours = climate.hours;
+    const band = daily && key === 'temperature';
     requestAnimationFrame(() => {
       const W = Math.max(260, box.clientWidth || 600), H = 140, padL = 44, padB = 20, padT = 8;
-      const end = Date.now() / 1000, start = end - hours * 3600;
+      const end = climate.end, start = end - hours * 3600;
       const vals = pts.map(p => p[key]).concat(refLine != null ? [refLine] : []);
+      if (band) pts.forEach(p => { if (p.lo != null) vals.push(p.lo); if (p.hi != null) vals.push(p.hi); });
       let lo = fixed ? fixed[0] : Math.floor(Math.min(...vals) - 1), hi = fixed ? fixed[1] : Math.ceil(Math.max(...vals) + 1);
       if (hi - lo < 4) { lo -= 2; hi += 2; }
       const x = (t) => padL + (W - padL - 4) * (t - start) / (end - start);
@@ -410,17 +452,47 @@
       if (refLine != null && refLine > lo && refLine < hi) {
         svg += `<line class="frost" x1="${padL}" x2="${W}" y1="${y(refLine)}" y2="${y(refLine)}"/>`;
       }
+      const label = (t, text) => { const xx = x(t); if (xx > padL + 8 && xx < W - 10) svg += `<text class="axis" x="${xx}" y="${H - 5}" text-anchor="middle">${esc(text)}</text>`; };
+      const midnight = (t) => { const d = new Date(t * 1000); d.setHours(0, 0, 0, 0); return d; };
       if (hours <= 24) {
         const first = Math.ceil(start / 21600) * 21600;
-        for (let t = first; t <= end; t += 21600) {
-          svg += `<text class="axis" x="${x(t)}" y="${H - 5}" text-anchor="middle">${new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}</text>`;
+        for (let t = first; t <= end; t += 21600) label(t, new Date(t * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}));
+      } else if (hours <= 24 * 8) {
+        for (let d = midnight(start); d.getTime() / 1000 <= end; d.setDate(d.getDate() + 1)) {
+          label(d.getTime() / 1000 + 43200, DAYS[(d.getDay() + 6) % 7]);
+        }
+      } else if (hours <= 24 * 32) {
+        // A label every 5 days ("5 Dec").
+        for (let d = midnight(start); d.getTime() / 1000 <= end; d.setDate(d.getDate() + 1)) {
+          if (d.getDate() % 5 === 0 && d.getDate() < 31) label(d.getTime() / 1000 + 43200, d.toLocaleDateString([], {day: 'numeric', month: 'short'}));
         }
       } else {
-        for (let t = start + 3600 * 24 - (start % 86400 + new Date().getTimezoneOffset() * 60 + 86400) % 86400; t <= end; t += 86400) {
-          svg += `<text class="axis" x="${x(t)}" y="${H - 5}" text-anchor="middle">${DAYS[(new Date(t * 1000).getDay() + 6) % 7]}</text>`;
+        // A year: each month's name in the middle of it, and the year on January.
+        const d = midnight(start); d.setDate(1);
+        for (; d.getTime() / 1000 <= end; d.setMonth(d.getMonth() + 1)) {
+          if (W < 560 && d.getMonth() % 3) continue;     // narrow phone screens: every third month
+          const mid = new Date(d); mid.setDate(15);
+          label(mid.getTime() / 1000, d.getMonth() === 0 ? String(d.getFullYear()) : d.toLocaleDateString([], {month: 'short'}));
         }
       }
-      const gap = hours <= 24 ? 1200 : 7200;
+      const gap = hours <= 24 ? 1200 : daily ? 86400 * 2.5 : 7200;
+      if (band) {
+        // One shaded polygon per unbroken run of days.
+        let run = [];
+        const flush = () => {
+          if (run.length > 1) {
+            const top = run.map(p => `${x(p.t).toFixed(1)},${y(p.hi).toFixed(1)}`), bot = run.slice().reverse().map(p => `${x(p.t).toFixed(1)},${y(p.lo).toFixed(1)}`);
+            svg += `<polygon class="band" points="${top.concat(bot).join(' ')}"/>`;
+          }
+          run = [];
+        };
+        for (const p of pts) {
+          if (p.lo == null || p.hi == null) { flush(); continue; }
+          if (run.length && p.t - run[run.length - 1].t > gap) flush();
+          run.push(p);
+        }
+        flush();
+      }
       let d = '', prev = null;
       for (const p of pts) {
         d += `${prev && p.t - prev.t <= gap ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p[key]).toFixed(1)}`;
@@ -430,6 +502,10 @@
       svg += `<rect class="hit" x="${padL}" y="0" width="${W - padL}" height="${H}"/></svg>`;
       box.innerHTML = svg;
       const hit = q('.hit', box), cross = q('.cross', box), dot = q('.dotm', box);
+      const when = (p) => daily
+        ? new Date(p.t * 1000).toLocaleDateString([], {weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'})
+        : new Date(p.t * 1000).toLocaleString([], hours <= 24 * 8 ? {weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}
+          : {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
       const move = (e) => {
         const pt = e.touches ? e.touches[0] : e;
         const r = box.querySelector('svg').getBoundingClientRect();
@@ -437,7 +513,8 @@
         const p = pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
         cross.setAttribute('x1', x(p.t)); cross.setAttribute('x2', x(p.t));
         dot.setAttribute('cx', x(p.t)); dot.setAttribute('cy', y(p[key]));
-        showTip(e, `<b>${new Date(p.t * 1000).toLocaleString([], {weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}</b><br>${esc(fmt(p[key]))}`);
+        const extra = band && p.lo != null ? `<br><span class="muted">Low ${esc(fmt(p.lo))}, high ${esc(fmt(p.hi))}</span>` : '';
+        showTip(e, `<b>${esc(when(p))}</b><br>${daily ? 'Average ' : ''}${esc(fmt(p[key]))}${extra}`);
       };
       hit.addEventListener('mousemove', move);
       hit.addEventListener('touchmove', move, {passive: true});

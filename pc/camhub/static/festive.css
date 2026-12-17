@@ -1,0 +1,45 @@
+/* Festive fun (festive.js): Father Christmas flying over some recordings, and a cracker joke. */
+.fx-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.fx-sky .fx-sleigh { position: absolute; top: 4%; left: 0; width: 46%; filter: drop-shadow(0 0 6px rgba(255,255,255,.55));
+  animation: fx-across 9s linear infinite; }
+.fx-sky .fx-sleigh svg, .fx-fly svg { display: block; width: 100%; height: auto; }
+.fx-snow { position: absolute; inset: 0; opacity: .8;
+  background-image: radial-gradient(circle at 20% 30%, #fff 0 1.3px, transparent 1.8px), radial-gradient(circle at 70% 80%, #fff 0 1px, transparent 1.5px),
+    radial-gradient(circle at 45% 60%, #fff 0 .8px, transparent 1.3px), radial-gradient(circle at 85% 15%, #fff 0 1.1px, transparent 1.6px);
+  background-size: 53px 47px, 37px 41px, 29px 31px, 61px 67px; animation: fx-snow 8s linear infinite; }
+@keyframes fx-across {
+  0% { transform: translate(-110%, 18%) rotate(-4deg); }
+  50% { transform: translate(60%, 0) rotate(-6deg); }
+  100% { transform: translate(230%, 12%) rotate(-3deg); }
+}
+@keyframes fx-snow { to { background-position: 6px 47px, -4px 82px, 3px 93px, -6px 67px; } }
+.fx-joke { font-size: 12.5px; line-height: 1.35; padding: 6px 10px 8px; color: var(--text, inherit); text-align: left;
+  border-top: 1px dashed rgba(214, 40, 40, .45); background: linear-gradient(90deg, rgba(214,40,40,.09), rgba(47,168,79,.09)); }
+
+/* In the player: the sleigh flies over once, then the joke sits at the bottom for a few seconds. */
+.fx-fly { position: absolute; top: 6%; left: 0; width: min(46%, 420px); z-index: 4; pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(255,255,255,.6)); animation: fx-fly 5s ease-in-out forwards; }
+@keyframes fx-fly {
+  0% { transform: translate(-105%, 30%) rotate(-6deg); }
+  100% { transform: translate(260%, -20%) rotate(-8deg); }
+}
+.fx-bubble { position: absolute; left: 12px; right: 12px; bottom: 56px; margin: 0 auto; width: fit-content; z-index: 5; max-width: 560px;
+  display: flex; gap: 8px; align-items: center; padding: 9px 10px 9px 14px; border-radius: 14px;
+  background: rgba(181, 18, 27, .92); color: #fff; font-weight: 600; font-size: 14px; line-height: 1.35;
+  box-shadow: 0 6px 20px rgba(0,0,0,.35); border-bottom: 3px solid #ffd43b; animation: fx-pop .5s 3.2s both; transition: opacity .8s; }
+.fx-bubble > span:first-child { font-size: 22px; }
+.fx-bubble .fx-x { background: none; border: 0; color: #fff; font-size: 20px; min-width: 32px; min-height: 32px; padding: 0; cursor: pointer; opacity: .8; }
+.fx-bubble.fx-fade { opacity: 0; }
+@keyframes fx-pop { from { opacity: 0; transform: translateY(12px) scale(.9); } to { opacity: 1; transform: none; } }
+#festive-photo .fx-i { font-size: 17px; width: 20px; text-align: center; font-style: normal; }
+.fx-card .fx-seg { margin-top: 4px; }
+
+/* Phones upright: the video sits in the middle of the black stage, so fly over it, not the black. */
+@media (orientation: portrait) and (max-width: 760px) { .fx-fly { top: 28%; width: 60%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-sky .fx-sleigh { animation: none; transform: translate(60%, 0) rotate(-5deg); }
+  .fx-snow { animation: none; }
+  .fx-fly { animation: none; transform: translate(110%, 0) rotate(-5deg); }
+  .fx-bubble { animation: none; }
+}

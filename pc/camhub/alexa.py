@@ -60,6 +60,16 @@ QUESTIONS = [
     ("what beer have i got", "Alexa, what beer have I got", "What's in the beer fridge, and what's running low"),
     ("what's the pint of the day", "Alexa, what's the pint of the day", "A beer from the fridge to suit today's weather"),
     ("are the cameras working", "Alexa, are the cameras working", "Cameras online or offline"),
+    # Security questions
+    ("who came to the door today", "Alexa, who came to the door", "Visits today: who, how many, and the latest"),
+    ("who was at the door last", "Alexa, who was here last", "The last visitor, and when"),
+    ("is anyone outside", "Alexa, is anyone outside", "Someone in view on a camera right now, and who"),
+    ("is the parcel still there", "Alexa, is the parcel still there", "Whether a parcel is still waiting on the doorstep"),
+    ("is the house secure", "Alexa, is the house secure", "Home or away, doors, cameras, anyone outside, anything to check"),
+    ("anything while i was out", "Alexa, anything while I was out", "What happened since you left: visitors, parcels, cars"),
+    ("anything suspicious today", "Alexa, anything suspicious", "Strangers at night, loitering, parcels taken"),
+    ("any cars today", "Alexa, any cars today", "Vehicles that stopped, and number plates read"),
+    ("did anyone ring the doorbell", "Alexa, did anyone ring the bell", "Doorbell presses today"),
 ]
 
 _BRIEF = re.compile(r"^\s*$|\b(brief(ing)?|update( me)?|status|report|how('s| is) (everything|the house|it going)|"
@@ -79,6 +89,19 @@ _DOORS = re.compile(r"\b(doors?|windows?|gates?|letterbox)\b")
 _DOOR_NOW = re.compile(r"\b(shut|closed|open|locked|unlocked|left open)\b")
 _PAST = re.compile(r"\b(today|yesterday|tonight|last|ago|this (morning|afternoon|evening|week)|on (mon|tues|wednes|thurs|fri|satur|sun)day|"
                    r"when|how many|times)\b")
+# Security
+_SOMEONE = re.compile(r"\b(anyone|anybody|someone|somebody|who's|who is|whos|people|person|intruders?|prowlers?|"
+                      r"burglars?|visitors?)\b")
+_NOW = re.compile(r"\b(right now|now|at the moment|currently|still (there|here|out there))\b")
+_PLACE = re.compile(r"\b(garden|outside|out there|out the (front|back)|door|doorstep|drive|driveway|front|back|"
+                    r"yard|path|gate|porch|street|road|lawn)\b")
+_PARCEL = re.compile(r"\b(parcels?|packages?|deliver(y|ies|ed)|couriers?|doorstep)\b")
+_STILL = re.compile(r"\b(still|waiting|left (out|on)|sitting|there now|outside now)\b")
+_SECURE = re.compile(r"\b(secure|safe|locked( up)?|all locked|protected|is (the house|everything|it) (ok|okay|alright|all right)"
+                     r"|everything (ok|okay|alright|all right)|all clear)\b")
+_WHILE_OUT = re.compile(r"\b(while i was (out|away|gone)|while we were (out|away|gone)|since i (left|went out)|"
+                        r"since we (left|went out)|when i was out|since i've been (out|away|gone)|"
+                        r"since (i|we) (got|was|were) (out|away))\b")
 _CAMERAS = re.compile(r"\bcameras?\b.*\b(ok|okay|working|online|offline|up|down|alright|fine)\b|"
                       r"\b(working|online|offline)\b.*\bcameras?\b")
 
@@ -397,9 +420,247 @@ def answer_garden(hub):
     return " ".join(f"{j['title']}. {j['text']}" for j in keep)
 
 
+# ---- security ------------------------------------------------------------------------------
+
+def _watchers(hub):
+    smart = getattr(hub, "smart", None)
+    try:
+        return list(smart.watchers.values())
+    except (AttributeError, TypeError):
+        return []
+
+
+def _names(names):
+    names = [str(n) for n in names if n]
+    if not names:
+        return ""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _on(name):
+    """ "at the Garden camera", reads well whatever the camera is called."""
+    n = str(name or "").strip()
+    if not n:
+        return "on a camera"
+    return f"at the {n}" if re.search(r"\b(cam|camera|door|doorbell)\b", n, re.I) else f"on the {n} camera"
+
+
+def _wanted_cameras(hub, question):
+    """Cameras the question names ("anyone in the garden?"), or every one."""
+    low = str(question or "").lower()
+    named = []
+    for w in _watchers(hub):
+        n = str(getattr(w, "name", "") or "").lower()
+        if n and re.search(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", low):
+            named.append(n)
+    return set(named)
+
+
+def people_now(hub, question="", mono=None):
+    """[(camera name, {"seconds", "names"})] for cameras with someone in view now."""
+    wanted = _wanted_cameras(hub, question)
+    out = []
+    for w in _watchers(hub):
+        try:
+            seen = w.people_now(mono)
+        except Exception as err:
+            log.debug("people_now failed: %s", err)
+            seen = None
+        name = getattr(w, "name", "") or ""
+        if seen and (not wanted or name.lower() in wanted):
+            out.append((name, seen))
+    return out
+
+
+def _last_person(hub, now):
+    """The latest visit today (stories, alerts, the doorbell, recordings), or None."""
+    from . import assistant
+    start = datetime.datetime.combine(now.date(), datetime.time())
+    try:
+        items = assistant.happenings(hub, start, now + datetime.timedelta(minutes=1))
+    except Exception as err:
+        log.debug("No happenings: %s", err)
+        return None
+    for it in items:
+        f = it.get("facts") or {}
+        if f.get("person") or f.get("names") or f.get("doorbell"):
+            return it
+    return None
+
+
+def _who(it):
+    f = it.get("facts") or {}
+    if f.get("names"):
+        return _names(f["names"])
+    if f.get("stranger"):
+        return "someone you don't know"
+    return "someone"
+
+
+def answer_outside(hub, question="", now=None, mono=None):
+    """ "Is anyone in the garden?" from what the cameras see right now."""
+    now = now or datetime.datetime.now()
+    here = people_now(hub, question, mono)
+    if here:
+        bits = []
+        for cam, seen in here[:3]:
+            who = _names(seen.get("names") or [])
+            if who:
+                bits.append(f"{who} is {_on(cam)}")
+            else:
+                bits.append(f"someone I don't recognise yet is {_on(cam)}")
+        text = "Yes. " + _names(bits)[:1].upper() + _names(bits)[1:] + " right now."
+        away = getattr(hub, "presence", None)
+        try:
+            if away is not None and away.state()["where"] == "away":
+                text += " The house is set to Away, so you'll get an alert."
+        except Exception:
+            pass
+        return text
+    if not _watchers(hub):
+        return "I can't tell who's outside: the smart camera checks aren't on."
+    wanted = _wanted_cameras(hub, question)
+    where = ("on the " + _names(sorted(n.title() for n in wanted)) + " camera") if wanted else "outside"
+    text = f"There's nobody {where} at the moment."
+    last = _last_person(hub, now)
+    if last is not None:
+        try:
+            t = datetime.datetime.fromisoformat(str(last["time"])[:19])
+            mins = int((now - t).total_seconds() // 60)
+        except (ValueError, KeyError, TypeError):
+            mins = None
+        if mins is not None and mins < 60:
+            ago = "just now" if mins < 2 else f"{mins} minutes ago"
+        else:
+            ago = "at " + str(last.get("time") or "")[11:16]
+        cam = last.get("camera_name")
+        text += f" The last visitor was {_who(last)}" + (f", {_on(cam)}" if cam else "") + f", {ago}."
+    else:
+        text += " Nobody has been by today."
+    return text
+
+
+def _waiting_parcels(hub):
+    """[(camera name, since)] for parcels still on a doorstep."""
+    out = []
+    for w in _watchers(hub):
+        try:
+            st = w.parcel_status()
+        except Exception:
+            continue
+        if st and st.get("state") == "parcel":
+            since = st.get("since")
+            try:
+                at = datetime.datetime.fromtimestamp(float(since)).strftime("%H:%M") if since else ""
+            except (TypeError, ValueError, OSError):
+                at = str(since or "")[11:16]
+            out.append((getattr(w, "name", "") or "", at))
+    return out
+
+
+def answer_parcels(hub, question):
+    """Parcels delivered, any still on the doorstep, and what's due (assistant.py + smart.py)."""
+    from . import assistant
+    low = question.lower()
+    waiting = _waiting_parcels(hub)
+    if _STILL.search(low) and not re.search(r"\b(today|yesterday|week|how many|usually|expect)\b", low):
+        if not waiting:
+            return "No, there's no parcel waiting on the doorstep now."
+        return " ".join(f"Yes, a parcel is still on the doorstep {_on(cam)}" + (f", since {at}." if at else ".")
+                        for cam, at in waiting)
+    res = assistant.answer(hub, question)
+    text = res.get("answer") or ""
+    if res.get("answer") == assistant.HELP or not text:
+        text = assistant.answer(hub, "any parcels today").get("answer") or ""
+    if waiting and "doorstep" not in text:
+        cam, at = waiting[0]
+        text += f" One is still on the doorstep {_on(cam)}" + (f", since {at}." if at else ".")
+    return text
+
+
+def answer_secure(hub, mono=None):
+    """ "Is the house secure?": home or away, doors, cameras, anyone outside, anything to check."""
+    out = []
+    p = getattr(hub, "presence", None)
+    if p is not None:
+        try:
+            st = p.state()
+            out.append("The house is set to Away and all alerts are on." if st["where"] == "away" else
+                       "The house is set to Home." + (" Alerts are off." if st.get("alerts") == "none" else ""))
+        except Exception as err:
+            log.debug("No home/away: %s", err)
+    d = getattr(hub, "doors", None)
+    try:
+        s = d.summary() if d is not None else None
+        if s and s.get("sensors"):
+            out.append(answer_doors(hub))
+    except Exception:
+        pass
+    cams = answer_cameras(hub)
+    if "offline" in cams:
+        out.append(cams)
+    here = people_now(hub, "", mono)
+    if here:
+        out.append(f"Someone is {_on(here[0][0])} right now.")
+    for cam, at in _waiting_parcels(hub)[:1]:
+        out.append(f"A parcel is waiting on the doorstep {_on(cam)}.")
+    home = getattr(hub, "home", None)
+    try:
+        st = home.state() if home is not None else None
+        if st and st.get("state") != "quiet":
+            checks = [c.get("title") for c in st.get("checks", []) if c.get("title")]
+            checks = [c for c in checks if "parcel" not in c.lower() or not _waiting_parcels(hub)]
+            if checks:
+                out.append("Worth a look: " + "; ".join(checks[:3]) + ".")
+        elif st:
+            out.append("Nothing else needs you.")
+    except Exception as err:
+        log.debug("No home status: %s", err)
+    return " ".join(out) or "I can't check the house: nothing is set up yet."
+
+
+def _left_at(hub):
+    """When the house went to Away (the last phone to leave), as a datetime, or None. Once
+    someone is home again the leaving time is gone, so it's None then too."""
+    p = getattr(hub, "presence", None)
+    try:
+        st = p.state() if p is not None else None
+        if not st or st["where"] != "away":
+            return None
+        gone = [float(x["changed"]) for x in st.get("phones") or [] if x.get("changed") and not x.get("home")]
+    except Exception:
+        return None
+    return datetime.datetime.fromtimestamp(max(gone)) if gone else None
+
+
+def answer_while_out(hub, now=None):
+    """ "Anything while I was out?": everything since the house went to Away (or the last
+    8 hours when that isn't known)."""
+    from . import assistant
+    now = now or datetime.datetime.now()
+    left = _left_at(hub)
+    if left is None or left > now or (now - left).days >= 3:
+        start, label = now - datetime.timedelta(hours=8), "in the last 8 hours"
+    else:
+        start, label = left, f"since you left at {left:%H:%M}"
+    s = assistant.summarise(hub, start, now + datetime.timedelta(minutes=1), now, label)
+    if not s["lines"]:
+        text = f"All quiet {label}. Nobody came by and nothing was left."
+    else:
+        text = f"{label[:1].upper() + label[1:]}: " + " ".join(s["lines"])
+    if s["look"]:
+        text += " Worth a look: " + "; ".join(f"{x['when']} {(x.get('title') or '').lower()}".strip()
+                                             for x in s["look"][:3]) + "."
+    return text
+
+
 def topic_of(question):
     q = " ".join(str(question or "").lower().replace("’", "'").split())
     q = re.sub(r"^(alexa,?\s+)?(ask \w+ (to |about )?)?", "", q)
+    if _WHILE_OUT.search(q):
+        return "while_out"
+    if _SECURE.search(q) and not (_TEMP.search(q) or _FRIDGE.search(q) or _CAMERAS.search(q)):
+        return "secure"
     if _BRIEF.search(q) and not (_TEMP.search(q) or _DOORS.search(q) or _FRIDGE.search(q)):
         return "briefing"
     if _CAMERAS.search(q):
@@ -410,6 +671,12 @@ def topic_of(question):
         return "stock"
     if _FRIDGE.search(q):
         return "fridge"
+    if _PARCEL.search(q) and not _FRIDGE.search(q):
+        return "parcels"
+    if (_SOMEONE.search(q) or re.search(r"\b(clear|empty)\b", q) and _PLACE.search(q)) and (_NOW.search(q) or (_PLACE.search(q) and not _PAST.search(q))) and \
+            not re.search(r"\b(came|come|been|was|were|rang|called|visited|last)\b", q) and \
+            not re.search(r"\b(anyone|anybody|someone|somebody) (at )?home\b", q):
+        return "outside"
     if _AWAY.search(q):
         return "away"
     if _DOORS.search(q) and _DOOR_NOW.search(q) and not _PAST.search(q) and "opened" not in q:
@@ -447,6 +714,14 @@ def answer(hub, question):
         text = answer_weather(hub)
     elif topic == "garden":
         text = answer_garden(hub)
+    elif topic == "outside":
+        text = answer_outside(hub, q)
+    elif topic == "parcels":
+        text = answer_parcels(hub, q)
+    elif topic == "secure":
+        text = answer_secure(hub)
+    elif topic == "while_out":
+        text = answer_while_out(hub)
     else:
         from . import assistant
         res = assistant.answer(hub, q)

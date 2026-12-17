@@ -124,6 +124,7 @@ DEFAULT_CAMERA_SMART = {"parcel": {"enabled": False, "area": []}, "lines": [], "
 SECTIONS = ("faces", "vehicles", "parcels", "bodies", "visitors", "log", "learn", "tracking", "behaviour")
 
 VISIT_GAP = 30          # seconds without a person before a visit is over
+PEOPLE_NOW_SECONDS = 45  # someone seen this recently counts as "there now"
 LOOK_EVERY = 1.5        # seconds between face checks during a visit (at least)
 FACE_DUTY = 0.35        # face checks (full quality picture + finding faces) take at most this share
                         # of the time, so a slow PC isn't kept flat out while someone is about
@@ -672,6 +673,7 @@ class CameraWatcher:
             log.info("[%s] A parcel is still waiting on the doorstep", self.id)
         self.last_people = 0.0
         self.last_people_boxes = []
+        self.last_counted = 0.0     # when someone who counts (moving, not a fixture) was last in view
         self.frame = None
         self.was_turning = False
         # Line and loitering alerts about people, waiting to know who they are (only_unknown):
@@ -725,6 +727,7 @@ class CameraWatcher:
                     self.tracker.update(people, now)
                     counted = [o for o in people if not o["ignored"]]
                     if counted:
+                        self.last_counted = now
                         self._visit_seen(frame, now, counted, self.rules, follow=True)
                 self._check_visit(now)
                 return
@@ -820,6 +823,7 @@ class CameraWatcher:
 
         counted = [o for o in people if not o["ignored"]]
         if counted:
+            self.last_counted = now
             self._visit_seen(frame, now, counted, rules)
         self._behaviour(frame, now, counted, vehicles, rules)
         if self._vehicles_on:
@@ -1652,6 +1656,17 @@ class CameraWatcher:
     def parcel_status(self):
         with self._lock:
             return self.parcel.status()
+
+    def people_now(self, now=None):
+        """Is someone in view right now? {"seconds": since they were last seen, "names": who
+        they are, if recognised} or None (for Ask Alexa's "is anyone outside?")."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if not self.last_counted or now - self.last_counted > PEOPLE_NOW_SECONDS:
+                return None
+            v = self.visit
+            names = sorted(v["known"]) if v is not None and now - v["last"] <= PEOPLE_NOW_SECONDS else []
+            return {"seconds": max(0.0, now - self.last_counted), "names": names}
 
     def clear_parcel(self):
         with self._lock:

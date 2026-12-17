@@ -695,6 +695,9 @@ def create_app(hub):
     if getattr(hub, "badges", None) is not None:
         from .badges import add_routes as add_badge_routes
         add_badge_routes(app, hub)
+    if getattr(hub, "config", None) is not None:
+        from .festive import add_routes as add_festive_routes
+        add_festive_routes(app, hub)
     if getattr(hub, "wx_more", None) is not None:
         from .wxinsights import add_routes as add_wx_more_routes
         add_wx_more_routes(app, hub)

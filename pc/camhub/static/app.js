@@ -997,6 +997,7 @@ async function buildSettings() {
   if (window.tvCard) groups.away.push(window.tvCard());
   if (window.updatesCard) groups.app.push(await window.updatesCard());
   if (window.appearanceCard) groups.app.push(window.appearanceCard());
+  if (window.festiveCard) { try { const c = await window.festiveCard(); if (c) groups.app.push(c); } catch (e) { /* older PC */ } }
   if (window.tourCard) groups.app.push(window.tourCard());
   groups.app.push(aboutCard());
   if (window.releaseNotesCard) groups.news.push(await window.releaseNotesCard());

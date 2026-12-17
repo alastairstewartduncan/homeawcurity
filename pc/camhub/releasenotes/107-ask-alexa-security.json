@@ -1,0 +1,9 @@
+{
+  "pr": 107,
+  "version": "next",
+  "date": "2026-12-17",
+  "kind": "new",
+  "title": "Ask Alexa about security",
+  "text": "Alexa can now answer security questions out loud: \"Is anyone in the garden?\" (what the cameras see right now, and who it is), \"Who came to the door today?\", \"Is the parcel still there?\", \"Is the house secure?\" (home or away, doors, cameras, anyone outside, anything to check) and \"Anything while I was out?\" (everything since the house went to Away). Each one is in the ready-made list, with the phrase to give your Alexa routine.",
+  "where": "Settings › Smart home › Ask Alexa"
+}

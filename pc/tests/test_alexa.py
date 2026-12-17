@@ -80,7 +80,7 @@ def test_topics():
     assert t("are the doors shut") == "doors"
     assert t("was the back door opened today") == "assistant"
     assert t("who came today") == "assistant"
-    assert t("any parcels today") == "assistant"
+    assert t("any parcels today") == "parcels"
     assert t("are the cameras working") == "cameras"
 
 
@@ -180,3 +180,104 @@ def test_assistant_questions(tmp_path):
     r = alexa.answer(hub, "who came today")
     assert r["topic"] == "assistant" and r["speech"].startswith("Nobody came by today")
     assert alexa.answer(hub, "what happened last night")["speech"].startswith("Nothing much last night")
+
+
+# ---- security questions --------------------------------------------------------------------
+
+class FakeWatcher:
+    def __init__(self, name, seen=None, parcel=None):
+        self.name, self.seen, self.parcel = name, seen, parcel
+
+    def people_now(self, now=None):
+        return self.seen
+
+    def parcel_status(self):
+        return {"state": "parcel", "since": self.parcel, "picture": None} if self.parcel else {"state": "clear"}
+
+
+class FakeSmart:
+    def __init__(self, *watchers):
+        self.watchers = {w.name: w for w in watchers}
+        self.activity = []
+
+
+def test_security_topics():
+    t = alexa.topic_of
+    assert t("is anyone in the garden") == "outside"
+    assert t("is there someone outside") == "outside"
+    assert t("who's at the door") == "outside"
+    assert t("is anybody out the front right now") == "outside"
+    assert t("is the back garden clear") == "outside"
+    assert t("who came to the door today") == "assistant"
+    assert t("who was at the door last") == "assistant"
+    assert t("has anyone been in the garden today") == "assistant"
+    assert t("is anyone home") == "away"
+    assert t("is the house armed") == "away"
+    assert t("is the parcel still there") == "parcels"
+    assert t("any deliveries today") == "parcels"
+    assert t("is the house secure") == "secure"
+    assert t("is everything ok") == "secure"
+    assert t("anything happen while i was out") == "while_out"
+    assert t("anything since i left") == "while_out"
+    assert t("anything suspicious today") == "assistant"
+    assert t("did anyone ring the doorbell") == "assistant"
+
+
+def test_outside_now(tmp_path):
+    hub = make_hub(tmp_path)
+    hub.smart = FakeSmart(FakeWatcher("Garden", {"seconds": 3, "names": ["Sarah"]}), FakeWatcher("Drive"))
+    t = alexa.answer(hub, "is anyone in the garden")["speech"]
+    assert t.startswith("Yes. Sarah is on the Garden camera right now.") and "Away" in t
+    hub.smart = FakeSmart(FakeWatcher("Garden", {"seconds": 3, "names": []}))
+    assert "Someone I don't recognise yet" in alexa.answer(hub, "is someone outside")["speech"]
+    hub.smart = FakeSmart(FakeWatcher("Garden"), FakeWatcher("Drive", {"seconds": 1, "names": []}))
+    t = alexa.answer(hub, "anyone in the garden")["speech"]
+    assert t.startswith("There's nobody on the Garden camera at the moment.")
+    assert "Nobody has been by today." in t
+
+
+def test_parcel_still_there(tmp_path):
+    import datetime as dt
+    hub = make_hub(tmp_path)
+    since = dt.datetime(2026, 12, 17, 11, 20).timestamp()
+    hub.smart = FakeSmart(FakeWatcher("Front door", parcel=since))
+    t = alexa.answer(hub, "is the parcel still there")["speech"]
+    assert t == "Yes, a parcel is still on the doorstep at the Front door, since 11:20."
+    hub.smart = FakeSmart(FakeWatcher("Front door"))
+    assert alexa.answer(hub, "is the parcel still on the doorstep")["speech"].startswith("No, there's no parcel")
+
+
+def test_secure(tmp_path):
+    hub = make_hub(tmp_path, opened=["Back door"])
+    hub.smart = FakeSmart(FakeWatcher("Garden", {"seconds": 3, "names": []}))
+    t = alexa.answer(hub, "is the house secure")["speech"]
+    assert t.startswith("The house is set to Away and all alerts are on. The back door is open.")
+    assert "Drive" in t and "Someone is on the Garden camera right now." in t
+    assert "Worth a look:" in t
+
+
+def test_while_out(tmp_path):
+    import time as _t
+    hub = make_hub(tmp_path)
+
+    class Away:
+        def state(self):
+            return {"where": "away", "phones": [{"home": False, "changed": _t.time() - 3600}]}
+    hub.presence = Away()
+    hub.smart = FakeSmart()
+    t = alexa.answer(hub, "anything while i was out")["speech"]
+    assert t.startswith("All quiet since you left at") and "Nobody came by" in t
+
+
+def test_watcher_people_now():
+    import threading
+    from camhub import smart
+
+    class W:
+        _lock = threading.RLock()
+        last_counted = 100.0
+        visit = {"last": 100.0, "known": {"Tom": 0.8}}
+    assert smart.CameraWatcher.people_now(W(), 110.0) == {"seconds": 10.0, "names": ["Tom"]}
+    assert smart.CameraWatcher.people_now(W(), 100.0 + smart.PEOPLE_NOW_SECONDS + 1) is None
+    W.last_counted = 0.0
+    assert smart.CameraWatcher.people_now(W(), 5.0) is None

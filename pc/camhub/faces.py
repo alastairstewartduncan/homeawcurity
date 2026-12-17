@@ -180,8 +180,11 @@ class FaceEngine:
                     continue
                 aligned = self._rec.alignCrop(img, row)
                 feature = self._feature(aligned, size)
-                out.append({"box": (x, y, fw, fh), "score": float(row[14]), "size": size,
-                            "feature": feature, "crop": face_crop(img, (x, y, fw, fh))})
+                f = {"box": (x, y, fw, fh), "score": float(row[14]), "size": size,
+                     "feature": feature, "crop": face_crop(img, (x, y, fw, fh)),
+                     "yaw": yaw_of(row[4:14]), "sharp": sharpness_of(aligned)}
+                f["quality"] = quality(f)
+                out.append(f)
         return out
 
     def faces_sharpened(self, img):
@@ -197,12 +200,65 @@ class FaceEngine:
             f["box"] = (x / scale, y / scale, w / scale, h / scale)
             f["size"] = f["size"] / scale
             f["enhanced"] = True
+            f["quality"] = quality(f)
             out.append(f)
         return out
 
     def largest_face(self, img):
         found = self.faces(img, max_side=1280)
         return max(found, key=lambda f: f["size"]) if found else None
+
+
+# ---- how good a look at a face is (for waiting for the best one, and for the photo set) ----
+
+GOOD_QUALITY = 0.8      # a face at least this good can be decided on straight away
+POOR_QUALITY = 0.45     # a face below this never counts as a stranger on its own
+
+
+def yaw_of(marks):
+    """How far the face is turned, from YuNet's five points (right eye, left eye, nose, mouth
+    corners): 0 facing the camera, about 0.5 or more side-on. Negative is turned to the
+    picture's left."""
+    try:
+        rx, ry, lx, ly, nx, ny = (float(v) for v in list(marks)[:6])
+    except (TypeError, ValueError):
+        return 0.0
+    eyes = abs(lx - rx)
+    if eyes < 1:
+        return 1.0
+    return round(max(-1.0, min(1.0, (nx - (rx + lx) / 2) / eyes)), 3)
+
+
+def angle_of(yaw):
+    """"front", "left" or "right" for a yaw from yaw_of."""
+    if yaw is None or abs(yaw) < 0.22:
+        return "front"
+    return "left" if yaw < 0 else "right"
+
+
+def sharpness_of(img):
+    """0 (smeared) to 1 (crisp) for a face picture, from the detail left in it (variance of the
+    Laplacian on a 112 pixel copy, so big and small faces are judged alike)."""
+    if img is None or img.size == 0:
+        return 0.0
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    g = cv2.resize(g, (112, 112), interpolation=cv2.INTER_AREA)
+    v = float(cv2.Laplacian(g, cv2.CV_64F).var())
+    return round(min(1.0, v / 400.0), 3)
+
+
+def quality(f):
+    """0 to 1: how good a look at someone this face is. Big, sure, facing the camera and sharp
+    is best; a face only found on a brightened copy counts for a little less. Faces without
+    the extra readings (older code, tests) are judged on size and sureness alone."""
+    size = min(1.0, float(f.get("size") or 0) / (GOOD_FACE_PX * 1.4))
+    sure = max(0.0, min(1.0, (float(f.get("score") or 0) - 0.6) / 0.35))
+    front = 1.0 - min(1.0, abs(float(f.get("yaw") or 0.0)) / 0.8)
+    sharp = float(f["sharp"]) if f.get("sharp") is not None else 1.0
+    q = size * 0.5 + (sure * 0.25 + front * 0.5 + min(1.0, sharp * 1.6) * 0.25) * 0.5
+    if f.get("enhanced"):
+        q *= 0.85
+    return round(q, 3)
 
 
 def enhance(img, want=320):
@@ -445,8 +501,10 @@ class KnownStore:
         with self._lock:
             return {
                 "people": [{"id": p["id"], "name": p["name"],
-                            "faces": [{"id": f["id"], "pic": f.get("pic"), "auto": bool(f.get("auto"))}
+                            "faces": [{"id": f["id"], "pic": f.get("pic"), "auto": bool(f.get("auto")),
+                                       "night": f.get("night"), "angle": f.get("angle")}
                                       for f in p["faces"]],
+                            "coverage": self.coverage(p),
                             "bodies": [{"id": b["id"], "pic": b.get("pic"), "night": b.get("night"),
                                         "time": b.get("time")} for b in p.get("bodies", [])],
                             "height": self.person_height(p)}
@@ -532,9 +590,11 @@ class KnownStore:
                     return True
             return False
 
-    def add_face(self, person_id, feature, crop_jpeg=None, pic=None, auto=False):
+    def add_face(self, person_id, feature, crop_jpeg=None, pic=None, auto=False, look=None):
         """auto: learnt by itself (learning.py). Those are the first to make room, and only
-        AUTO_KEEP of them are kept, so the photos you chose stay."""
+        AUTO_KEEP of them are kept, so the photos you chose stay.
+        look: {"night": bool, "angle": "front"|"left"|"right"} when known (see face_look), so
+        the photo set can say what's missing (a night face, a side view)."""
         from .learning import AUTO_KEEP
         dim = getattr(self.engine, "dim", None)
         if dim and len(feature) != dim:
@@ -551,6 +611,13 @@ class KnownStore:
                  "pic": pic or self.put_pic(crop_jpeg, "f")}
             if auto:
                 f["auto"] = True
+            lk = dict(look or {})
+            if "night" not in lk:
+                lk["night"] = self._pic_is_night(f["pic"], crop_jpeg)
+            if lk.get("night") is not None:
+                f["night"] = bool(lk["night"])
+            if lk.get("angle") in ANGLES:
+                f["angle"] = lk["angle"]
             p["faces"].append(f)
             autos = [x for x in p["faces"] if x.get("auto")]
             while len(autos) > AUTO_KEEP or (len(p["faces"]) > self.MAX_FACES and autos):
@@ -565,6 +632,54 @@ class KnownStore:
                               if len(n) != len(feat) or float(np.dot(np.float32(n), feat)) < 0.9]
             self.save()
             return f
+
+    def _pic_is_night(self, pic, crop_jpeg=None):
+        data = crop_jpeg
+        if data is None and pic:
+            path = self.pic_path(pic)
+            if path:
+                try:
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                except OSError:
+                    data = None
+        img = decode_image(data) if data else None
+        return None if img is None else bool(is_night(img))
+
+    def coverage(self, p):
+        """What the photo set of one person covers, and what's missing: {"day", "night",
+        "front", "side": counts, "missing": ["night", "side", ...], "tip": words}.
+        Recognition holds up best with faces from the camera by day and by night, facing it
+        and turned away a little."""
+        faces = p.get("faces") or []
+        day = sum(1 for f in faces if f.get("night") is False)
+        night = sum(1 for f in faces if f.get("night"))
+        front = sum(1 for f in faces if f.get("angle", "front") == "front")
+        side = sum(1 for f in faces if f.get("angle") in ("left", "right"))
+        missing = []
+        if len(faces) < 3:
+            missing.append("more")
+        if not day:
+            missing.append("day")
+        if not night:
+            missing.append("night")
+        if not side:
+            missing.append("side")
+        words = {"more": "a few more photos", "day": "one in daylight", "night": "one at night",
+                 "side": "one turned to the side"}
+        tip = ("Add " + _join([words[m] for m in missing]) + ".") if missing else "Good set of photos."
+        return {"total": len(faces), "day": day, "night": night, "front": front, "side": side,
+                "missing": missing, "tip": tip}
+
+    def lacks(self, p, look):
+        """True if the person has no face yet in this light and at this angle."""
+        night = bool((look or {}).get("night"))
+        angle = (look or {}).get("angle") or "front"
+        side = angle != "front"
+        for f in p.get("faces") or []:
+            if bool(f.get("night")) == night and (f.get("angle", "front") != "front") == side:
+                return False
+        return True
 
     def add_not_face(self, person_id, feature):
         """You said this face isn't them: never take a face like it for them again."""
@@ -730,6 +845,43 @@ class KnownStore:
                 + abs(f["box"][1] + f["box"][3] / 2 - H / 2) - f["size"] * 0.5)
         return unit(f["feature"])
 
+    def tag_faces(self):
+        """Saved faces from before photo sets knew light and angle get them now, from their
+        photos, so the photo set can say what's missing. Returns how many were tagged."""
+        if self.engine is None or not self.engine.available:
+            return 0
+        with self._lock:
+            jobs = [f for p in self.known["people"] for f in p["faces"]
+                    if "angle" not in f and not f.get("untagged")]
+        done = 0
+        for f in jobs:
+            path = self.pic_path(f.get("pic"))
+            img = None
+            if path:
+                try:
+                    with open(path, "rb") as fh:
+                        img = decode_image(fh.read())
+                except OSError:
+                    img = None
+            if img is None:
+                f["untagged"] = True
+                continue
+            found = self.engine.faces(img, max_side=max(img.shape[:2]))
+            H, W = img.shape[:2]
+            best = min(found, key=lambda x: abs(x["box"][0] + x["box"][2] / 2 - W / 2)
+                       + abs(x["box"][1] + x["box"][3] / 2 - H / 2) - x["size"] * 0.5) if found else None
+            with self._lock:
+                f["night"] = bool(is_night(img))
+                if best is not None and "yaw" in best:
+                    f["angle"] = angle_of(best["yaw"])
+                else:
+                    f["untagged"] = True
+                done += 1
+        if jobs:
+            with self._lock:
+                self.save()
+        return done
+
     def upgrade_faces(self, engine):
         """Faces saved by another face model (after an update to a better one) are worked out
         again from their photos, so the family are still known. Faces whose photo has gone,
@@ -836,6 +988,24 @@ class KnownStore:
             # Other faces from the same visit are often the same person: leave them for the user.
             self.save()
             return target
+
+
+ANGLES = ("front", "left", "right")
+
+
+def _join(items):
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def face_look(face, img=None):
+    """{"night", "angle"} of a face from FaceEngine.faces (img: the picture it was found in)."""
+    night = None
+    if img is not None:
+        night = bool(is_night(img))
+    elif face.get("crop"):
+        pic = decode_image(face["crop"])
+        night = None if pic is None else bool(is_night(pic))
+    return {"night": night, "angle": angle_of(face.get("yaw"))}
 
 
 def clean_name(name):

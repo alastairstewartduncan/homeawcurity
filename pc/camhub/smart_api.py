@@ -55,6 +55,36 @@ def add_smart_routes(app, hub):
         w.clear_parcel()
         return w.parcel_status()
 
+    # ---- the review screen and tuning (smart.SmartHub.review_answer, tuning.py) ----
+
+    @app.get("/api/smart/review")
+    def get_review(days: int = 7):
+        return smart.review(max(1, min(30, days)))
+
+    @app.post("/api/smart/review/{sid}")
+    async def answer_review(sid: str, request: Request):
+        body = await body_of(request)
+        said = run(smart.review_answer, sid, str(body.get("answer") or ""), body.get("id") or None,
+                   body.get("name") or None)
+        return {"said": said, **smart.review()}
+
+    @app.delete("/api/smart/tuning")
+    def forget_tuning():
+        smart.tuning.forget()
+        return smart.tuning_status()
+
+    @app.post("/api/smart/people/{pid}/live")
+    async def face_from_live(pid: str, request: Request):
+        body = await body_of(request)
+        run(smart.add_face_from_live, pid, str(body.get("camera") or ""))
+        return smart.state()
+
+    @app.post("/api/smart/spotlight/test")
+    async def test_spotlight(request: Request):
+        body = await body_of(request)
+        cam = str(body.get("camera") or next(iter(hub.cameras), ""))
+        return run(smart.test_spotlight, cam)
+
     # ---- people ----
 
     @app.post("/api/smart/people")

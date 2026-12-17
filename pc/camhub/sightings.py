@@ -112,6 +112,12 @@ class SightingLog:
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # Added for the review screen (where the person stood, how sure the detector was, and
+        # whether you've checked it): older logs get the columns now.
+        have = {r[1] for r in self.db.execute("PRAGMA table_info(sightings)")}
+        for col, kind in (("box", "TEXT"), ("conf", "REAL"), ("reviewed", "TEXT")):
+            if col not in have:
+                self.db.execute(f"ALTER TABLE sightings ADD COLUMN {col} {kind}")
         self.db.commit()
         self._jobs = queue.Queue(maxsize=50)
         self._threaded = threaded
@@ -220,12 +226,16 @@ class SightingLog:
             # then a whole body.
             quality = float(s.get("face_size") or 0) if face_crop else (0.5 if head_crop else 0.0)
             sid = facemod.new_id("s_")
+            box = s.get("box")
+            box = json.dumps([round(float(v), 4) for v in box]) if box and len(box) == 4 else None
             self.db.execute(
                 "INSERT INTO sightings (id, kind, time, camera, camera_name, clip, grp, known, by, pic, quality, "
-                "face, body, clothes, night, visit) VALUES (?, 'person', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "face, body, clothes, night, visit, box, conf) "
+                "VALUES (?, 'person', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (sid, s.get("time") or _now().isoformat(timespec="seconds"), s.get("camera"), s.get("camera_name"),
                  s.get("clip"), grp, known, s.get("by"), pic, quality, _blob(s.get("face")), _blob(s.get("body")),
-                 _clothes_text(s.get("clothes")), int(bool(s.get("night"))), s.get("visit")))
+                 _clothes_text(s.get("clothes")), int(bool(s.get("night"))), s.get("visit"), box,
+                 None if s.get("conf") is None else round(float(s["conf"]), 3)))
             self.db.commit()
             return sid
 
@@ -279,6 +289,67 @@ class SightingLog:
                                              grp, int(grp.startswith("car:")), sid))
             self.db.commit()
             return True
+
+    # ---- the review screen: was it right? ----
+
+    def to_review(self, days=7, limit=40):
+        """People logged in the last `days` days that you haven't checked yet, newest first."""
+        cut = (_now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+        with self._lock:
+            groups = self._group_info()
+            rows = self.db.execute("SELECT * FROM sightings WHERE kind = 'person' AND reviewed IS NULL AND time >= ? "
+                                   "ORDER BY time DESC, rowid DESC LIMIT ?", (cut, int(limit))).fetchall()
+            n = self.db.execute("SELECT COUNT(*) FROM sightings WHERE kind = 'person' AND reviewed IS NULL "
+                                "AND time >= ?", (cut,)).fetchone()[0]
+        return [self._public(r, groups) for r in rows], n
+
+    def raw(self, sid):
+        """One entry with its numbers (face, body, clothes, box), for learning from an answer."""
+        with self._lock:
+            r = self.db.execute("SELECT * FROM sightings WHERE id = ?", (sid,)).fetchone()
+        if r is None:
+            return None
+        out = dict(r)
+        out["face"], out["body"] = _vec(r["face"]), _vec(r["body"])
+        out["clothes"] = _clothes(r["clothes"])
+        try:
+            out["box"] = json.loads(r["box"]) if r["box"] else None
+        except ValueError:
+            out["box"] = None
+        return out
+
+    def mark_reviewed(self, sid, how, person_id=None, person_name=None):
+        """Checked on the review screen. A different person (or a stranger) moves the entry
+        to them in Who's been."""
+        with self._lock:
+            r = self.db.execute("SELECT grp FROM sightings WHERE id = ?", (sid,)).fetchone()
+            if r is None:
+                raise KeyError("That sighting has gone")
+            grp, known = r["grp"], None
+            if person_id:
+                grp, known = f"p:{person_id}", 1
+                self._ensure_group(grp, "person", person_name)
+            elif how == "stranger":
+                grp, known = f"u:{facemod.new_id('')}", 0
+                self._ensure_group(grp, "person")
+            if known is None:
+                self.db.execute("UPDATE sightings SET reviewed = ? WHERE id = ?", (how, sid))
+            else:
+                self.db.execute("UPDATE sightings SET reviewed = ?, grp = ?, known = ?, by = ? WHERE id = ?",
+                                (how, grp, known, "you" if known else None, sid))
+            self.db.execute("DELETE FROM groups WHERE grp NOT IN (SELECT DISTINCT grp FROM sightings WHERE grp IS NOT NULL)")
+            self.db.commit()
+            return True
+
+    def pic_bytes(self, name):
+        p = self.known.pic_path(name)
+        if not p:
+            return None
+        try:
+            with open(p, "rb") as f:
+                return f.read()
+        except OSError:
+            return None
 
     # ---- tidying and deleting ----
 

@@ -53,7 +53,8 @@
     wrap.innerHTML = '';
     const areaCard = window.areaStatsCard ? window.areaStatsCard(area) : null;
     // Garden temperature lives in the Weather tab now (weather.js asks for it with window.gardenCardsInto).
-    wrap.append(toolbar(), tiles(), ...(areaCard ? [areaCard] : []), heatCard(), visitorsCard(), hotSpotsCard(), healthCard(), weeklyCard(), monthlyCard());
+    wrap.append(toolbar(), tiles(), ...(areaCard ? [areaCard] : []), heatCard(), visitorsCard(), ...(data.accuracy ? [accuracyCard()] : []),
+      hotSpotsCard(), healthCard(), weeklyCard(), monthlyCard());
   }
 
   let resizeTimer = null;
@@ -522,6 +523,34 @@
       hit.addEventListener('mouseleave', () => { hideTip(); cross.setAttribute('x1', -10); cross.setAttribute('x2', -10); dot.setAttribute('cx', -10); });
     });
     return box;
+  }
+
+  // ---------- how often it gets people right (tuning.py) ----------
+  function accuracyCard() {
+    const a = data.accuracy, t = a.this, b = a.before;
+    const pct = (v) => v === null || v === undefined ? '–' : `${v}%`;
+    const diff = (t.score !== null && b.score !== null) ? t.score - b.score : null;
+    const part = (label, x, what) => `<div class="st-tile" title="${esc(what)}"><span class="muted">${label}</span><b>${pct(x.percent)}</b>
+      <span class="muted small">${x.right + x.wrong ? `${x.right} of ${x.right + x.wrong}` : 'nothing checked'}</span></div>`;
+    const card = h(`<div class="card wide acc-card"><h2>Accuracy this week</h2>
+      <p class="muted">How often it got it right, from your answers to "Was it right?" and "Is this ...?" (Smart tab) and your
+        thumbs up and down on alerts. The more you check, the better it gets.</p>
+      <div class="acc-head"><b class="acc-score">${pct(t.score)}</b>
+        <span class="muted">${t.checked ? `${t.checked} checked` : 'Nothing checked yet this week'}${diff !== null
+          ? ` · ${diff === 0 ? 'same as' : `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)} points on`} last week (${pct(b.score)})` : ''}</span></div>
+      <div class="st-tiles acc-parts">${part('Knowing who', t.people, 'Family recognised right, and strangers not taken for family')}
+        ${part('Real people', t.detection, 'People that really were people (not shadows, hedges or covers)')}
+        ${part('Useful alerts', t.alerts, 'Alerts you marked useful')}</div>
+      <div class="acc-days">${a.days.map(d => `<div class="acc-day" title="${esc(dayLabel(d.day))}: ${d.checked ? `${d.score}% of ${d.checked}` : 'nothing checked'}">
+        <i style="height:${d.score === null ? 0 : Math.max(4, d.score)}%"></i><span class="muted small">${esc(new Date(d.day + 'T12:00:00').toLocaleDateString('en-GB', {weekday: 'short'}).slice(0, 2))}</span></div>`).join('')}</div>
+      ${a.waiting ? `<p><button class="acc-check">Check ${a.waiting} recent ${a.waiting === 1 ? 'person' : 'people'}</button></p>` : ''}</div>`);
+    const btn = q('.acc-check', card);
+    if (btn) btn.addEventListener('click', async () => {
+      if (typeof showTab === 'function') showTab('smart');
+      if (window.loadSmart) await window.loadSmart();
+      const c = document.querySelector('.review-card'); if (c) c.scrollIntoView({behavior: 'smooth'});
+    });
+    return card;
   }
 
   // ---------- weekly report ----------

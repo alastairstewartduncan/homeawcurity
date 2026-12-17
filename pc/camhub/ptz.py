@@ -282,6 +282,24 @@ class OnvifPtz:
         with self._lock:
             self._call(self.ptz_url, body)
 
+    # ---- the camera's light output (ONVIF relay), for the night spotlight (spotlight.py) ------
+
+    def relays(self):
+        """The camera's relay outputs (tokens). Cameras with a white light often wire it to one."""
+        xml = self._call(self.device_url, "<tds:GetRelayOutputs/>")
+        return re.findall(r'<(?:\w+:)?RelayOutputs[^>]*token="([^"]+)"', xml or "")
+
+    def set_relay(self, on, token=None):
+        """Switches the camera's (first) relay output on or off. Raises RuntimeError if it can't."""
+        token = token or (self.relays() or [None])[0]
+        if not token:
+            raise RuntimeError("This camera has no light output that can be switched")
+        state = "active" if on else "inactive"
+        self._call(self.device_url, f"<tds:SetRelayOutputState><tds:RelayOutputToken>{_esc(token)}"
+                                    f"</tds:RelayOutputToken><tds:LogicalState>{state}</tds:LogicalState>"
+                                    "</tds:SetRelayOutputState>")
+        return token
+
     # ---- picture settings (ONVIF Imaging), for sharper night pictures (nightmode.py) ----------
 
     EXPOSURE_FIELDS = ("Mode", "Priority", "MinExposureTime", "MaxExposureTime", "MinGain", "MaxGain",

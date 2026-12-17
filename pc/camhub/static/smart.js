@@ -47,7 +47,10 @@
   function render() {
     const wrap = $('#smart'); wrap.innerHTML = '';
     if ((data.questions || []).length) wrap.appendChild(questionsCard());
+    // "Was it right?" (recognise.js): check the people it saw this week, which also tunes it.
+    if (window.reviewCard && data.settings.faces.enabled && (data.review_waiting || data.settings.log.people)) wrap.appendChild(window.reviewCard(data, render));
     wrap.append(facesCard());
+    if (window.extrasCard) wrap.appendChild(window.extrasCard(data, send));
     if (Object.values(data.cameras).some(c => c.ptz)) wrap.appendChild(followCard());
     wrap.append(visitorsCard(), carsCard());
     // Suspicious behaviour and the wildlife log (behaviour.js).
@@ -83,6 +86,7 @@
         <div class="question-body">
           <b>Is this ${esc(it.person_name)}?</b>
           <div class="muted small">${esc(when(it.time))} · ${esc(it.camera_name || it.camera)}</div>
+          ${window.aiOpinion ? window.aiOpinion(it) : ''}
           <div class="question-btns">
             <button class="primary yes">Yes, it's ${esc(it.person_name)}</button>
             <button class="no">No</button>
@@ -212,7 +216,9 @@
           Learn new looks by itself (glasses, a haircut, at night)</label>
       </div>
       <p class="muted small" style="margin-top:0">Your answers teach it: "yes" adds that face, "no" means a face like it is never
-        taken for them again. Faces it learns by itself are marked ✦, and never replace the photos you added.</p>
+        taken for them again. Faces it learns by itself are marked ✦, and never replace the photos you added.
+        It waits for the clearest look at each face in a visit (sharp, big, facing the camera) before deciding who it is.</p>
+      <div class="tune-slot"></div>
       <p class="muted small" style="margin-top:0">Each time a face is recognised, the PC keeps a picture of that person's build and
         clothes, so it learns by itself. When someone's back is to the camera and they match, there's no "person seen" alert.
         A clear face it doesn't know always counts as a stranger, whatever they're wearing. Needs face recognition on.</p>
@@ -226,8 +232,9 @@
         <span class="muted p-file"></span>
         <button class="primary p-add">Add person</button>
       </div>
-      <p class="muted small">Tip: add 3 to 5 photos of each person, facing the camera, plus faces from "Seen lately"
-        below. Faces picked up by this camera work best, because they look like what it sees.</p>
+      <p class="muted small">Tip: add 3 to 5 photos of each person: by day and at night, facing the camera and turned a
+        little, with and without glasses or a hood. "📷 From camera" takes one as this camera sees them, which works best.
+        ☾ marks a night face, ◐ a side view.</p>
       <h3>Faces seen lately</h3>
       <div class="seen-grid faces-seen"></div>
     </div>`);
@@ -251,7 +258,7 @@
     for (const p of data.people) {
       const row = h(`<div class="known-row">
         <b class="kname">${esc(p.name)}</b>
-        <span class="thumbs">${p.faces.map(x => `<span class="thumb-x">${x.pic ? `<img src="${pic(x.pic)}" alt="">` : '<span class="nopic">☺</span>'}${x.auto ? '<i title="Learnt by itself">✦</i>' : ''}
+        <span class="thumbs">${p.faces.map(x => `<span class="thumb-x">${x.pic ? `<img src="${pic(x.pic)}" alt="">` : '<span class="nopic">☺</span>'}${x.auto ? '<i title="Learnt by itself">✦</i>' : ''}${window.faceMark ? window.faceMark(x) : ''}
           <button data-f="${esc(x.id)}" title="Remove this photo" aria-label="Remove this photo">✕</button></span>`).join('')}
           ${p.faces.length ? '' : '<span class="muted">No photos yet</span>'}</span>
         ${(p.bodies || []).length ? `<span class="thumbs bodies" title="Learnt by itself, for knowing ${esc(p.name)} from behind">
@@ -261,6 +268,7 @@
           <span class="muted small">${p.bodies.length} kept</span></span>` : ''}
         <label class="file-btn">＋ Photo<input type="file" accept="image/*" multiple hidden></label>
         <button class="ren">Rename</button><button class="danger del">Remove</button></div>`);
+      if (window.photoSetBits && data.faces_available) row.appendChild(window.photoSetBits(p, data, render));
       q('input[type=file]', row).addEventListener('change', async (ev) => {
         const files = [...ev.target.files]; let added = 0;
         for (const file of files) {
@@ -297,6 +305,7 @@
       } catch (e) { toast('Could not add: ' + e.message); done(); }
     });
     seenGrid(q('.faces-seen', card), 'face', data.people, 'Someone new…');
+    if (window.tuningBox) q('.tune-slot', card).appendChild(window.tuningBox(data, send));
     return card;
   }
 
@@ -848,6 +857,7 @@
       const row = h(`<div class="act-row">
         ${a.picture ? `<img class="zoomable" src="${esc(a.picture)}" alt="${esc(a.title)}" loading="lazy">` : '<span class="noimg"></span>'}
         <div><b>${esc(a.title)}</b><div class="muted">${esc(a.message || '')}</div>
+        ${a.ai ? `<div class="ai-note small">AI: ${esc(a.ai)}</div>` : ''}
         <div class="muted small">${esc(when(a.time))}${a.alert === false ? ' · no alert sent' : ''}</div></div>
         <div class="act-btns">${a.clip ? '<button class="watch">Watch</button>' : ''}${window.rateButtons ? window.rateButtons() : ''}</div></div>`);
       if (window.wireRateButtons) window.wireRateButtons(row, a);

@@ -134,3 +134,11 @@ button.small { padding: 4px 10px; font-size: 13px; }
   .st-garden .cl-range { width: 100%; } .st-garden .cl-range button { flex: 1; }
   .st-garden .cl-nav { justify-content: space-between; }
 }
+
+/* Accuracy this week (stats.js accuracyCard) */
+.acc-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 4px 0 10px; }
+.acc-score { font-size: 40px; line-height: 1; }
+.acc-parts { padding: 0; border: 0; background: none; box-shadow: none; }
+.acc-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 70px; align-items: end; margin-top: 10px; }
+.acc-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; }
+.acc-day i { display: block; width: 100%; max-width: 28px; background: var(--accent, #4c8dff); border-radius: 4px 4px 0 0; }

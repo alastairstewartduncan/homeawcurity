@@ -78,6 +78,9 @@ from . import plates as platemod
 from .vehicleinfo import VehicleInfo, compact as vehicle_compact
 from . import companies as companymod
 from . import privacy
+from . import secondlook as secondmod
+from . import spotlight as spotmod
+from . import tuning as tunemod
 from . import sightings as logmod
 from . import visitors as visitmod
 
@@ -90,6 +93,7 @@ DEFAULT_SMART = {
         "no_face": "alert",           # when no face can be seen: "alert" (person seen) or "quiet"
         "wait_seconds": 12,           # how long to look for a face before deciding
         "only_unknown": True,         # lines and loitering stay quiet for family too
+        "tuned": True,                # use matching levels tuned on your answers (tuning.py)
     },
     "vehicles": {
         "enabled": False,
@@ -117,15 +121,19 @@ DEFAULT_SMART = {
     "learn": dict(learnmod.DEFAULT_LEARN),          # ask "Is this ...?" and learn from the answers
     "tracking": dict(followmod.DEFAULT_TRACKING),   # follow people and zoom in on faces
     "behaviour": dict(behavemod.DEFAULT_BEHAVIOUR),  # trying doors, peering in, crouching by cars, tools
+    "spotlight": dict(spotmod.DEFAULT_SPOTLIGHT),     # light on unknown people at night (spotlight.py)
+    "second_opinion": dict(secondmod.DEFAULT_SECOND),  # AI looks at people it isn't sure about
     "cameras": {},                    # camera id -> {"parcel", "lines", "areas", "property"}
 }
 DEFAULT_CAMERA_SMART = {"parcel": {"enabled": False, "area": []}, "lines": [], "areas": [], "property": [],
                         "spots": []}
-SECTIONS = ("faces", "vehicles", "parcels", "bodies", "visitors", "log", "learn", "tracking", "behaviour")
+SECTIONS = ("faces", "vehicles", "parcels", "bodies", "visitors", "log", "learn", "tracking", "behaviour",
+            "spotlight", "second_opinion")
 
 VISIT_GAP = 30          # seconds without a person before a visit is over
 PEOPLE_NOW_SECONDS = 45  # someone seen this recently counts as "there now"
 LOOK_EVERY = 1.5        # seconds between face checks during a visit (at least)
+SURE_MARGIN = 0.08      # a face this far above the matching level is known even from a poor look
 FACE_DUTY = 0.35        # face checks (full quality picture + finding faces) take at most this share
                         # of the time, so a slow PC isn't kept flat out while someone is about
 TRACK_MEMORY = 15       # keep looking for people this long after the last one was seen
@@ -268,6 +276,8 @@ def clean_settings(body, current):
             out["faces"]["wait_seconds"] = int(_num(f["wait_seconds"], 3, 60, 12, int))
         if "only_unknown" in f:
             out["faces"]["only_unknown"] = bool(f["only_unknown"])
+        if "tuned" in f:
+            out["faces"]["tuned"] = bool(f["tuned"])
     v = body.get("vehicles")
     if isinstance(v, dict):
         if "enabled" in v:
@@ -310,6 +320,10 @@ def clean_settings(body, current):
         out["tracking"] = followmod.clean_tracking(body["tracking"], out.get("tracking"))
     if isinstance(body.get("behaviour"), dict):
         out["behaviour"] = behavemod.clean_settings(body["behaviour"], out.get("behaviour"))
+    if isinstance(body.get("spotlight"), dict):
+        out["spotlight"] = spotmod.clean(body["spotlight"], out.get("spotlight"))
+    if isinstance(body.get("second_opinion"), dict):
+        out["second_opinion"] = secondmod.clean(body["second_opinion"], out.get("second_opinion"))
     return out
 
 
@@ -906,17 +920,50 @@ class CameraWatcher:
                 v["on_property"].add(tid)
             if logging_on and self._may_log(hb, rules):
                 v["loggable"].add(tid)
+            tr = self._vtrack(v, tid)
+            tr["box"] = hb
+            if o.get("conf") is not None:
+                tr["conf"] = max(tr.get("conf") or 0.0, float(o["conf"]))
             looks.append({"box": o["box"], "track": tid, "body": ok,
                           "pace": t.get("pace") if t else None,
                           "height": heights.ratio(o["box"]) if ok and not follow else None})
+        if self._spotlight(v, frame, now, people, rules):
+            v["next_look"] = now + spotmod.SETTLE   # look again once the light is on
+            return
         if self.hub.look_for_faces(self, v["id"], frame, looks):
             v["next_look"] = now + max(LOOK_EVERY, (getattr(self.hub, "face_cost", 0.0) or 0.0) / FACE_DUTY)
+
+    def _spotlight(self, v, frame, now, people, rules):
+        """At night, a light on someone it doesn't know who has come close (spotlight.py), so
+        the next look gets a clear colour picture of their face. Once per visit."""
+        sp = self.hub.spotlight
+        if v.get("lit") or not sp.settings.get("enabled"):
+            return False
+        unknown_only = sp.settings.get("unknown_only", True)
+        night = None
+        for o in people:
+            hb = home_box(o)
+            if rules.get("property") and not inside(rules["property"], feet(hb)):
+                continue
+            t = self.tracker.track_of(o["box"])
+            tr = v["tracks"].get(t["id"] if t else None) or {}
+            if unknown_only and (tr.get("known") or v["known"]):
+                continue
+            if night is None:
+                night = nightvision_is_night(frame)
+            if sp.wanted(self.id, o["box"], night, now):
+                v["lit"] = True
+                sp.light(self.cam)
+                self.cam.add_seen("Spotlight")
+                return True
+        return False
 
     @staticmethod
     def _vtrack(v, tid):
         return v["tracks"].setdefault(tid, {"known": None, "by": None, "person_id": None, "unknown_faces": 0,
                                             "faces": [], "face": None, "bodies": [], "votes": {}, "learnt": 0,
-                                            "looks": [], "unsure": None, "auto_learnt": False})
+                                            "looks": [], "unsure": None, "auto_learnt": False,
+                                            "best": [], "maybe": None, "agree": {}, "box": None, "conf": None})
 
     def on_faces(self, visit_id, found, picture, bodies=()):
         """Called from the face worker with the faces (and bodies) it found in one look."""
@@ -928,11 +975,14 @@ class CameraWatcher:
             if picture is not None:
                 v["picture"] = picture
             store = self.hub.store
-            threshold = facemod.FACE_MATCH[self.hub.settings["faces"]["strictness"]]
+            threshold = self.hub.face_threshold()
             learn = self.hub.settings.get("learn") or learnmod.DEFAULT_LEARN
             for f in found:
                 if f["size"] < (facemod.MIN_ENHANCED_PX if f.get("enhanced") else facemod.MIN_FACE_PX):
                     continue
+                if f.get("quality") is None:
+                    f["quality"] = facemod.quality(f)
+                qual = f["quality"]
                 tr = self._vtrack(v, f.get("track"))
                 v["faces"] += 1
                 if f["score"] >= 0.8 and not f.get("enhanced"):
@@ -945,18 +995,23 @@ class CameraWatcher:
                         both, b_like = store.closest_face(facemod.unit(np.mean(tr["looks"], axis=0)))
                         if both is not None and b_like > likeness:
                             close, likeness = both, b_like
+                # The best looks at this person in the whole visit, for deciding on at the end.
+                if f["score"] >= 0.6:
+                    tr["best"] = sorted(tr["best"] + [dict(f, picture=picture)],
+                                        key=lambda x: -x["quality"])[:3]
                 person = close if close is not None and likeness >= threshold else None
-                if f["score"] >= 0.85 and (tr["face"] is None or f["size"] > tr["face"]["size"]):
+                if f["score"] >= 0.85 and (tr["face"] is None or qual > tr["face"].get("quality", 0)):
                     tr["face"] = f      # the best picture of their face, for the sightings log
                 if person is not None:
-                    tr["known"], tr["by"], tr["person_id"] = person["name"], "face", person["id"]
-                    tr["unsure"] = None
-                    first = person["name"] not in v["known"]
-                    v["known"][person["name"]] = likeness
-                    if first:
-                        self._known_event(person["name"], with_inset(picture, f.get("crop")))
-                    if learn.get("auto") and not tr["auto_learnt"]:
-                        tr["auto_learnt"] = learnmod.auto_learn(store, person, f["feature"], likeness, threshold, f)
+                    tr["agree"][person["id"]] = tr["agree"].get(person["id"], 0) + 1
+                    if (qual < facemod.GOOD_QUALITY and likeness < threshold + SURE_MARGIN
+                            and tr["agree"][person["id"]] < 2):
+                        # A poor look that only just matches: wait for a better one, or a second
+                        # look that agrees, before saying who it is.
+                        if tr["maybe"] is None or likeness > tr["maybe"]["likeness"]:
+                            tr["maybe"] = {"person": person, "likeness": likeness, "face": f, "picture": picture}
+                        continue
+                    self._recognised(v, tr, person, likeness, f, picture, learn, threshold)
                     continue
                 if f["score"] < 0.85:
                     continue
@@ -966,14 +1021,9 @@ class CameraWatcher:
                     if tr["unsure"] is None or likeness > tr["unsure"]["likeness"]:
                         tr["unsure"] = {"person": close, "likeness": likeness, "face": f, "picture": picture}
                     continue
-                v["unknown"] += 1
-                tr["unknown_faces"] += 1
-                if len(tr["faces"]) < 4:
-                    tr["faces"].append(f["feature"])
-                if tr["by"] == "body" and tr["unknown_faces"] >= 2:
-                    tr["known"] = tr["by"] = tr["person_id"] = None  # a clear face says it's someone else
-                if v["best"] is None or f["size"] > v["best"]["size"]:
-                    v["best"] = dict(f, picture=picture)
+                if qual < facemod.POOR_QUALITY:
+                    continue    # too poor a look to call them a stranger: decided at the end
+                self._unknown_face(v, tr, f, picture)
             for tid, obs in bodies or ():
                 if obs is None:
                     continue
@@ -986,9 +1036,65 @@ class CameraWatcher:
             for tr in v["tracks"].values():
                 self._learn(tr)
             if not v["stranger_sent"] and v["best"] is not None:
-                sure = v["best"]["size"] >= facemod.GOOD_FACE_PX
-                if v["unknown"] >= 2 and (sure or v["unknown"] >= 3):
+                sure = v["best"].get("quality", 0) >= facemod.GOOD_QUALITY or v["best"]["size"] >= facemod.GOOD_FACE_PX * 1.4
+                if v["unknown"] >= 2 and (sure or v["unknown"] >= 3) and not self._maybe_family(v):
                     self._stranger_event(v, confirmed=True)
+
+    @staticmethod
+    def _maybe_family(v):
+        """Someone in the visit may yet turn out to be family (a poor look that matched)."""
+        return any(tr["maybe"] is not None and not tr["known"] for tr in v["tracks"].values())
+
+    def _recognised(self, v, tr, person, likeness, f, picture, learn, threshold):
+        store = self.hub.store
+        tr["known"], tr["by"], tr["person_id"] = person["name"], "face", person["id"]
+        tr["unsure"] = tr["maybe"] = None
+        tr["likeness"] = likeness
+        first = person["name"] not in v["known"]
+        v["known"][person["name"]] = likeness
+        if first:
+            self._known_event(person["name"], with_inset(picture, f.get("crop")))
+        if learn.get("auto") and not tr["auto_learnt"]:
+            tr["auto_learnt"] = learnmod.auto_learn(store, person, f["feature"], likeness, threshold, f)
+
+    def _unknown_face(self, v, tr, f, picture):
+        v["unknown"] += 1
+        tr["unknown_faces"] += 1
+        if len(tr["faces"]) < 4:
+            tr["faces"].append(f["feature"])
+        if tr["by"] == "body" and tr["unknown_faces"] >= 2:
+            tr["known"] = tr["by"] = tr["person_id"] = None  # a clear face says it's someone else
+        best = v["best"]
+        if best is None or f.get("quality", 0) > best.get("quality", 0):
+            v["best"] = dict(f, picture=picture)
+
+    def _decide(self, v):
+        """The wait is over: anyone still undecided is decided on from the best looks at their
+        face in the whole visit (the sharpest, biggest, most front-on), not the first one."""
+        store = self.hub.store
+        threshold = self.hub.face_threshold()
+        learn = self.hub.settings.get("learn") or learnmod.DEFAULT_LEARN
+        for tr in v["tracks"].values():
+            if tr["known"] and tr["by"] == "face":
+                continue
+            m = tr.get("maybe")
+            if m is not None and not tr["unknown_faces"]:
+                self._recognised(v, tr, m["person"], m["likeness"], m["face"], m["picture"], learn, threshold)
+                continue
+            if tr["unknown_faces"] or tr["unsure"] or not tr["best"]:
+                continue
+            # Only poor looks: put the best two together.
+            top = tr["best"][:2]
+            feat = facemod.unit(np.mean([facemod.unit(x["feature"]) for x in top], axis=0))
+            close, likeness = store.closest_face(feat)
+            f = top[0]
+            if close is not None and likeness >= threshold:
+                self._recognised(v, tr, close, likeness, f, f["picture"], learn, threshold)
+            elif (learn.get("ask") and close is not None and f["score"] >= 0.85
+                  and likeness >= threshold - learnmod.UNSURE_MARGIN):
+                tr["unsure"] = {"person": close, "likeness": likeness, "face": f, "picture": f["picture"]}
+            elif f["score"] >= 0.85 and not tr["known"]:
+                self._unknown_face(v, tr, f, f["picture"])
 
     def _learn(self, tr):
         """A face was recognised: keep a couple of pictures of that person's build and clothes
@@ -1009,7 +1115,7 @@ class CameraWatcher:
         Needs two looks that agree, or one very close one."""
         if not self.hub.bodies_on() or tr["known"] or tr["unknown_faces"]:
             return
-        thr = bodymod.BODY_MATCH[self.hub.settings["bodies"]["strictness"]]
+        thr = self.hub.body_threshold()
         person, score, _ = self.hub.store.match_body(obs, thr)
         if person is None:
             return
@@ -1029,6 +1135,7 @@ class CameraWatcher:
             return
         if not v["decided"] and now >= v["deadline"]:
             v["decided"] = True
+            self._decide(v)
             if not v["stranger_sent"]:
                 if v["unknown"] >= 1:
                     self._stranger_event(v, confirmed=True)
@@ -1064,6 +1171,9 @@ class CameraWatcher:
                              "Answer Yes or No and it will learn.", u["picture"],
                              {"question": q["id"], "person_name": name, "person": True,
                               "question_pic": f"/api/smart/pics/{q['pic']}"})
+            self.hub.second.ask({"close": f.get("crop"), "picture": u["picture"], "refs": self.hub.face_refs(person),
+                                 "person_name": name, "camera": self.id, "camera_name": self.name,
+                                 "question": q["id"]})
         return asked
 
     def _sightings(self, v):
@@ -1157,7 +1267,8 @@ class CameraWatcher:
                  "face": face["feature"] if face else None, "face_crop": face["crop"] if face else None,
                  "face_size": face["size"] if face else 0,
                  "body": body["feature"] if body else None, "body_crop": big["crop"] if big else None,
-                 "head_crop": head, "clothes": body.get("clothes") if body else None, "night": bool(body.get("night")) if body else False}
+                 "head_crop": head, "clothes": body.get("clothes") if body else None, "night": bool(body.get("night")) if body else False,
+                 "box": tr.get("box"), "conf": tr.get("conf")}
             self.hub.log.submit(self.hub.log.add_person, s)
 
     def _save_face(self, v):
@@ -1191,9 +1302,11 @@ class CameraWatcher:
             how = "" if confirmed else ", going by their build, height and clothes"
             self.cam.add_seen("Returning stranger")
             extra.update(returning=True, visitor=vis["id"], visits=n)
+            sent = {}
             self.hub.publish(self, "returning_stranger", f"{self.name}: returning stranger",
                              f"{who} has been here {n} times in the last {days} days{how}. "
-                             "Tap to see their visits.", picture, extra)
+                             "Tap to see their visits.", picture, extra, sent=sent)
+            self._describe(close, picture, sent)
             return
         if confirmed:
             title, msg = f"{self.name}: unknown visitor", "Someone it doesn't recognise is here. Tap to watch."
@@ -1212,7 +1325,16 @@ class CameraWatcher:
             if seen.get("group"):
                 extra["log_group"] = seen["group"]
         self.cam.add_seen("Stranger" if confirmed else "Person")
-        self.hub.publish(self, "stranger", title, msg, picture, extra)
+        sent = {}
+        self.hub.publish(self, "stranger", title, msg, picture, extra, sent=sent)
+        self._describe(close, picture, sent)
+
+    def _describe(self, close, picture, sent):
+        """The AI's description of someone it doesn't know, when the second opinion is on."""
+        if close and self.hub.second.on:
+            self.hub.second.ask({"close": close, "picture": picture, "camera": self.id, "camera_name": self.name,
+                                 "event": {k: sent.get(k) for k in ("time", "camera", "camera_name", "title",
+                                                                    "clip", "picture")}})
 
     def _known_event(self, name, picture, by="face"):
         self.cam.add_seen(name)
@@ -1787,6 +1909,9 @@ class SmartHub:
         self.body_engine = body_engine if body_engine is not None else bodymod.BodyEngine()
         self.visitors = visitmod.VisitorStore(folder, self.store)
         self.questions = learnmod.QuestionStore(folder, self.store)
+        # Matching levels tuned on your own answers, and the weekly accuracy score (tuning.py).
+        self.tuning = tunemod.Tuning(folder)
+        self.questions.on_answer = self._question_answered
         self.plates = plate_reader if plate_reader is not None else platemod.PlateReader()
         self.log = logmod.SightingLog(folder, self.store, threaded=start_worker)
         # Car tax and MOT for plates read (vehicleinfo.py): off until a DVLA key is entered.
@@ -1811,6 +1936,9 @@ class SmartHub:
         self._log_path = os.path.join(folder, "activity.jsonl")
         self._load_activity()
         self._ensure_section()
+        # A light on unknown people at night, and the AI's second opinion (spotlight.py, secondlook.py).
+        self.spotlight = spotmod.Spotlight(self)
+        self.second = secondmod.SecondOpinion(self, threaded=start_worker)
         self._jobs = queue.Queue(maxsize=3)
         self.face_cost = 0.0    # seconds a face check usually takes on this PC (smoothed)
         self._photo_jobs = queue.Queue(maxsize=10)
@@ -1828,6 +1956,10 @@ class SmartHub:
             self.store.upgrade_faces(self.engine)
         except Exception:
             log.exception("Couldn't work out the saved faces again with the new face model")
+        try:
+            self.store.tag_faces()
+        except Exception:
+            log.exception("Couldn't sort the saved faces by light and angle")
 
     # ---- settings ----
 
@@ -1892,7 +2024,7 @@ class SmartHub:
         f = self.engine.largest_face(img)
         if f is None or f["size"] < facemod.MIN_FACE_PX or f.get("score", 1) < 0.85:
             return None
-        who, _ = self.store.match_face(f["feature"], facemod.FACE_MATCH[self.settings["faces"]["strictness"]])
+        who, _ = self.store.match_face(f["feature"], self.face_threshold())
         return who["name"] if who else None
 
     def seen_before(self, sighting, key=None):
@@ -1948,8 +2080,7 @@ class SmartHub:
         s = {"faces": [], "bodies": [], "camera": camera, "camera_name": camera_name, "time": when, "clip": None}
         f = self.engine.largest_face(img) if self.engine.available else None
         if f is not None and f["size"] >= facemod.MIN_FACE_PX * 0.8:
-            strict = self.settings["faces"]["strictness"]
-            who, _ = self.store.match_face(f["feature"], facemod.FACE_MATCH[strict])
+            who, _ = self.store.match_face(f["feature"], self.face_threshold())
             if who is not None:
                 return {"family": who.get("name"), "person_id": who["id"], "face": f}
             s["faces"].append(f["feature"])
@@ -2098,7 +2229,25 @@ class SmartHub:
     def watcher(self, cam):
         w = CameraWatcher(self, cam)
         self.watchers[cam.id] = w
+        try:
+            cam.tuning = self.tuning     # learnt "not a person" spots and detector level
+        except AttributeError:
+            pass
         return w
+
+    # ---- matching levels, tuned on your answers (tuning.py) ----
+
+    def face_threshold(self):
+        base = facemod.FACE_MATCH.get(self.settings["faces"].get("strictness"), facemod.FACE_MATCH["normal"])
+        if not self.settings["faces"].get("tuned", True):
+            return base
+        return round(base + self.tuning.face_offset(base), 3)
+
+    def body_threshold(self):
+        base = bodymod.BODY_MATCH.get(self.settings["bodies"].get("strictness"), bodymod.BODY_MATCH["normal"])
+        if not self.settings["faces"].get("tuned", True):
+            return base
+        return round(base + self.tuning.body_offset(base), 3)
 
     # ---- events ----
 
@@ -2125,7 +2274,8 @@ class SmartHub:
             event["held"] = "face check"
         return event
 
-    def publish(self, watcher, kind, title, message, picture_jpeg, extra):
+    def publish(self, watcher, kind, title, message, picture_jpeg, extra, sent=None):
+        """sent: a dict the event is copied into (to find it again later)."""
         name = self.store.put_pic(picture_jpeg, "e") if picture_jpeg else None
         event = {"type": kind, "smart": True, "camera": watcher.id, "camera_name": watcher.name,
                  "time": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -2139,7 +2289,164 @@ class SmartHub:
         self.events.publish(event)
         self.remember(event)
         self.store.prune_event_pics()
+        if sent is not None:
+            sent.update(event)
         return name
+
+    # ---- answers that teach it, and the AI's second opinion ----
+
+    def _question_answered(self, q, answer, target_id=None):
+        """An "Is this ...?" answer is also an example for tuning the face matching level."""
+        try:
+            self.tuning.record("face", answer == "yes", score=q.get("likeness"), camera=q.get("camera"),
+                               source="question")
+            like = q.get("target_like")
+            if answer == "other" and like is not None and like > -1:
+                self.tuning.record("face", True, score=like, camera=q.get("camera"), source="question")
+        except (OSError, ValueError):
+            log.exception("Couldn't keep that answer for tuning")
+
+    # ---- the review screen: right person, wrong person, not a person ----
+
+    def review(self, days=7):
+        items, n = self.log.to_review(days)
+        return {"items": items, "waiting": n, "people": [{"id": p["id"], "name": p["name"]} for p in self.store.known["people"]],
+                "tuning": self.tuning_status()}
+
+    def tuning_status(self):
+        fb = facemod.FACE_MATCH.get(self.settings["faces"].get("strictness"), facemod.FACE_MATCH["normal"])
+        bb = bodymod.BODY_MATCH.get(self.settings["bodies"].get("strictness"), bodymod.BODY_MATCH["normal"])
+        st = self.tuning.status(fb, bb, list(self.hub.cameras))
+        st["on"] = bool(self.settings["faces"].get("tuned", True))
+        for cam_id, c in st["cameras"].items():
+            cam = self.hub.cameras.get(cam_id)
+            base = float(((getattr(cam, "cfg", None) or {}).get("motion") or {}).get("person_confidence", 0.5))
+            c["name"] = (getattr(cam, "cfg", None) or {}).get("name") or cam_id
+            c["extra_sure"] = round(self.tuning.person_level(cam_id, base) - base, 3)
+        return st
+
+    def review_answer(self, sid, answer, target_id=None, name=None):
+        """answer: "right" (it got them right), "wrong" (it was target_id, a new person called
+        name, or a stranger when neither is given) or "not_person". Teaches recognition and
+        tunes the matching levels. Returns a sentence saying what was learnt."""
+        if answer not in ("right", "wrong", "not_person"):
+            raise ValueError("Answer right, wrong or not_person")
+        e = self.log.raw(sid)
+        if e is None:
+            raise KeyError("That sighting has gone")
+        store, t = self.store, self.tuning
+        cam, box, conf = e.get("camera"), e.get("box"), e.get("conf")
+        if answer == "not_person":
+            t.record("person", False, camera=cam, conf=conf, box=box)
+            self.log.delete(sid)
+            where = "there" if box else "on that camera"
+            return f"Thanks. Shapes like that {where} won't count as a person now."
+        t.record("person", True, camera=cam, conf=conf, box=box)
+        face, body = e.get("face"), e.get("body")
+        grp = e.get("grp") or ""
+        said_id = grp[2:] if grp.startswith("p:") else None
+        said = store.find_person(said_id) if said_id else None
+        pic = self.log.pic_bytes(e.get("pic")) if face is not None else None
+        obs = {"feature": body, "clothes": e.get("clothes"), "night": bool(e.get("night"))} if body is not None else None
+        look = {"night": bool(e.get("night"))} if e.get("night") is not None else None
+
+        def face_like(p):
+            feats = [f["feature"] for f in p.get("faces") or []]
+            return facemod.best_like(feats, facemod.unit(face)) if feats and face is not None else None
+
+        def body_like(p):
+            samples = store.body_samples(p)
+            return bodymod.likeness(obs, samples) if samples and obs is not None else None
+
+        def learn(p):
+            if face is not None:
+                like = face_like(p)
+                if like is not None and like > -1:
+                    t.record("face", True, score=like, camera=cam)
+                if like is None or like < learnmod.AUTO_NEW or store.lacks(p, look):
+                    store.add_face(p["id"], face, pic, look=look)
+            elif obs is not None:
+                like = body_like(p)
+                if like is not None:
+                    t.record("body", True, score=like, camera=cam)
+                store.add_body(p["id"], dict(obs))
+
+        if answer == "right":
+            if said is not None:
+                learn(said)
+                self.log.mark_reviewed(sid, "right")
+                return f"Thanks. That was {said['name']}, and it will know them even better now."
+            if face is not None:
+                close, like = store.closest_face(face)
+                if close is not None and like > -1:
+                    t.record("face", False, score=like, camera=cam)
+            elif obs is not None and store.has_bodies:
+                _, like, _ = store.match_body(obs, 2.0)
+                t.record("body", False, score=like, camera=cam)
+            self.log.mark_reviewed(sid, "right")
+            return "Thanks. Noted that it was right not to take them for family."
+        # Wrong: it was someone else.
+        if said is not None:
+            if face is not None:
+                like = face_like(said)
+                if like is not None and like > -1:
+                    t.record("face", False, score=like, camera=cam)
+                store.add_not_face(said["id"], face)
+            elif obs is not None:
+                like = body_like(said)
+                if like is not None:
+                    t.record("body", False, score=like, camera=cam)
+        target = None
+        if target_id:
+            target = store.find_person(target_id)
+            if target is None:
+                raise KeyError("Not found")
+        elif name:
+            target = store.add_person(name)
+        if target is not None:
+            learn(target)
+            self.log.mark_reviewed(sid, "wrong", person_id=target["id"], person_name=target["name"])
+            return f"Thanks. That was {target['name']}: it will know them from this from now on."
+        self.log.mark_reviewed(sid, "stranger")
+        who = said["name"] if said else "family"
+        return f"Thanks. Someone like this won't be taken for {who} again."
+
+    def face_refs(self, person, most=2):
+        """Up to `most` of a person's own face photos (the ones you added first), as JPEG bytes."""
+        out = []
+        faces = sorted(person.get("faces") or [], key=lambda f: bool(f.get("auto")))
+        for f in faces:
+            path = self.store.pic_path(f.get("pic"))
+            if not path:
+                continue
+            try:
+                with open(path, "rb") as fh:
+                    out.append(fh.read())
+            except OSError:
+                continue
+            if len(out) >= most:
+                break
+        return out
+
+    def second_opinion_done(self, job, out):
+        """The AI's answer: shown with the question, and added to the alert as a quiet update."""
+        if job.get("question"):
+            self.questions.set_ai(job["question"], out)
+        ev = job.get("event")
+        desc = out.get("description")
+        if ev and desc:
+            with self._lock:
+                for rec in self.activity:
+                    if rec.get("time") == ev.get("time") and rec.get("camera") == ev.get("camera") \
+                            and rec.get("title") == ev.get("title"):
+                        rec["ai"] = desc
+            name = ev.get("camera_name") or ev.get("camera")
+            self.events.publish({"type": "person_described", "smart": True, "alert": False, "quiet": True,
+                                 "camera": ev.get("camera"), "camera_name": name,
+                                 "time": datetime.datetime.now().isoformat(timespec="seconds"),
+                                 "title": f"{name}: {desc}", "message": f"AI second opinion on \"{ev.get('title')}\".",
+                                 "about": ev.get("title"), "about_time": ev.get("time"),
+                                 "clip": ev.get("clip"), "picture": ev.get("picture"), "description": desc})
 
     def remember(self, event):
         """Lists an alert under Recent smart alerts (and in the alert log)."""
@@ -2373,7 +2680,33 @@ class SmartHub:
         face = self.engine.largest_face(img)
         if face is None or face["size"] < facemod.MIN_FACE_PX:
             raise ValueError("No clear face found in that picture. Try one where the face is larger and facing the camera.")
-        f = self.store.add_face(person_id, face["feature"], face["crop"])
+        f = self.store.add_face(person_id, face["feature"], face["crop"], look=facemod.face_look(face, img))
+        if f is None:
+            raise KeyError("Not found")
+        return f
+
+    def add_face_from_live(self, person_id, cam_id):
+        """A face photo of someone standing in front of the camera now (the full 5MP picture),
+        so the photo set has faces as this camera sees them, by day and at night."""
+        if self.store.find_person(person_id) is None:
+            raise KeyError("Not found")
+        cam = self.hub.cameras.get(cam_id)
+        if cam is None:
+            raise KeyError("No such camera")
+        if not self.engine.available:
+            raise ValueError("Face recognition isn't installed on this PC. Reinstall A.S.D Home Security.")
+        img = cam.hires_frame(sharpest=True) if hasattr(cam, "hires_frame") else None
+        if img is None:
+            w = self.watchers.get(cam_id)
+            img = w.frame if w is not None else None
+        if img is None:
+            raise ValueError("The camera's picture isn't ready yet")
+        face = self.engine.largest_face(img)
+        if face is None or face["size"] < facemod.MIN_FACE_PX:
+            raise ValueError("No face is clear enough in the camera's picture right now. Stand a little "
+                             "closer, facing the camera, and try again.")
+        look = facemod.face_look(face, img)
+        f = self.store.add_face(person_id, face["feature"], face["crop"], look=look)
         if f is None:
             raise KeyError("Not found")
         return f
@@ -2398,6 +2731,29 @@ class SmartHub:
 
     # ---- for the viewer ----
 
+    def _light_devices(self):
+        links = getattr(self.hub, "home_links", None)
+        if links is None:
+            return []
+        return [{"id": d.get("id"), "name": d.get("name") or d.get("kind"), "kind": d.get("kind")}
+                for d in links.data.get("devices") or [] if d.get("kind") in ("sonoff", "hue", "home_assistant")]
+
+    def _ai_sources(self):
+        runner = getattr(self.hub, "agents", None)
+        if runner is None:
+            return []
+        return [{"id": x["id"], "name": x.get("name") or x["id"]} for x in runner.section.get("sources") or []]
+
+    def test_spotlight(self, cam_id):
+        cam = self.hub.cameras.get(cam_id)
+        if cam is None:
+            raise KeyError("No such camera")
+        self.spotlight.light(cam, reason="Try it now", test=True).join(15)
+        r = self.spotlight.last_result or {}
+        if not r.get("ok"):
+            raise ValueError(r.get("said") or "It didn't work")
+        return r
+
     def state(self):
         cams = {}
         for cam_id, cam in self.hub.cameras.items():
@@ -2419,6 +2775,11 @@ class SmartHub:
             "models": {"faces": getattr(self.engine, "name", None) if self.engine.available else None,
                        "plates": getattr(self.plates, "name", None) if self.plates.available else None},
             "questions": self.questions.public(),
+            "review_waiting": self.log.to_review()[1] if self.log_people_on() else 0,
+            "tuning": self.tuning_status(),
+            "spotlight_result": self.spotlight.last_result,
+            "light_devices": self._light_devices(),
+            "ai_sources": self._ai_sources(),
             "log_stats": self.log.stats(),
             "detector_available": bool(getattr(self.hub.detector, "available", False)),
             "cameras": cams,

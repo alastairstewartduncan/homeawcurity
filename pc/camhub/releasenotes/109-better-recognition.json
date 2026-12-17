@@ -1,0 +1,9 @@
+{
+  "pr": 109,
+  "version": "next",
+  "date": "2026-12-17",
+  "kind": "better",
+  "title": "Better at knowing who's there",
+  "text": "It now waits for the clearest look at each face in a visit before deciding who it is. A new \"Was it right?\" list lets you mark the people it saw as right, wrong or not a person, and every answer tunes it to your camera. Photo sets show what's missing (a night face, a side view), with a From camera button. You can also have a light switch on for strangers at night, get an AI second opinion when it isn't sure, and see a weekly accuracy score on the Stats tab.",
+  "where": "Smart tab › Was it right?, and Stats tab › Accuracy this week"
+}

@@ -1,0 +1,25 @@
+/* Better recognition (recognise.js): "Was it right?", photo sets, light at night, AI second opinion */
+.review-card { border-color: var(--accent, #4c8dff); }
+.rv-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+.rv-row:last-child { border-bottom: 0; }
+.rv-row img, .rv-row .noimg { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; background: #000; flex: none; }
+.rv-body { flex: 1; min-width: 0; }
+.rv-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rv-btns select { max-width: 100%; }
+.rv-row.rv-done { opacity: .45; pointer-events: none; }
+.rv-more { text-align: center; margin-top: 8px; }
+.photo-set { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-left: 118px; }
+.photo-set .ps-tip { color: var(--warn, #e0a83a); }
+.thumb-x .fm { position: absolute; left: 2px; top: 2px; bottom: auto; font-style: normal; font-size: 11px; line-height: 1;
+  background: rgba(0,0,0,.6); color: #fff; border-radius: 4px; padding: 1px 3px; }
+.thumb-x .fm.side { left: auto; top: auto; right: 2px; bottom: 2px; }
+.tune-box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 6px 0 4px; }
+.tune-box p { margin: 4px 0; }
+.ai-note { margin-top: 4px; padding: 4px 8px; border-left: 3px solid var(--accent, #4c8dff); background: var(--panel-2); border-radius: 4px; }
+@media (max-width: 760px) {
+  .photo-set { padding-left: 0; }
+  .rv-row img, .rv-row .noimg { width: 72px; height: 72px; }
+  .rv-btns { display: grid; grid-template-columns: 1fr 1fr; }
+  .rv-btns .rv-wrong { grid-column: 1 / -1; grid-row: 2; }
+  .rv-btns button, .rv-btns select { min-height: 40px; }
+}

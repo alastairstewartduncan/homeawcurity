@@ -1078,15 +1078,28 @@ class Camera:
                 return True
         return False
 
+    def _person_level(self):
+        """How sure the person detector must be: the setting, made a little stricter on this
+        camera after "not a person" answers on the review screen (tuning.py)."""
+        conf = float(self.motion.get("person_confidence", 0.5))
+        tuning = getattr(self, "tuning", None)
+        if tuning is None:
+            return conf
+        try:
+            return tuning.person_level(self.id, conf)
+        except Exception:
+            return conf
+
     def _find_people(self, frame):
-        found = self.detector.detect(frame, float(self.motion.get("person_confidence", 0.5)))
+        found = self.detector.detect(frame, self._person_level())
         return [d for d in found if not self._in_ignore_zone(d[1])]
 
     def _detect(self, frame, focus=None):
         """People and vehicles in the picture: [{"kind", "conf", "box", "ignored"}].
         "ignored" means standing in an ignore zone. focus: where something small moved, looked
         at closer if nobody is found there at first."""
-        conf = float(self.motion.get("person_confidence", 0.5))
+        conf = self._person_level()
+        tuning = getattr(self, "tuning", None)
         out = []
         moved = self.view.active
         wild = self.wildlife
@@ -1109,6 +1122,8 @@ class Camera:
             if kind == "person":
                 if self._fixture(box, now):
                     continue        # it's been in exactly this spot all along: not a person
+                if tuning is not None and tuning.in_false_spot(self.id, home, c, conf):
+                    continue        # you said there was nobody here (a hedge, a boat cover)
                 o["moving"] = self._moved_in(box)
                 again = self._seen_before(box, now)
                 if c < sure and not self.follower.active and not again:

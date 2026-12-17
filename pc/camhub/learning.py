@@ -9,7 +9,8 @@ question: "Is this Sarah?", sent to your phone with the picture. Your answer tea
 - Someone else (pick a name or type a new one): the face is added to them.
 
 Faces it is very sure about are also added by themselves now and then (when they show the
-person in a new light, such as at night), so it keeps up as people change. Up to AUTO_KEEP
+person in a new light, such as at night, or from an angle the photo set doesn't have yet), so
+it keeps up as people change. Up to AUTO_KEEP
 of these per person, and the photos you added yourself are never replaced by them.
 
 Questions are kept in smart/questions.json for QUESTION_DAYS days. Nothing leaves the PC.
@@ -55,6 +56,7 @@ class QuestionStore:
         self.store = store          # faces.KnownStore
         self.path = os.path.join(folder, "questions.json")
         self._lock = threading.RLock()
+        self.on_answer = None       # called with (question, answer, target id) once answered
         try:
             with open(self.path, encoding="utf-8") as f:
                 self.items = json.load(f)
@@ -136,6 +138,8 @@ class QuestionStore:
                     target = self.store.add_person(name)
                 if person is not None and target["id"] != person["id"]:
                     self.store.add_not_face(person["id"], q["feature"])
+                feats = [x["feature"] for x in target.get("faces") or []]
+                q["target_like"] = facemod.best_like(feats, facemod.unit(q["feature"])) if feats else None
                 self.store.add_face(target["id"], q["feature"], pic=q["pic"])
                 said = f"Thanks. That was {target['name']}, and they'll be known from this face from now on."
             else:
@@ -143,7 +147,19 @@ class QuestionStore:
             self.items.remove(q)
             self._save()
             log.info("Question about %s answered: %s", q["person_name"], answer)
-            return said
+        if self.on_answer is not None:
+            self.on_answer(q, answer, target["id"] if answer == "other" else None)
+        return said
+
+    def set_ai(self, qid, opinion):
+        """The AI's second opinion on a question (secondlook.py)."""
+        with self._lock:
+            for q in self.items:
+                if q["id"] == qid:
+                    q["ai"] = {k: opinion.get(k) for k in ("same", "sure", "description")}
+                    self._save()
+                    return True
+        return False
 
     def forget(self, qid):
         with self._lock:
@@ -178,6 +194,9 @@ def auto_learn(store, person, feature, likeness, threshold, face):
     if face.get("enhanced"):
         return False    # only learn from faces seen clearly as they are
     feats = [f["feature"] for f in person.get("faces", [])]
-    if facemod.best_like(feats, feature) >= AUTO_NEW:
+    look = facemod.face_look(face)
+    # Much like a face already kept: nothing new to learn, unless there's no face of them yet in
+    # this light or at this angle (a night face, a side view), which fills a gap in the set.
+    if facemod.best_like(feats, feature) >= AUTO_NEW and not store.lacks(person, look):
         return False
-    return store.add_face(person["id"], feature, face.get("crop"), auto=True) is not None
+    return store.add_face(person["id"], feature, face.get("crop"), auto=True, look=look) is not None

@@ -635,6 +635,13 @@ class Stats:
                 lines.append(f"Disk: room for about {d['days_left']} more days.")
         except Exception:
             log.exception("Weekly report: health part failed")
+        try:
+            acc = accuracy(self.hub, end)
+            line = accuracy_line(acc)
+            if line:
+                lines.append(line)
+        except Exception:
+            log.exception("Weekly report: accuracy part failed")
         return {"week": start.isoformat(), "to": end.isoformat(), "title": title, "text": " ".join(lines),
                 "totals": t, "before": b, "busiest": this["busiest"]}
 
@@ -655,6 +662,35 @@ class Stats:
         with self._lock:
             return [dict(r) for r in self.db.execute(
                 "SELECT week, made, title, text FROM reports ORDER BY week DESC LIMIT ?", (limit,))]
+
+
+def accuracy(hub, today=None):
+    """The weekly accuracy score (tuning.py): your review answers, "Is this ...?" answers and
+    thumbs on alerts, this week and last. None without the smart rules."""
+    smart = getattr(hub, "smart", None)
+    tuning = getattr(smart, "tuning", None) if smart is not None else None
+    if tuning is None:
+        return None
+    fb = getattr(hub, "feedback", None)
+    votes = list((getattr(fb, "data", None) or {}).get("votes") or [])
+    out = tuning.weekly(votes, today)
+    try:
+        out["waiting"] = smart.log.to_review()[1] if smart.log_people_on() else 0
+    except Exception:
+        out["waiting"] = 0
+    return out
+
+
+def accuracy_line(acc):
+    """One sentence for the weekly report, or None when nothing was checked."""
+    if not acc or not acc["this"]["checked"]:
+        return None
+    t, b = acc["this"], acc["before"]
+    line = f"Accuracy: {t['score']}% right ({t['checked']} checked)"
+    if b["checked"]:
+        diff = t["score"] - b["score"]
+        line += ", same as last week" if diff == 0 else f", {'up' if diff > 0 else 'down'} {abs(diff)} points"
+    return line + "."
 
 
 def trend(now, before):
@@ -724,8 +760,13 @@ def add_routes(app, hub):
     @app.get("/api/stats")
     def get_stats(days: int = 7, camera: str = None):
         out = st.summary(days, camera or None)
+        try:
+            acc = accuracy(hub)
+        except Exception:
+            log.exception("Couldn't work out the accuracy score")
+            acc = None
         return {**out, "cameras": [{"id": c.id, "name": c.cfg.get("name") or c.id} for c in hub.cameras.values()],
-                "settings": st.settings, "reports": st.reports(4)}
+                "settings": st.settings, "reports": st.reports(4), "accuracy": acc}
 
     @app.get("/api/stats/health")
     def get_health():

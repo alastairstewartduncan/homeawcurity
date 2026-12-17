@@ -779,8 +779,7 @@ class RingDoorbell:
             face = smart.engine.largest_face(img) if smart.engine.available else None
             if face is not None and face["size"] >= facemod.MIN_FACE_PX * 0.8:
                 entry.update(face=face["feature"], face_crop=face["crop"], face_size=face["size"])
-                strict = ((smart.settings.get("faces") or {}).get("strictness")) or "normal"
-                who, _ = smart.store.match_face(face["feature"], facemod.FACE_MATCH.get(strict, facemod.FACE_MATCH["normal"]))
+                who, _ = smart.store.match_face(face["feature"], smart.face_threshold())
                 if who is not None:
                     entry.update(person_id=who["id"], person_name=who.get("name"), by="face")
             detector = getattr(self.hub, "detector", None)

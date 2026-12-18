@@ -59,6 +59,49 @@
     return card;
   };
 
+  // ---------- car security (carwatch.py) ----------
+  window.carSecurityCard = function (data, send) {
+    const c = data.settings.car_security || {};
+    const cams = Object.values(data.cameras || {});
+    const spots = cams.some(x => (x.spots || []).some(s => s.kind === 'car'));
+    const cars = (data.cars || []).length > 0;
+    const card = h(`<div class="card wide smart-card">
+      <h2>Car security</h2>
+      <p class="muted" style="margin-top:0">Keeps an eye on your own cars on the drive. Your car is one you've added
+        under Your cars, or any car parked in a car spot you've marked on the camera's picture. All worked out on this PC.</p>
+      <label class="check"><input type="checkbox" class="c-on"> Watch over my cars</label>
+      <div class="c-opts">
+        ${cars || spots ? '' : '<p class="warn-box">Add your car under Your cars, or mark where it parks (Car spot, on the camera\'s picture below), so it knows which car is yours.</p>'}
+        <div><label class="check"><input type="checkbox" data-k="lingering"> Someone hanging around my car for
+          <select class="c-secs">${[10, 20, 30, 60, 120].map(n => `<option value="${n}">${n < 60 ? n + ' seconds' : n / 60 + ' min'}</option>`).join('')}</select></label></div>
+        <div><label class="check"><input type="checkbox" data-k="moved"> My car being moved or driving off</label></div>
+        <div><label class="check">Alert
+          <select class="c-when"><option value="night_or_away">at night, or any time nobody's home</option>
+            <option value="night">only at night</option><option value="away">only when nobody's home</option>
+            <option value="always">always</option></select></label></div>
+        <p class="muted small" style="margin:4px 0 0">No alert if family were recognised just before (they're probably driving it).
+          "Nobody's home" needs Home and away set up with your phones.</p>
+      </div>
+    </div>`);
+    const save = async (patch) => {
+      try { await send('/api/smart/settings', 'PUT', {car_security: patch}); toast('Saved'); } catch (e) { toast(e.message); }
+    };
+    const on = q('.c-on', card), opts = q('.c-opts', card);
+    on.checked = c.enabled !== false;
+    opts.classList.toggle('hidden', !on.checked);
+    on.addEventListener('change', () => { opts.classList.toggle('hidden', !on.checked); save({enabled: on.checked}); });
+    qa('input[data-k]', card).forEach(i => {
+      i.checked = c[i.dataset.k] !== false;
+      i.addEventListener('change', () => save({[i.dataset.k]: i.checked}));
+    });
+    const secs = q('.c-secs', card); secs.value = String(c.linger_seconds || 20);
+    if (!secs.value) secs.insertAdjacentHTML('beforeend', `<option value="${c.linger_seconds}" selected>${c.linger_seconds} seconds</option>`);
+    secs.addEventListener('change', () => save({linger_seconds: +secs.value}));
+    const wh = q('.c-when', card); wh.value = c.when || 'night_or_away';
+    wh.addEventListener('change', () => save({when: wh.value}));
+    return card;
+  };
+
   // ---------- animals and wildlife ----------
   let filter = '';
   window.wildlifeCard = function () {

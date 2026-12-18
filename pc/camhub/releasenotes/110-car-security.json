@@ -1,0 +1,9 @@
+{
+  "pr": 110,
+  "version": "next",
+  "date": "2026-12-18",
+  "kind": "new",
+  "title": "Car security",
+  "text": "Get an alert if someone hangs around your car, or if your car is moved or drives off. It alerts at night, or any time nobody's home, and stays quiet if family were just recognised (they're probably driving it). Your car is one you've added under Your cars, or any car parked in a car spot you've marked.",
+  "where": "Smart tab › Car security"
+}

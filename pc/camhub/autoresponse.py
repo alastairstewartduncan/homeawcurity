@@ -77,6 +77,9 @@ def weight_of(e):
         return 0.8, {"door_handle": "someone trying a door", "peering": "someone looking in a window",
                      "crouching_car": "someone crouching by a car",
                      "tools_night": "someone carrying a tool"}.get(e.get("behaviour"), "suspicious behaviour")
+    if t == "car_security" and not e.get("family") and e.get("alert") is not False:
+        return {"left": (0.9, "your car leaving"), "moved": (0.9, "your car being moved")}.get(
+            e.get("car_event"), (0.8, "someone hanging around your car"))
     if t == "lingering":
         return 0.8, "lingering at an unusual time"
     if t == "unusual":

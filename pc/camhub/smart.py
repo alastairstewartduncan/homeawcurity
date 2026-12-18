@@ -49,7 +49,8 @@ Events published (all carry smart: true, camera, camera_name, time, title, messa
   (plate, watch_name), parcel_arrived, parcel_taken (taken_by, taker_pic), loitering,
   line_crossed, who_is_this (question, person_name, question_pic: answer at
   /api/smart/questions/<question>), suspicious (behaviour: door_handle, peering, crouching_car,
-  tools_night; tool; see behaviour.py). Animals: wildlife.py ("animal" events).
+  tools_night; tool; see behaviour.py), car_security (car_event: lingering, moved, left; car; see
+  carwatch.py). Animals: wildlife.py ("animal" events).
 
 Settings live in config.json under "smart"; named people and cars, and pictures, in the
 "smart" folder next to config.json.
@@ -69,6 +70,7 @@ import cv2
 import numpy as np
 
 from . import behaviour as behavemod
+from . import carwatch as carmod
 from . import bodies as bodymod
 from . import faces as facemod
 from . import follow as followmod
@@ -121,6 +123,7 @@ DEFAULT_SMART = {
     "learn": dict(learnmod.DEFAULT_LEARN),          # ask "Is this ...?" and learn from the answers
     "tracking": dict(followmod.DEFAULT_TRACKING),   # follow people and zoom in on faces
     "behaviour": dict(behavemod.DEFAULT_BEHAVIOUR),  # trying doors, peering in, crouching by cars, tools
+    "car_security": dict(carmod.DEFAULT_CAR_SECURITY),  # people hanging around your car, your car moving
     "spotlight": dict(spotmod.DEFAULT_SPOTLIGHT),     # light on unknown people at night (spotlight.py)
     "second_opinion": dict(secondmod.DEFAULT_SECOND),  # AI looks at people it isn't sure about
     "cameras": {},                    # camera id -> {"parcel", "lines", "areas", "property"}
@@ -128,7 +131,7 @@ DEFAULT_SMART = {
 DEFAULT_CAMERA_SMART = {"parcel": {"enabled": False, "area": []}, "lines": [], "areas": [], "property": [],
                         "spots": []}
 SECTIONS = ("faces", "vehicles", "parcels", "bodies", "visitors", "log", "learn", "tracking", "behaviour",
-            "spotlight", "second_opinion")
+            "spotlight", "second_opinion", "car_security")
 
 VISIT_GAP = 30          # seconds without a person before a visit is over
 PEOPLE_NOW_SECONDS = 45  # someone seen this recently counts as "there now"
@@ -320,6 +323,8 @@ def clean_settings(body, current):
         out["tracking"] = followmod.clean_tracking(body["tracking"], out.get("tracking"))
     if isinstance(body.get("behaviour"), dict):
         out["behaviour"] = behavemod.clean_settings(body["behaviour"], out.get("behaviour"))
+    if isinstance(body.get("car_security"), dict):
+        out["car_security"] = carmod.clean_settings(body["car_security"], out.get("car_security"))
     if isinstance(body.get("spotlight"), dict):
         out["spotlight"] = spotmod.clean(body["spotlight"], out.get("spotlight"))
     if isinstance(body.get("second_opinion"), dict):
@@ -696,6 +701,8 @@ class CameraWatcher:
         self.now = 0.0
         # Suspicious behaviour: trying doors, peering in, crouching by cars, tools (behaviour.py).
         self.behaviour = behavemod.BehaviourWatch(getattr(hub, "objects", None), threaded=hub.threaded)
+        # Car security: people hanging around your car, your car moving (carwatch.py).
+        self.carwatch = carmod.CarWatch()
 
     @property
     def name(self):
@@ -752,7 +759,8 @@ class CameraWatcher:
                 return
             self.was_turning = False
             vs = self.hub.settings["vehicles"]
-            on = bool(vs["enabled"]) or bool(vs["watch"]) or self.hub.log_plates_on()
+            on = bool(vs["enabled"]) or bool(vs["watch"]) or self.hub.log_plates_on() or \
+                self.hub.car_security_on(self.rules)
             if on and not self._vehicles_on:
                 self.survey = 3
             self._vehicles_on = on
@@ -782,6 +790,7 @@ class CameraWatcher:
         self.parcel.visit = False
         self.parcel.calm_since = None
         self.behaviour.reset()
+        self.carwatch.reset()
 
     def _person_near(self, area, now):
         if now - self.last_people > 6:
@@ -842,6 +851,7 @@ class CameraWatcher:
         self._behaviour(frame, now, counted, vehicles, rules)
         if self._vehicles_on:
             self._vehicles(frame, now, [o for o in vehicles if not o["ignored"]])
+            self._car_lingering(frame, now, counted)
 
     # ---- faces, bodies and visitors ----
 
@@ -1338,6 +1348,7 @@ class CameraWatcher:
 
     def _known_event(self, name, picture, by="face"):
         self.cam.add_seen(name)
+        self.carwatch.family_seen(self.now, name)
         msg = f"{name} was recognised." if by == "face" else \
             f"{name} was recognised by their build, height and clothes (face not seen)."
         self.hub.publish(self, "known_person", f"{self.name}: {name}", msg, picture,
@@ -1350,8 +1361,10 @@ class CameraWatcher:
             self.survey -= 1
             for o in vehicles:
                 if not any(iou(p["box"], o["box"]) >= 0.4 for p in self.parked):
-                    self.parked.append({"box": o["box"], "sig": facemod.vehicle_signature(frame, o["box"]),
-                                        "last": now, "misses": 0})
+                    sig = facemod.vehicle_signature(frame, o["box"])
+                    p = {"box": o["box"], "sig": sig, "last": now, "misses": 0}
+                    self._mark_mine(p, frame, sig)
+                    self.parked.append(p)
             self.candidates.clear()
             return
         matched = set()
@@ -1361,6 +1374,8 @@ class CameraWatcher:
             if p is not None:
                 p["last"], p["misses"], p["box"] = now, 0, box
                 matched.add(id(p))
+                if p.get("mine"):
+                    self._mine_seen(p, frame, now, box)
                 lg = p.get("log")
                 if lg and not lg["read"] and lg["tries"] < PLATE_TRIES and now >= lg["next"]:
                     self._read_plate(lg, frame, box, now)
@@ -1381,6 +1396,8 @@ class CameraWatcher:
                 continue
             p["misses"] += 1
             if p["misses"] >= 4 and now - p["last"] >= 8:
+                if p.get("mine") and not self._mine_gone(p, frame, now):
+                    continue    # still there: only hard to make out
                 self.parked.remove(p)
                 self.departed.append({"box": p["box"], "sig": p["sig"], "time": now, "was": p})
         for c in list(self.candidates):
@@ -1412,13 +1429,14 @@ class CameraWatcher:
                 # The same vehicle, lost for a moment: carry on where it was.
                 was = d.get("was") or {}
                 for k in ("since", "unknown", "alerted", "wait", "log", "plate", "plate_sure", "ours", "watched",
-                          "looked", "info"):
+                          "looked", "info", "mine", "origin", "look", "look_night", "moved_alerted"):
                     if k in was:
                         parked[k] = was[k]
                 self.departed.remove(d)
                 return
         vs = self.hub.settings["vehicles"]
         car, likeness = self.hub.store.match_car(sig, facemod.CAR_MATCH[vs["strictness"]])
+        self._mark_mine(parked, frame, sig, car)
         logging = self.hub.log_plates_on() and self._may_log(box, self.rules)
         if logging or vs["watch"] or (vs["enabled"] and car is None and vs["parked_minutes"] > 0):
             self._log_vehicle(parked, frame, now, box, car, logging)
@@ -1527,6 +1545,10 @@ class CameraWatcher:
             for c in self.hub.store.public()["cars"]:
                 if c.get("plate") and platemod.similar(c["plate"], plate) >= PLATE_WATCH_SAME:
                     p["ours"] = True    # your own car, going by its plate
+                    if not p.get("mine"):
+                        p["mine"] = c.get("name") or "your car"
+                        if self.frame is not None:
+                            self._mine_seen(p, self.frame, self.now, p["box"])
             self._look_up(p, plate, sure)
             vs = self.hub.settings["vehicles"]
             if p.get("watched"):
@@ -1600,6 +1622,112 @@ class CameraWatcher:
         if kind == "person" and all(o["kind"] == "person" for o in objs):
             tracks = [t["id"] if t else None for t in (self.tracker.track_of(o["box"]) for o in objs)]
         self._person_rule(tracks, send)
+
+    # ---- car security (carwatch.py) ----
+
+    def _mark_mine(self, p, frame, sig, car=None):
+        """Is this parked vehicle one of yours: marked as yours, or in a car spot you drew?"""
+        if not self.hub.car_security_on(self.rules):
+            return
+        if car is None:
+            try:
+                car = self.hub.store.match_car(sig, facemod.CAR_MATCH[self.hub.settings["vehicles"]["strictness"]])[0]
+            except Exception:
+                car = None
+        spot = carmod.spot_for(p["box"], self.rules.get("spots") or [])
+        name = car["name"] if car else (spot["name"] if spot else None)
+        if name:
+            p["mine"] = name
+            self._mine_seen(p, frame, self.now, p["box"])
+
+    def _mine_seen(self, p, frame, now, box):
+        night = nightvision_is_night(frame)
+        lk = carmod.look(frame, box)
+        if lk is not None:
+            p["look"], p["look_night"] = lk, night
+        cs = self.hub.settings["car_security"]
+        if self.carwatch.check_shift(p, box, now) and cs["enabled"] and cs["moved"]:
+            self._car_event("moved", p, frame, now)
+
+    def _mine_gone(self, p, frame, now):
+        """Your car hasn't been found for a few looks. Has it really gone? False if the spot
+        still looks like it did (it's only hard to make out), so it stays parked."""
+        night = nightvision_is_night(frame)
+        if p.get("look") is not None and p.get("look_night") != night:
+            # The picture has switched to or from night vision since it was last seen, so the
+            # old look can't be compared. Take a new one: it was there a moment ago.
+            p["look"], p["look_night"] = carmod.look(frame, p["box"]), night
+            p["misses"], p["last"] = 0, now
+            return False
+        if p.get("look") is not None and carmod.still_there(p["look"], frame, p["box"]):
+            p["misses"], p["last"] = 0, now
+            return False
+        cs = self.hub.settings["car_security"]
+        if cs["enabled"] and cs["moved"] and self.carwatch.gone(p, now):
+            self._car_event("left", p, frame, now)
+        return True
+
+    def _car_night(self, frame):
+        return nightvision_is_night(frame) or not 6 <= datetime.datetime.now().hour < 22
+
+    def _car_lingering(self, frame, now, people):
+        cs = self.hub.settings["car_security"]
+        if not cs["enabled"] or not cs["lingering"]:
+            return
+        cars = [(p["box"], p["mine"]) for p in self.parked if p.get("mine")]
+        if not cars and not people:
+            return
+        tracked = []
+        for o in people:
+            t = self.tracker.track_of(o["box"])
+            if t is not None:
+                tracked.append((t["id"], home_box(o), o["box"]))
+        homes = [(tid, hb) for tid, hb, _ in tracked]
+        f = self.carwatch.people(now, homes, cars, cs)
+        if f is None:
+            return
+        if not carmod.should_alert(cs["when"], self._car_night(frame), self.hub.nobody_home()):
+            return
+        f["pic"] = next((b for tid, _, b in tracked if tid == f["track"]), f["box"])
+        self._car_event("lingering", f, frame, now)
+
+    def _car_event(self, kind, f, frame, now):
+        """kind: lingering (f from CarWatch.people) or moved / left (f: the parked car)."""
+        cs = self.hub.settings["car_security"]
+        car = f.get("car") if kind == "lingering" else f.get("mine")
+        near = kind == "left" and now - self.carwatch.last_near < carmod.NEAR_RECENT
+        title, message = carmod.words(kind, car, f.get("seconds", 0), near)
+        self.cam.add_seen("Car security")
+        try:
+            if getattr(self.cam, "clip", None) is None and hasattr(self.cam, "record_for"):
+                self.cam.record_for(60, trigger="car_security")
+        except Exception:
+            log.exception("[%s] Couldn't start recording", self.id)
+        box = f.get("pic") or f.get("box")
+        extra = {"car_event": kind, "car": car, "vehicle": car}
+        if kind == "lingering":
+            extra.update(person=True, what="person", seconds=int(f["seconds"]))
+
+            def send(family=None):
+                e = dict(extra)
+                msg = message
+                if family:
+                    who = family_words(family)
+                    msg = message.replace("Someone", who, 1) if who else message
+                    e.update(alert=False, family=True, known_people=family)
+                self.hub.publish_photo(self, "car_security", f"{self.name}: {title}", msg, frame,
+                                       {"boxes": [box]}, e)
+            self._person_rule([f["track"]], send)
+            return
+        family = self.carwatch.family_recent(now)
+        wanted = carmod.should_alert(cs["when"], self._car_night(frame), self.hub.nobody_home())
+        if family:
+            extra.update(alert=False, family=True, known_people=[family])
+            message += f" {family} was seen just before, so it's probably them."
+        elif not wanted:
+            extra["alert"] = False
+        self.hub.publish_photo(self, "car_security", f"{self.name}: {title}", message, frame,
+                               {"boxes": [box]}, extra)
 
     # ---- suspicious behaviour ----
 
@@ -2216,6 +2344,28 @@ class SmartHub:
         if now - self._last_tidy > 3600:
             self._last_tidy = now
             self.visitors.forget_old(self.settings["visitors"]["forget_days"])
+
+    def nobody_home(self):
+        """Known to be empty: set to Away, or every phone sharing its location is out. Not
+        when no phone has been set up, since then nobody can tell."""
+        pr = getattr(self.hub, "presence", None)
+        try:
+            st = pr.state() if pr is not None else None
+        except Exception:
+            return False
+        return bool(st) and st["where"] == "away" and (st["mode"] == "away" or bool(st.get("phones")))
+
+    def car_security_on(self, rules):
+        """Watching over your cars: on, and you have a car marked as yours or a car spot drawn."""
+        cs = self.settings.get("car_security") or {}
+        if not cs.get("enabled") or not (cs.get("lingering") or cs.get("moved")):
+            return False
+        if any(s.get("kind") == "car" for s in (rules or {}).get("spots") or []):
+            return True
+        try:
+            return bool(self.store.known["cars"])
+        except Exception:
+            return False
 
     def someone_home(self):
         pr = getattr(self.hub, "presence", None)

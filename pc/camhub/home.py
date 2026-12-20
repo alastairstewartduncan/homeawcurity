@@ -29,7 +29,7 @@ DOOR_ROLES = ("door", "window", "gate")
 KIND_OF_TYPE = {
     "stranger": "person", "returning_stranger": "person", "person": "person", "loitering": "person",
     "suspicious": "person", "line_crossed": "person", "path_person": "person", "doorbell": "person",
-    "vehicle": "vehicle", "vehicle_parked": "vehicle", "plate_watch": "vehicle",
+    "vehicle": "vehicle", "vehicle_parked": "vehicle", "plate_watch": "vehicle", "car_security": "vehicle",
     "parcel_arrived": "parcel", "parcel_waiting": "parcel", "parcel_left": "parcel",
     "animal": "animal",
 }

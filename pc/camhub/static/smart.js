@@ -55,6 +55,7 @@
     wrap.append(visitorsCard(), carsCard());
     // Suspicious behaviour and the wildlife log (behaviour.js).
     if (window.behaviourCard) wrap.appendChild(window.behaviourCard(data, send));
+    if (window.carSecurityCard) wrap.appendChild(window.carSecurityCard(data, send));
     if (window.wildlifeCard) wrap.appendChild(window.wildlifeCard());
     for (const [id, cam] of Object.entries(data.cameras)) wrap.appendChild(rulesCard(id, cam));
     if (window.deliveriesCard) wrap.appendChild(window.deliveriesCard());

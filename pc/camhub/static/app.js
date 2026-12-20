@@ -494,6 +494,9 @@ function setupTalk(el, camId) {
     if (s.ac) s.ac.close();
   };
   holdButton(b, () => { if (!session) start(); }, stop);
+  // The phone's Home screen has its own Talk button (mobile.js).
+  el.talkStart = () => { if (!session) start(); };
+  el.talkStop = stop;
 }
 
 // ---------- recordings ----------
@@ -544,6 +547,17 @@ function showFilterButtons() {
   }
 }
 
+// What a recording mainly shows, for its badge and colour (the same colours as the timeline).
+const KIND_LABEL = {person: 'Person', vehicle: 'Car', parcel: 'Parcel', animal: 'Animal', motion: 'Movement'};
+function clipKind(c) {
+  if (!c) return 'motion';
+  return c.person ? 'person' : c.vehicle ? 'vehicle' : c.parcel ? 'parcel' : c.animal ? 'animal' : 'motion';
+}
+function dayPart(d) {
+  const h = d.getHours();
+  return h < 6 ? 'Night' : h < 12 ? 'Morning' : h < 18 ? 'Afternoon' : 'Evening';
+}
+
 function renderClips() {
   const wrap = $('#clips'); wrap.innerHTML = '';
   const list = visibleClips();
@@ -554,13 +568,22 @@ function renderClips() {
     updateSelBar(); return;
   }
   const multi = allCams().length > 1;
+  let lastPart = null;
   for (const c of list) {
-    const b = document.createElement('button'); b.className = 'clip';
+    // Grouped by part of the day (newest first), so a long day is easy to scan.
+    const part = dayPart(new Date(c.start));
+    if (part !== lastPart) {
+      lastPart = part;
+      const h = document.createElement('div'); h.className = 'clip-group'; h.textContent = part;
+      wrap.appendChild(h);
+    }
+    const kind = clipKind(c);
+    const b = document.createElement('button'); b.className = 'clip k-' + kind;
     b.classList.toggle('current', playing === c.id);
     const t = new Date(c.start);
     b.innerHTML = `<div class="thumb" style="background-image:url('/api/clips/${c.id}/thumb?w=480')">
-        <span class="badge ${c.person ? 'person' : ''}">${c.person ? 'Person' : c.vehicle ? 'Car' : 'Motion'}</span>
-        ${c.parcel ? '<span class="badge parcel">Parcel</span>' : ''}
+        <span class="badge kind k-${kind}">${KIND_LABEL[kind]}</span>
+        ${c.parcel && kind !== 'parcel' ? '<span class="badge kind k-parcel">Parcel</span>' : ''}
         ${c.keep ? '<span class="badge keep" title="Kept: never shrunk or deleted automatically">★ Kept</span>' : ''}</div>
       <div class="meta"><span class="when">${hhmm(t)}${multi ? ' · ' + esc(camName(c.camera)) : ''}</span>
       <span class="muted">${fmtDur(c.duration)}</span></div>
@@ -754,6 +777,7 @@ function openClip(id) {
   $('#prev').disabled = i <= 0; $('#next').disabled = i < 0 || i >= list.length - 1;
   history.replaceState(null, '', '#clip=' + id);
   if (window.vehicleInfoForClip) window.vehicleInfoForClip(id);
+  if (window.onClipOpened) window.onClipOpened(id, c);
 }
 function closeMenu() {
   $('#player-menu').classList.add('hidden'); $('#player-more').setAttribute('aria-expanded', 'false');
@@ -881,6 +905,7 @@ $('#keep').addEventListener('click', async () => {
   try {
     const r = await api(`/api/clips/${c.id}/keep`, {method: 'POST', body: JSON.stringify({keep: !c.keep})});
     c.keep = r.keep; setKeepLabel(c); renderClips();
+    if (window.onClipOpened && playing === c.id) window.onClipOpened(c.id, c);
     toast(c.keep ? 'Kept. It won\'t be shrunk or deleted automatically.' : 'No longer kept');
   } catch (e) { toast('Could not change it: ' + e.message); }
 });
@@ -998,6 +1023,7 @@ async function buildSettings() {
   if (window.updatesCard) groups.app.push(await window.updatesCard());
   if (window.appearanceCard) groups.app.push(window.appearanceCard());
   if (window.festiveCard) { try { const c = await window.festiveCard(); if (c) groups.app.push(c); } catch (e) { /* older PC */ } }
+  if (window.lockCard) { const c = window.lockCard(); if (c) groups.app.push(c); }
   if (window.tourCard) groups.app.push(window.tourCard());
   groups.app.push(aboutCard());
   if (window.releaseNotesCard) groups.news.push(await window.releaseNotesCard());

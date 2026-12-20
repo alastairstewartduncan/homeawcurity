@@ -1,0 +1,9 @@
+{
+  "pr": 111,
+  "version": "next",
+  "date": "2026-12-20",
+  "kind": "better",
+  "title": "Redesigned phone app",
+  "text": "The phone app has four tabs: Home, Activity, People and More. Home shows the live picture big, with one-tap Away, Snapshot, Talk or Listen, and Light buttons under it. Activity lists recordings by morning, afternoon and evening, with one box to search or ask. Opening a recording shows what happened, who it was, Keep, Share, Photo and Delete, and the rest of the same visit. Settings use on/off switches, and you can turn on fingerprint unlock.",
+  "where": "Phone app; fingerprint unlock in Settings › Updates and look"
+}

@@ -16,6 +16,11 @@ class Prefs(context: Context) {
         get() = sp.getString("server_url", "") ?: ""
         set(v) = sp.edit().putString("server_url", v.trim().trimEnd('/')).apply()
 
+    /** Fingerprint unlock: ask for a fingerprint, face or PIN when the app opens (AppLock). */
+    var appLock: Boolean
+        get() = sp.getBoolean("app_lock", false)
+        set(v) = sp.edit().putBoolean("app_lock", v).apply()
+
     /** The sign-in token from the password page at home. */
     var loginToken: String
         get() = sp.getString("token", "") ?: ""

@@ -1,10 +1,10 @@
 /* Phone tidy-ups (phone.js): More tab, full-screen camera viewer, and Recordings layout fixes. */
 
-/* ---------- tab bar: Live, Recordings, Smart, Who's been, More ---------- */
+/* ---------- tab bar: Home, Activity, People, More (Smart is under More) ---------- */
 nav button.phone-only { display: none; }
 @media (max-width: 760px) {
   nav button.phone-only { display: inline-flex; }
-  nav button[data-tab="ai"], nav button[data-tab="settings"] { display: none; }
+  nav button[data-tab="ai"], nav button[data-tab="settings"], nav button[data-tab="smart"] { display: none; }
   nav button[data-tab="more"].open { color: var(--tabbar-active-ink); }
   /* Sign out lives in More on phones, so the top bar has room to breathe. */
   #logout { display: none; }

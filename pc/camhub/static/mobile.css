@@ -1,0 +1,188 @@
+/* The phone app's layout (mobile.js): Home, Activity, People, More; quick buttons; the recording
+   page; and the recording badges and day parts that PCs share. */
+
+/* ---------- shared with PCs: recordings grouped by part of the day, badges in kind colours ---------- */
+.clip-group { grid-column: 1 / -1; margin: 10px 2px -2px; font-size: 12.5px; font-weight: 700; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--muted); }
+.clips > .clip-group:first-child { margin-top: 0; }
+.badge.kind { background: color-mix(in srgb, var(--k) 88%, #000 0%); color: #0b1020; }
+.badge.kind.k-motion { background: rgba(15,20,35,.72); color: #e5eaf5; }
+.clip .badge.kind + .badge.kind { left: auto; right: 6px; }
+.clip .badge.kind + .badge.kind ~ .badge.keep { bottom: 6px; top: auto; }
+.phone-only-block, .phone-title, .one-search { display: none; }
+
+@media (max-width: 760px) {
+  /* ---------- top bar: logo and the page's name ---------- */
+  .phone-title { display: block; font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .brand { gap: 10px; min-width: 0; flex: 1; }
+  header .brand-text { display: none; }
+  header .brand img { width: 30px; height: 30px; border-radius: 8px; }
+  /* Home and Away moved to a button on the Home screen. */
+  #presence-pill { display: none !important; }
+  /* Home and Away's menu opens as a sheet at the bottom of the screen. */
+  #presence-quick { position: fixed; top: auto !important; right: 10px !important; left: 10px;
+    bottom: calc(86px + env(safe-area-inset-bottom)); max-width: none; width: auto; border-radius: 18px; z-index: 70; }
+
+  .phone-only-block { display: block; }
+  .phone-only-block.hidden { display: none; }
+
+  /* ---------- Home ---------- */
+  #tab-live > .home-status { order: 0; padding: 10px 12px; margin: 0 0 10px; border-left-width: 0;
+    border-radius: 14px; background: color-mix(in srgb, var(--ok) 10%, var(--panel)); border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); }
+  #tab-live > .home-status.needs-check { background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+    border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+  #tab-live > .home-status .hs-top { flex-wrap: nowrap; gap: 10px; }
+  #tab-live > .home-status .hs-badge { width: 30px; height: 30px; background: none; }
+  #tab-live > .home-status .hs-badge svg { width: 24px; height: 24px; }
+  #tab-live > .home-status .hs-text { flex: 1 1 auto; }
+  #tab-live > .home-status .hs-head { font-size: 15.5px; display: inline; }
+  #tab-live > .home-status .hs-detail { font-size: 13px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #tab-live > .home-status .hs-actions { width: auto; flex: none; }
+  #tab-live > .home-status .hs-climate { display: none; }
+  #tab-live > .home-status .hs-seen { display: none; }
+  #tab-live > .home-status .glance { display: none; }
+  #tab-live > .home-status .hs-checks { margin-top: 8px; }
+
+  /* The live picture: big, rounded, with the camera's name on it. */
+  #tab-live #live { gap: 12px; }
+  #live > .cam { border-radius: 18px; background: transparent; border: 0; box-shadow: none; overflow: visible; }
+  #live > .cam > .cam-head { position: absolute; z-index: 3; margin: 10px; padding: 0; background: none; border: 0;
+    pointer-events: none; display: flex; gap: 6px; }
+  #live > .cam { position: relative; display: flex; flex-direction: column; }
+  #live > .cam > * { order: 2; }
+  #live > .cam > .cam-head, #live > .cam > .video-wrap { order: 0; }
+  #live > .cam > .quick-actions { order: 1; }
+  #live > .cam > .hidden { display: none; }
+  #live > .cam > .cam-head .name { padding: 4px 10px; border-radius: 99px; background: rgba(8,12,24,.6); color: #fff;
+    font-size: 13px; font-weight: 600; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  #live > .cam > .cam-head .pill { font-size: 12px; background: rgba(8,12,24,.6); color: #fff; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  #live > .cam > .video-wrap { border-radius: 18px; overflow: hidden; }
+  #live > .cam > .video-wrap img { aspect-ratio: 16 / 10; object-fit: cover; }
+  #live > .cam .why { display: none !important; }
+  /* The overlay tools sit along the bottom of the picture, out of the way of the name. */
+  #live > .cam .overlay-tools { top: auto; bottom: 10px; right: 10px; left: auto; transform: none; }
+  .cam-chip { position: absolute; left: 10px; right: 10px; top: 44px; z-index: 3; display: flex; align-items: center; gap: 8px;
+    padding: 8px 8px 8px 12px; border-radius: 12px; background: rgba(8,12,24,.78); color: #fff; font-size: 14px;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border: 1px solid rgba(251,191,36,.45); }
+  .cam-chip svg.i { width: 18px; height: 18px; color: #fbbf24; flex: none; }
+  .cam-chip span { flex: 1; min-width: 0; }
+  .cam-chip button { padding: 5px 12px; border-radius: 99px; font-size: 13px; min-height: 32px; }
+  .cam-chip .cc-fix { background: var(--accent); color: var(--accent-ink, #fff); border-color: var(--accent); }
+  .cam-chip .cc-why { background: transparent; color: #cfd7e8; border-color: rgba(255,255,255,.2); }
+  /* The day's timeline under the picture, flatter. */
+  #live > .cam > .tl { margin-top: 2px; padding: 4px 2px 0; border: 0; background: none; }
+
+  /* One-tap buttons */
+  #live .quick-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 6px; }
+  #live .quick-actions.hidden { display: none; }
+  .qa { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 76px;
+    padding: 10px 4px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: var(--text);
+    text-align: center; -webkit-user-select: none; user-select: none; touch-action: manipulation; transition: transform .1s, background .15s; }
+  .qa svg.i { width: 24px; height: 24px; color: var(--accent); margin-bottom: 2px; }
+  .qa b { font-size: 13px; font-weight: 600; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qa small { font-size: 11px; color: var(--muted); line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qa:active, .qa.held { transform: scale(.96); }
+  .qa.is-away { background: color-mix(in srgb, var(--warn) 14%, var(--panel)); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  .qa.is-away svg.i { color: var(--warn); }
+  .qa.is-home { background: color-mix(in srgb, var(--ok) 12%, var(--panel)); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+  .qa.is-home svg.i { color: var(--ok); }
+  .qa.on { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); border-color: var(--accent); }
+  .qa-light.on svg.i { color: #fbbf24; }
+  .qa.held { background: color-mix(in srgb, var(--rec, #ef4444) 22%, var(--panel)); border-color: var(--rec, #ef4444); }
+  #tab-live .live-events { order: 3; }
+  #tab-live > .doors-strip { order: 4; }
+  #tab-live > .health-banner { order: 5; }
+  /* Today's list: bigger pictures, like the Activity list. */
+  #tab-live .live-events { padding: 12px; border-radius: 18px; }
+  #tab-live .le-head h2 { font-size: 17px; }
+  #tab-live .le-item { padding: 6px; gap: 12px; border-left: 0; }
+  #tab-live .le-thumb { width: 104px; border-radius: 10px; }
+  #tab-live .le-text b { font-size: 15px; }
+
+  /* ---------- Activity ---------- */
+  #tab-recordings #ask { display: block !important; margin-bottom: 10px; }
+  #tab-recordings #ask > .find > .find-form, #tab-recordings #ask > .ask-form { display: none; }
+  #ask-toggle { display: none !important; }
+  .one-search { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 14px; border-radius: 16px;
+    background: var(--panel); border: 1px solid var(--line); }
+  .one-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft, rgba(59,130,246,.2)); }
+  .one-search > svg.i { width: 20px; height: 20px; color: var(--muted); flex: none; }
+  .one-search input { flex: 1; min-width: 0; border: 0 !important; background: transparent !important; box-shadow: none !important;
+    padding: 10px 0 !important; font-size: 15.5px; color: var(--text); outline: none; }
+  .one-search .os-go { flex: none; width: 42px; height: 42px; padding: 0; border-radius: 12px; display: grid; place-items: center;
+    background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
+  .one-search .os-go svg.i { width: 18px; height: 18px; }
+  #ask .find-result, #ask .ask-result { margin-top: 10px; }
+  /* Last night and the timelapses as one row of small cards. */
+  #tab-recordings .highlights { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px 6px; padding: 0 12px; }
+  #tab-recordings .highlights::-webkit-scrollbar { display: none; }
+  #tab-recordings .highlights .ns-strip { flex: none; margin: 0; }
+  #tab-recordings .highlights .ns-strip .ns-head { display: none; }
+  #tab-recordings .highlights .ns-list { display: flex; gap: 8px; overflow: visible; flex-wrap: nowrap; }
+  #tab-recordings .lapse-strip .ns-meta b::before { content: "Timelapse · "; font-weight: 600; }
+  #tab-recordings .ns-card { width: 132px; }
+  #tab-recordings .ns-thumb { aspect-ratio: 16 / 9; }
+  #tab-recordings .ns-meta { padding: 5px 8px; font-size: 12px; }
+  /* The list: picture on the left, what happened on the right. */
+  #tab-recordings .clips { display: flex; flex-direction: column; gap: 8px; }
+  #tab-recordings .clips > .clip-group { margin: 12px 4px 0; }
+  #tab-recordings .clips > .clip-group:first-child { margin-top: 2px; }
+  #tab-recordings .clip { display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: auto auto 1fr;
+    column-gap: 12px; align-items: start; padding: 8px; border-radius: 16px; text-align: left; position: relative; }
+  #tab-recordings .clip > .tick { z-index: 2; }
+  #tab-recordings .clip .thumb { grid-row: 1 / span 4; grid-column: 1; width: 112px; height: auto; aspect-ratio: 16 / 10;
+    border-radius: 10px; margin: 0; }
+  #tab-recordings .clip .thumb .badge.kind { top: 4px; left: 4px; font-size: 10.5px; padding: 1px 7px; }
+  #tab-recordings .clip .thumb .badge.kind + .badge.kind { display: none; }
+  #tab-recordings .clip .thumb .badge.keep { bottom: 4px; right: 4px; font-size: 10px; padding: 1px 6px; }
+  #tab-recordings .clip .meta { grid-column: 2; order: 2; padding: 0; margin-top: 3px; font-size: 13px; color: var(--muted);
+    display: flex; gap: 6px; justify-content: flex-start; }
+  #tab-recordings .clip .meta .when { color: var(--muted); }
+  #tab-recordings .clip .meta .when::after { content: " ·"; }
+  #tab-recordings .clip .ai-summary { grid-column: 2; grid-row: 1; padding: 0; margin: 0; font-size: 15px; line-height: 1.3;
+    color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #tab-recordings .clip .clip-seen { grid-column: 2; padding: 0; margin-top: 4px; }
+  #tab-recordings .clip.current { border-color: var(--accent); }
+  /* Recordings without a caption still say what they were. */
+  #tab-recordings .clip:not(:has(.ai-summary)) .meta { grid-row: 1; margin-top: 0; font-size: 15px; color: var(--text); }
+
+  /* ---------- the recording page ---------- */
+  #player { background: var(--bg); overflow: hidden; }
+  #player > .player-top { order: 0; background: transparent; border: 0; }
+  #player > .player-top .title { visibility: hidden; }
+  #player > .stage { order: 1; flex: none !important; height: auto !important; aspect-ratio: 16 / 9; max-height: 42vh; }
+  #player > .player-bar { order: 2; border: 0; background: transparent; padding: 10px 12px 4px; }
+  #player > .clip-info { order: 3; flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 4px 16px calc(16px + env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+  .clip-info .ci-kind { position: static; display: inline-block; font-size: 12px; padding: 3px 10px; border-radius: 99px; font-weight: 600; }
+  .clip-info .ci-title { margin: 8px 0 4px; font-size: 20px; line-height: 1.25; letter-spacing: -.01em; }
+  .clip-info .ci-meta { margin: 0; color: var(--muted); font-size: 14px; }
+  .ci-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .ci-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 12px; background: var(--panel);
+    border: 1px solid var(--line); font-size: 13.5px; }
+  .ci-chip svg.i { width: 16px; height: 16px; color: var(--accent); }
+  .ci-chip.kept svg.i { color: #f5c542; fill: #f5c542; }
+  .ci-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 16px 0 6px; }
+  .ci-actions button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 4px; min-height: 70px;
+    border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: var(--text); font-size: 13px; }
+  .ci-actions svg.i { width: 22px; height: 22px; color: var(--accent); }
+  .ci-actions button.on svg.i { color: #f5c542; fill: #f5c542; }
+  .ci-actions button.danger svg.i { color: var(--bad, #ef4444); }
+  .ci-actions button:active { transform: scale(.96); }
+  .ci-sub { margin: 18px 0 8px; font-size: 12.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+  .ci-near { display: flex; flex-direction: column; gap: 8px; }
+  .ci-row { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 14px; background: var(--panel);
+    border: 1px solid var(--line); text-align: left; color: var(--text); }
+  .ci-thumb { width: 92px; aspect-ratio: 16 / 10; border-radius: 9px; background: #000 center / cover no-repeat; flex: none; }
+  .ci-row-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+  .ci-row-text b { font-size: 14.5px; }
+  .ci-row-text small { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* Phone turned sideways while watching a recording: the video fills the screen. */
+@media (max-width: 960px) and (orientation: landscape) and (max-height: 540px) {
+  #player > .clip-info { display: none; }
+}
+
+/* Fingerprint unlock (Settings › Updates and look, phone app). */
+.lock-card .lk-row { display: flex; align-items: center; gap: 12px; }

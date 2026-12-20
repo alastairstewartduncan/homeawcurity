@@ -1,26 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 314" width="164" height="314">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0.4" y2="1">
-      <stop offset="0" stop-color="#16306E"/>
-      <stop offset="1" stop-color="#0A1226"/>
-    </linearGradient>
-    <linearGradient id="asd-w" x1="12" y1="4" x2="52" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#3B82F6"/>
-      <stop offset="1" stop-color="#0F2A6B"/>
-    </linearGradient>
+      <stop offset="0" stop-color="#16306E"/><stop offset="1" stop-color="#0A1226"/></linearGradient>
+    <linearGradient id="asdw-t" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1E3A8A"/><stop offset="1" stop-color="#0B1430"/></linearGradient>
+    <radialGradient id="asdw-l" cx=".4" cy=".35" r=".7">
+      <stop offset="0" stop-color="#7DD3FC"/><stop offset=".55" stop-color="#2563EB"/><stop offset="1" stop-color="#0B1430"/></radialGradient>
   </defs>
   <rect width="164" height="314" fill="url(#bg)"/>
   <circle cx="82" cy="104" r="70" fill="#3B82F6" opacity=".10"/>
-  <circle cx="82" cy="104" r="48" fill="#3B82F6" opacity=".10"/>
-  <g transform="translate(42 62) scale(1.25)">
-    <path d="M32 3.5 53.5 11v18.6c0 13.6-8.8 24.6-21.5 30.4C19.3 54.2 10.5 43.2 10.5 29.6V11Z" fill="url(#asd-w)"/>
-    <path d="M32 3.5 53.5 11v18.6c0 13.6-8.8 24.6-21.5 30.4C19.3 54.2 10.5 43.2 10.5 29.6V11Z" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1.2"/>
-    <path d="M19 28.5 32 18l13 10.5" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="32" cy="37" r="8.2" fill="none" stroke="#fff" stroke-width="3.6"/>
-    <circle cx="32" cy="37" r="3.4" fill="#fff"/>
-    <circle cx="42.5" cy="45.5" r="3.4" fill="#FF4D5E" stroke="#0F2A6B" stroke-width="1.4"/>
+  <circle cx="82" cy="104" r="50" fill="#3B82F6" opacity=".10"/>
+  <g transform="translate(42 64) scale(1.25)">
+    <rect width="64" height="64" rx="14" fill="url(#asdw-t)"/>
+    <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#fff" stroke-opacity=".10"/>
+    <g transform="translate(0 0) scale(1)">
+    <path d="M13.25 30.75 32 15l18.75 15.75v17a3 3 0 0 1-3 3h-31.5a3 3 0 0 1-3-3Z" fill="none" stroke="#fff" stroke-width="3.75" stroke-linejoin="round"/>
+    <circle cx="32" cy="37.5" r="8.75" fill="url(#asdw-l)" stroke="#fff" stroke-width="2.75"/>
+    <circle cx="29.25" cy="34.75" r="2" fill="#fff" fill-opacity=".85"/>
+    <circle cx="44" cy="22.5" r="2.5" fill="#F43F5E"/>
   </g>
-  <text x="82" y="204" text-anchor="middle" font-family="'Segoe UI', Inter, Roboto, sans-serif" font-size="30" font-weight="800" letter-spacing="1" fill="#F1F5FB">A.S.D</text>
-  <text x="82" y="224" text-anchor="middle" font-family="'Segoe UI', Inter, Roboto, sans-serif" font-size="10" font-weight="600" letter-spacing="3" fill="#60A5FA">HOME SECURITY</text>
-  <text x="82" y="292" text-anchor="middle" font-family="'Segoe UI', Inter, Roboto, sans-serif" font-size="9" fill="#8E9BB3">Your cameras, on your own PC</text>
+  </g>
+  <text x="82" y="204" text-anchor="middle" font-family="'Segoe UI', Inter, Roboto, sans-serif" font-size="30" font-weight="800" letter-spacing="1.5" fill="#fff">A.S.D</text>
+  <text x="82" y="226" text-anchor="middle" font-family="'Segoe UI', Inter, Roboto, sans-serif" font-size="10.5" font-weight="600" letter-spacing="3.4" fill="#93C5FD">HOME SECURITY</text>
 </svg>

@@ -81,10 +81,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private var tv: TvCast? = null
+    private lateinit var lock: AppLock
+    private var startedOnce = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        lock = AppLock(this, prefs)
         root = FrameLayout(this)
         setContentView(root)
         WindowCompat.setDecorFitsSystemWindows(window, true)
@@ -106,6 +109,7 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 val w = web
                 when {
+                    lock.locked -> finish()
                     fullView != null -> exitFullScreen()
                     // The page closes what's open on top (a photo, a recording, picking several).
                     w != null -> w.evaluateJavascript(
@@ -668,6 +672,17 @@ class MainActivity : AppCompatActivity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    override fun onStart() {
+        super.onStart()
+        lock.onStart(!startedOnce)
+        startedOnce = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lock.onStop()
+    }
+
     override fun onPause() {
         super.onPause()
         try {
@@ -1032,6 +1047,20 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun shareFile(url: String) {
             Downloads.share(this@MainActivity, prefs, url)
+        }
+
+        /** Settings › Updates and look: fingerprint unlock (AppLock). */
+        @JavascriptInterface
+        fun lockInfo(): String = lock.info().toString()
+
+        @JavascriptInterface
+        fun setLock(on: Boolean) {
+            runOnUiThread {
+                lock.confirm(if (on) "Turn on fingerprint unlock" else "Turn off fingerprint unlock") {
+                    prefs.appLock = on
+                    web?.evaluateJavascript("window.lockChanged && window.lockChanged($on)", null)
+                }
+            }
         }
 
         @JavascriptInterface

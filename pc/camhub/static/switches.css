@@ -1,0 +1,26 @@
+/* On/off switches instead of tick boxes, everywhere (PC and phone). Day pickers and the few
+   lists of choices keep their tick boxes. */
+input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input) {
+  -webkit-appearance: none; appearance: none; position: relative; flex: none; cursor: pointer;
+  width: 40px; height: 24px; margin: 0 2px; vertical-align: middle; border-radius: 99px;
+  background: var(--line); border: 1px solid color-mix(in srgb, var(--line) 70%, var(--text) 12%);
+  transition: background .18s, border-color .18s;
+}
+input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input)::before {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s cubic-bezier(.2,.8,.2,1);
+}
+input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input):checked {
+  background: var(--accent); border-color: var(--accent);
+}
+input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input):checked::before { transform: translateX(16px); }
+input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input):disabled { opacity: .45; cursor: default; }
+/* touch.css made tick boxes 22px square on touch screens: switches keep their own shape. */
+@media (pointer: coarse) {
+  main input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input) { width: 44px; height: 26px; }
+  main input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input)::before { width: 20px; height: 20px; }
+  main input[type=checkbox]:not(.keep-tick):not(.switch input):not(.sched-days input):checked::before { transform: translateX(18px); }
+}

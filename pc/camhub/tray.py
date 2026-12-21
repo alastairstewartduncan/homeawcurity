@@ -39,8 +39,8 @@ def read_port(path=None):
         return DEFAULT_PORT
 
 
-def viewer_url(port):
-    return f"http://localhost:{port}/"
+def viewer_url(port, path="/"):
+    return f"http://localhost:{port}{path}"
 
 
 def edge_path(env=None):
@@ -53,19 +53,19 @@ def edge_path(env=None):
     return None
 
 
-def viewer_command(port, edge=None):
+def viewer_command(port, edge=None, path="/"):
     """How to open the viewer: in its own Edge app window (like the Start menu shortcut did),
     or None to fall back to the default browser."""
     edge = edge if edge is not None else edge_path()
-    return [edge, "--app=" + viewer_url(port)] if edge else None
+    return [edge, "--app=" + viewer_url(port, path)] if edge else None
 
 
-def open_viewer(port):
-    cmd = viewer_command(port)
+def open_viewer(port, path="/"):
+    cmd = viewer_command(port, path=path)
     if cmd:
         subprocess.Popen(cmd, close_fds=True)
     else:
-        os.startfile(viewer_url(port))  # noqa: only exists on Windows
+        os.startfile(viewer_url(port, path))  # noqa: only exists on Windows
 
 
 def recorder_running(port, timeout=3):
@@ -197,7 +197,7 @@ def run_tray(port, open_now=False):
     TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
     IMAGE_ICON, LR_LOADFROMFILE, SM_CXSMICON, SM_CYSMICON = 1, 0x10, 49, 50
     IDI_APPLICATION = 32512
-    ID_OPEN, ID_RESTART, ID_QUIT, ID_STATUS = 1, 2, 3, 4
+    ID_OPEN, ID_RESTART, ID_QUIT, ID_STATUS, ID_FRIDGE = 1, 2, 3, 4, 5
     TIMER_ADD = 1
 
     hinst = kernel32.GetModuleHandleW(None)
@@ -241,6 +241,7 @@ def run_tray(port, open_now=False):
     def show_menu(hwnd):
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, MF_STRING, ID_OPEN, "Open " + APP_NAME)
+        user32.AppendMenuW(menu, MF_STRING, ID_FRIDGE, "Open the Beer Fridge")
         user32.AppendMenuW(menu, MF_STRING | MF_GRAYED, ID_STATUS, status_text(state["running"]))
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, ID_RESTART, "Restart recorder")
@@ -253,7 +254,9 @@ def run_tray(port, open_now=False):
                                     pt.x, pt.y, 0, hwnd, None)
         user32.PostMessageW(hwnd, WM_NULL, 0, 0)
         user32.DestroyMenu(menu)
-        if cmd == ID_OPEN:
+        if cmd == ID_FRIDGE:
+            safe_open("/fridge/")
+        elif cmd == ID_OPEN:
             safe_open()
         elif cmd == ID_RESTART:
             restart = os.path.join(app_dir(), "restart.cmd")
@@ -262,9 +265,9 @@ def run_tray(port, open_now=False):
         elif cmd == ID_QUIT:
             user32.DestroyWindow(hwnd)
 
-    def safe_open():
+    def safe_open(path="/"):
         try:
-            open_viewer(port)
+            open_viewer(port, path)
         except Exception as e:
             log(f"couldn't open the viewer: {e!r}")
 
@@ -346,12 +349,14 @@ def already_running():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    open_now = "--open" in argv
+    # --fridge opens the Beer Fridge app (its own Start menu shortcut) instead of the viewer.
+    fridge = "--fridge" in argv
+    open_now = "--open" in argv or fridge
     port = read_port()
-    if already_running():
-        # The icon is already in the tray: just open the window.
+    if already_running() or fridge:
+        # The icon is already in the tray (or this is only the fridge): just open the window.
         if open_now:
-            open_viewer(port)
+            open_viewer(port, "/fridge/" if fridge else "/")
         return 0
     log(f"starting (port {port})")
     try:

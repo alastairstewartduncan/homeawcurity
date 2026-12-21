@@ -48,6 +48,21 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- The Beer Fridge app: its own icon and its own place in recent apps (FridgeActivity). -->
+        <activity
+            android:name=".FridgeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:exported="true"
+            android:icon="@mipmap/ic_fridge"
+            android:label="@string/fridge_app_name"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.homecamera.app.fridge">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".MonitorService"
             android:exported="false"

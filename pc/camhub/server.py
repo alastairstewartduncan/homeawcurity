@@ -73,7 +73,8 @@ def create_app(hub):
     async def require_login(request: Request, call_next):
         path = request.url.path
         # /tv/<key>/... is for a Chromecast, which can't sign in: it checks its own key instead.
-        public = (path in ("/login", "/api/login", "/favicon.svg", "/manifest.json", "/ewelink/callback")
+        public = (path in ("/login", "/api/login", "/favicon.svg", "/manifest.json", "/ewelink/callback",
+                           "/fridge/manifest.json", "/fridge/sw.js")
                   or path.startswith("/static/")
                   or path.startswith("/tv/")
                   # Ask Alexa links carry their own key (alexa.py).
@@ -81,7 +82,8 @@ def create_app(hub):
         if not public and not authed(request):
             if path.startswith("/api/"):
                 return JSONResponse({"error": "login required"}, status_code=401)
-            return RedirectResponse("/login?next=/tv" if path == "/tv" else "/login")
+            return RedirectResponse("/login?next=/tv" if path == "/tv" else
+                                    "/login?next=/fridge" if path.rstrip("/") == "/fridge" else "/login")
         t0 = time.perf_counter()
         response = await call_next(request)
         perf.note_request(path, time.perf_counter() - t0)
@@ -95,6 +97,31 @@ def create_app(hub):
     @app.get("/")
     def index(request: Request):
         return fastweb.page_response(request, os.path.join(STATIC, "index.html"), STATIC)
+
+    # The Beer Fridge app: a page of its own that installs as its own app (fridgeapp.py).
+    @app.get("/fridge")
+    @app.get("/fridge/")
+    def fridge_page(request: Request):
+        return fastweb.page_response(request, os.path.join(STATIC, "fridge.html"), STATIC)
+
+    @app.get("/fridge/manifest.json")
+    def fridge_manifest():
+        return JSONResponse({
+            "name": "A.S.D Beer Fridge", "short_name": "Beer Fridge", "id": "/fridge/",
+            "description": "The most sophisticated fridge in Lancashire", "start_url": "/fridge/",
+            "scope": "/fridge/", "display": "standalone", "background_color": "#071019", "theme_color": "#071019",
+            "icons": [{"src": "/static/fridge-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+                      {"src": "/static/fridge-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"}]},
+            media_type="application/manifest+json")
+
+    @app.get("/fridge/sw.js")
+    def fridge_sw():
+        # Only so phones and PCs offer to install the page as an app; it keeps nothing offline.
+        return Response("self.addEventListener('install',e=>self.skipWaiting());"
+                        "self.addEventListener('activate',e=>self.clients.claim());"
+                        "self.addEventListener('fetch',()=>{});",
+                        media_type="text/javascript", headers={"Cache-Control": "no-cache",
+                                                               "Service-Worker-Allowed": "/fridge/"})
 
     @app.get("/login")
     def login_page(request: Request):
@@ -686,6 +713,11 @@ def create_app(hub):
     if getattr(hub, "beer_fridge", None) is not None:
         from .beerfridge import add_routes as add_fridge_routes
         add_fridge_routes(app, hub)
+    if getattr(hub, "fridge_app", None) is not None:
+        from .fridgeapp import add_routes as add_fridge_app_routes
+        from .fridgebar import add_routes as add_bar_routes
+        add_fridge_app_routes(app, hub)
+        add_bar_routes(app, hub)
     if getattr(hub, "sky_lapse", None) is not None:
         from .skylapse import add_routes as add_skylapse_routes
         add_skylapse_routes(app, hub)

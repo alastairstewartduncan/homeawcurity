@@ -577,7 +577,16 @@ class BeerFridge:
             log.exception("Pint of the day for the widget")
             pint = None
         op = self.openings(7)
-        return {"fridge": block("fridge"), "garage": block("garage"),
+        extra = {}
+        fa = getattr(self.hub, "fridge_app", None)
+        if fa is not None:     # the Beer Fridge app's drinkability and the garden (fridgeapp.py)
+            try:
+                temps = fa.now_temps()
+                extra["drinkability"] = fa.drinkability_now(temps, stock)
+                extra["garden"] = {"now": temps.get("garden")} if temps.get("garden") is not None else None
+            except Exception:
+                log.exception("Beer fridge widget: drinkability")
+        return {**extra, "fridge": block("fridge"), "garage": block("garage"),
                 "openings": {"today": op["today"], "week": op["week"], "last": op["last"],
                              "by_day": op["by_day"][-7:]},
                 "pint": pint, "bottles": sum(b["count"] for b in stock), "kinds": len(stock),

@@ -58,6 +58,7 @@ Source: "restart.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "find-camera.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "change-password.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "homecamera.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "beerfridge.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 ; Start menu folder and desktop icon from before the rename to A.S.D Home Security.
@@ -70,6 +71,7 @@ Name: "{commonappdata}\HomeCamera"
 [Icons]
 ; Shortcuts go through camtray.exe, which opens the viewer window and makes sure the tray icon is there.
 Name: "{group}\A.S.D Home Security"; Filename: "{app}\camtray.exe"; Parameters: "--open"; IconFilename: "{app}\homecamera.ico"
+Name: "{group}\Beer Fridge"; Filename: "{app}\camtray.exe"; Parameters: "--fridge"; IconFilename: "{app}\beerfridge.ico"
 Name: "{group}\Find camera again"; Filename: "{app}\find-camera.cmd"; IconFilename: "{app}\homecamera.ico"
 Name: "{group}\Change password"; Filename: "{app}\change-password.cmd"; IconFilename: "{app}\homecamera.ico"
 Name: "{group}\Restart A.S.D Home Security"; Filename: "{app}\restart.cmd"; IconFilename: "{app}\homecamera.ico"

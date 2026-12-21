@@ -51,7 +51,7 @@ document.getElementById('f').addEventListener('submit', async (ev) => {
   // Inside the Android app, hand the token over so it can send notifications.
   if (window.HomeCamera && window.HomeCamera.setToken) window.HomeCamera.setToken(j.token);
   // Only the TV page is allowed as somewhere to go back to.
-  location.href = new URLSearchParams(location.search).get('next') === '/tv' ? '/tv' : '/';
+  { const nx = new URLSearchParams(location.search).get('next'); location.href = (nx === '/tv' || nx === '/fridge') ? nx : '/'; }
 });
 </script>
 </body>

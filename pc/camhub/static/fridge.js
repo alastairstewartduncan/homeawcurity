@@ -30,6 +30,9 @@
     if (!box) return;
     const d = st.data;
     box.innerHTML = '';
+    box.append(h(`<a class="card wide fridge-app-link" href="/fridge/" style="display:flex;align-items:center;gap:14px;text-decoration:none;color:inherit">
+      <img src="/static/fridge-icon.svg" alt="" width="44" height="44" style="border-radius:10px">
+      <span><b>Open the Beer Fridge app</b><br><span class="muted">Drinkability, the drink matrix, door and compressor stats, history and Ask the fridge.</span></span></a>`));
     if (!d.fridge && !d.garage) { box.append(setupCard()); box.append(stockCard()); return; }
     box.append(fridgeCard(), stockCard(), settingsCard());
   }

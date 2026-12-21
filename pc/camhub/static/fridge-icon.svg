@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12304a"/>
+      <stop offset="1" stop-color="#071019"/>
+    </linearGradient>
+    <linearGradient id="door" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8f4fb"/>
+      <stop offset="1" stop-color="#a9c7da"/>
+    </linearGradient>
+    <linearGradient id="beer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffcf4a"/>
+      <stop offset="1" stop-color="#e0901c"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- the fridge -->
+  <rect x="146" y="70" width="220" height="372" rx="30" fill="url(#door)"/>
+  <rect x="146" y="70" width="220" height="372" rx="30" fill="none" stroke="#0b1d2c" stroke-opacity=".25" stroke-width="6"/>
+  <line x1="146" y1="186" x2="366" y2="186" stroke="#7c9db3" stroke-width="6"/>
+  <rect x="330" y="100" width="12" height="58" rx="6" fill="#5f7f95"/>
+  <rect x="330" y="212" width="12" height="96" rx="6" fill="#5f7f95"/>
+  <!-- a pint on the door -->
+  <path d="M206 236 h100 l-10 160 a12 12 0 0 1 -12 11 h-56 a12 12 0 0 1 -12 -11 z" fill="url(#beer)"/>
+  <path d="M200 226 q14 -26 40 -14 q16 -20 40 -4 q26 -10 32 18 v10 h-112 z" fill="#fffaf0"/>
+  <circle cx="236" cy="300" r="6" fill="#fff3c4" opacity=".8"/>
+  <circle cx="262" cy="340" r="5" fill="#fff3c4" opacity=".8"/>
+  <circle cx="280" cy="280" r="4" fill="#fff3c4" opacity=".8"/>
+  <!-- frost -->
+  <g stroke="#2e9ad0" stroke-width="7" stroke-linecap="round" fill="none">
+    <path d="M190 104 v52 M168 130 h44 M174 114 l32 32 M206 114 l-32 32"/>
+  </g>
+</svg>

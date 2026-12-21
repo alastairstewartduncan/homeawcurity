@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 class BeerWidget : DrawnWidget() {
     override val path = "/api/fridge/widget"
     override val file = "beer_widget.json"
-    override val target = "tab=weather"
+    override val target = "fridge"
     override val waiting = "Getting the beer fridge…"
 
     override fun describe(d: JSONObject): String {
@@ -106,7 +106,9 @@ class BeerWidget : DrawnWidget() {
         pen.text(bigS, right, y + dp(34f), 30f, if (now != null && (now > 8 || now < 1)) col else Color.WHITE, true, Paint.Align.RIGHT)
         val sub = mutableListOf<String>()
         fridge?.optJSONObject("serves")?.optString("style")?.takeIf { it.isNotEmpty() }?.let { sub.add("Cold enough for $it") }
+        d.optJSONObject("drinkability")?.let { sub.add(0, "Drinkability ${it.optInt("score")}/100") }
         num(garage, "now")?.let { sub.add("Garage ${deg(it)}") }
+        d.optJSONObject("garden")?.let { g -> num(g, "now")?.let { sub.add("Garden ${deg(it)}") } }
         val lo = num(fridge, "low"); val hi = num(fridge, "high")
         if (lo != null && hi != null) sub.add("today ${deg(lo)} to ${deg(hi)}")
         pen.text(pen.fit(sub.joinToString(" · "), right - left, 10.5f), left, y + dp(58f) - dp(4f), 10.5f, Pen.MUTED)

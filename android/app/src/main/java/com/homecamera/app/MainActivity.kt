@@ -56,7 +56,11 @@ import org.json.JSONObject
  * Shows the recorder's pages (live view, recordings, settings) in a WebView, and adds
  * what a web page can't do on its own: alerts in the background, downloads and full screen.
  */
-class MainActivity : AppCompatActivity() {
+open class MainActivity : AppCompatActivity() {
+
+    /** The page the app opens on. The Beer Fridge app (FridgeActivity) opens on its own page. */
+    protected open val homePath = "/"
+
 
     private lateinit var prefs: Prefs
     private lateinit var root: FrameLayout
@@ -631,14 +635,15 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Downloading $name", Toast.LENGTH_SHORT).show()
         }
         root.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        w.loadUrl(if (clip != null) pageFor(clip) else prefs.serverUrl + "/")
+        w.loadUrl(if (clip != null) pageFor(clip) else prefs.serverUrl + homePath)
         if (prefs.token.isNotEmpty()) startAlerts()
     }
 
     /** A notification opens a recording, (for "summary=<date>") a night summary, (for "stats") the
      * Stats tab, or (for "smart=questions") the "Is this ...?" questions in the Smart tab. */
     private fun pageFor(target: String) =
-        if (target.startsWith("summary=") || target == "stats" || target.startsWith("smart=") ||
+        if (target == "fridge" || target.startsWith("fridge:")) "${prefs.serverUrl}/fridge/#${target.removePrefix("fridge").removePrefix(":")}"
+        else if (target.startsWith("summary=") || target == "stats" || target.startsWith("smart=") ||
             target.startsWith("report=") || target.startsWith("presence=") ||
             target.startsWith("tab=")) "${prefs.serverUrl}/#$target"
         else "${prefs.serverUrl}/#clip=$target"

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Beer Fridge launcher icon: a fridge with a pint on the door and a snowflake. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFDCECF6" android:pathData="M39,24h30a5,5 0,0 1,5 5v50a5,5 0,0 1,-5 5h-30a5,5 0,0 1,-5 -5v-50a5,5 0,0 1,5 -5z" />
+    <path android:fillColor="#FF7C9DB3" android:pathData="M34,40h40v1.2h-40z" />
+    <path android:fillColor="#FF5F7F95" android:pathData="M68,28h2v9h-2zM68,44h2v14h-2z" />
+    <path android:fillColor="#FFE8A33A" android:pathData="M44,50h18l-2,26a2,2 0,0 1,-2 1.8h-10a2,2 0,0 1,-2 -1.8z" />
+    <path android:fillColor="#FFFFF8EA" android:pathData="M43,48c2,-4 6,-3 7,-2c2,-3 6,-2 7,0c3,-1 6,0 6,3v2h-20z" />
+    <path android:strokeColor="#FF2E9AD0" android:strokeWidth="1.8" android:strokeLineCap="round"
+        android:pathData="M45,27v9M40.5,31.5h9M42,28.5l6,6M48,28.5l-6,6" />
+</vector>

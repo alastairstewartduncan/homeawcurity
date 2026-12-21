@@ -134,6 +134,12 @@ class Hub:
         # The beer fridge and garage: alerts, graphs and records, and the beer stock (beerfridge.py).
         from .beerfridge import BeerFridge
         self.beer_fridge = BeerFridge(self)
+        # The Beer Fridge app (/fridge): drinkability, compressor and door stats, history, and the
+        # bartender locked in the fridge (fridgeapp.py, fridgebar.py).
+        from .fridgeapp import FridgeApp
+        from .fridgebar import Bartender
+        self.fridge_app = FridgeApp(self)
+        self.fridge_bar = Bartender(self)
         # The public weather website, on its own port (publicweather.py).
         from .publicweather import PublicWeather
         self.public_weather = PublicWeather(self)
@@ -226,6 +232,7 @@ class Hub:
         self.noise.start()
         self.extras.start()
         self.beer_fridge.start()
+        self.fridge_app.start()
         self.weather.start()
         self.weather_review.start()
         self.sky_lapse.start()
@@ -285,6 +292,7 @@ class Hub:
         self.noise.stop()
         self.extras.stop()
         self.beer_fridge.stop()
+        self.fridge_app.stop()
         self.weather.stop()
         self.public_weather.stop()
         self.weather_review.stop()

@@ -216,6 +216,10 @@ class MonitorService : Service() {
             handleMonthlyReport(e)
             return
         }
+        if (type == "fridge_note") {
+            handleFridgeNote(e)
+            return
+        }
         if (type == "area_note") {
             handleAreaNote(e)
             return
@@ -279,6 +283,23 @@ class MonitorService : Service() {
     }
 
     /** Camera offline or tampered with, disk nearly full, recording failed, and when each is fixed. */
+    /** The Beer Fridge app (fridgeapp.py): beer o'clock, the beers are ready, last orders... */
+    private fun handleFridgeNote(e: JSONObject) {
+        val title = e.optString("title").ifEmpty { "Beer fridge" }
+        val message = e.optString("message")
+        val n = NotificationCompat.Builder(this, CHANNEL_FRIDGE)
+            .setSmallIcon(R.drawable.ic_stat_camera)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setAutoCancel(true)
+            .setWhen(System.currentTimeMillis())
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openApp(this, "fridge:alerts"))
+        notify(("fridge:" + e.optString("kind") + ":" + e.optString("time")).hashCode(), n.build())
+    }
+
     /** Your area (area.py): a monthly crime heads-up, or frost likely tonight. */
     private fun handleAreaNote(e: JSONObject) {
         val title = e.optString("title").ifEmpty { "Your area" }
@@ -609,6 +630,7 @@ class MonitorService : Service() {
         const val CHANNEL_PERSON = "person"
         const val CHANNEL_MOTION = "motion"
         const val CHANNEL_HEALTH = "health"
+        const val CHANNEL_FRIDGE = "fridge"
         const val CHANNEL_UNREACHABLE = "unreachable"
         const val ID_UNREACHABLE = 4
         private const val UNREACHABLE_MS = 15 * 60_000L
@@ -673,13 +695,18 @@ class MonitorService : Service() {
                     .apply { description = "A stranger or unknown vehicle, a parcel left or taken, or someone loitering or crossing a line" }
             )
             nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_FRIDGE, "Beer fridge", NotificationManager.IMPORTANCE_DEFAULT)
+                    .apply { description = "Beer o'clock, the beers are ready, last orders and other fridge news" }
+            )
+            nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_SERVICE, "Background connection", NotificationManager.IMPORTANCE_MIN)
                     .apply { description = "Shown while the app listens for alerts"; setShowBadge(false) }
             )
         }
 
         fun openApp(context: Context, clip: String?): PendingIntent {
-            val i = Intent(context, MainActivity::class.java)
+            val cls = if (clip == "fridge" || clip?.startsWith("fridge:") == true) FridgeActivity::class.java else MainActivity::class.java
+            val i = Intent(context, cls)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (!clip.isNullOrEmpty()) i.putExtra(EXTRA_CLIP, clip)
             return PendingIntent.getActivity(

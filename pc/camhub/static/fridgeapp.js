@@ -64,6 +64,7 @@
 
   function showTab(name) {
     tab = name;
+    $('#tab-alerts').dataset.ready = '';      // settings are drawn afresh each time the tab is opened
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     $$('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + name));
     history.replaceState(null, '', '#' + name);
@@ -93,8 +94,11 @@
       live.querySelector('span').textContent = 'Live · ' + hm(S.now);
       frost(S.temps.fridge);
       ticker(S.facts || []);
-      if (tab !== 'ask' || !$('#tab-ask').innerHTML) render();
-      else if (tab === 'ask') skillsStrip();
+      // Settings and Ask are only drawn when opened: redrawing them would close an open list or
+      // the keyboard while someone is choosing or typing.
+      if (tab === 'alerts' && $('#tab-alerts').dataset.ready) liveTiles();
+      else if (tab !== 'ask' || !$('#tab-ask').innerHTML) render();
+      else skillsStrip();
     } catch (e) {
       const live = $('#live');
       live.classList.remove('ok');
@@ -293,7 +297,7 @@
       <div class="card"><h3>How long each run lasts <span class="muted small">24 h</span></h3><div id="c-len"></div></div>
       <div class="card"><h3>Runs by hour <span class="muted small">24 h</span></h3><div id="c-hour"></div></div>
     </div>
-    <p class="muted small">Electricity assumes the compressor draws ${c.watts || 70} W at ${c.price || 24.5}p a kWh (change in Alerts › Settings). ${c.total ? `${c.total.runs.toLocaleString('en-GB')} runs and ${c.total.hours} hours of running since records began.` : ''}</p>`;
+    <p class="muted small">Electricity assumes the compressor draws ${c.watts || 70} W at ${c.price || 24.5}p a kWh (change it in Settings). ${c.total ? `${c.total.runs.toLocaleString('en-GB')} runs and ${c.total.hours} hours of running since records began.` : ''}</p>`;
     el.innerHTML = html;
 
     const bd = (d.by_day || []);
@@ -451,7 +455,7 @@
     if (el.dataset.ready) { skillsStrip(); return; }
     el.dataset.ready = '1';
     el.innerHTML = `<div class="card askhead">${barry(72)}<div><h2>Ask the fridge</h2><p>${esc(askInfo.bartender)} is a bartender who's somehow locked in your fridge. He knows every reading, what's in stock, and a lot about drinks. Tell him when you take one and he'll update the stock.</p>
-        <p class="muted small">${askInfo.source ? `Thinking with ${esc(askInfo.source.name)}${askInfo.source.model ? ' (' + esc(askInfo.source.model) + ')' : ''}` : 'No AI source set up, so he answers from the numbers with plain rules. Add one in the security app\'s AI tab for proper chat.'}</p></div></div>
+        <p class="muted small">${askInfo.source ? `Thinking with ${esc(askInfo.source.name)}${askInfo.source.model ? ' (' + esc(askInfo.source.model) + ')' : ''}` : 'No AI source set up, so he answers from the numbers with plain rules. Choose or add one in this app\'s Settings tab for proper chat.'}</p></div></div>
       <div class="skills" id="skills"></div>
       <div class="chat" id="chat"></div>
       <div class="chips" id="sugg">${(askInfo.suggestions || []).map(s => `<button class="chip">${esc(s)}</button>`).join('')}</div>
@@ -515,14 +519,25 @@
 
   // ---- Alerts tab ------------------------------------------------------------------------
 
-  function renderAlerts() {
+  function liveTiles() {
+    const st = S.state || {};
+    $$('#tab-alerts [data-live]').forEach(t => {
+      const on = !!st[t.dataset.live];
+      t.className = 'tile ' + (on ? 'badt' : 'goodt');
+      t.querySelector('b').textContent = on ? 'NOW' : 'OK';
+    });
+  }
+
+  async function renderAlerts() {
     const el = $('#tab-alerts');
+    el.dataset.ready = '1';
+    if (!askInfo) { try { askInfo = await api('/api/fridgeapp/ask'); } catch (e) { askInfo = { sources: [] }; } }
     const fs = S.fridge_settings || {}, as = S.settings || {};
     const st = S.state || {};
     const live = [['door', '🚪 Door left open'], ['warm', '🥵 Too warm'], ['cold', '🥶 Freezing']];
     const sw = (k, on, label, sub, group) => `<label class="sw"><input type="checkbox" data-k="${k}" data-g="${group}" ${on ? 'checked' : ''}><i></i><span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span></label>`;
     const num = (k, v, label, unit, group, step) => `<label class="num"><span>${esc(label)}</span><input type="number" step="${step || 0.5}" data-k="${k}" data-g="${group}" value="${v}"><em>${unit}</em></label>`;
-    let html = `<div class="tiles">${live.map(([k, l]) => tile(l, st[k] ? 'NOW' : 'OK', '', st[k] ? 'badt' : 'goodt')).join('')}</div>
+    let html = `<div class="tiles">${live.map(([k, l]) => tile(l, st[k] ? 'NOW' : 'OK', '', st[k] ? 'badt' : 'goodt').replace('<div class="tile', `<div data-live="${k}" class="tile`)).join('')}</div>
       <div class="grid2">
       <div class="card"><h3>Alerts</h3><ul class="log">${(S.alerts || []).map(a => `<li><b>${esc(a.words)}</b> ${a.temp != null ? t1(a.temp) + '°C' : ''}<span class="muted small">${ago(a.t)}</span></li>`).join('') || '<li class="muted">No alerts yet. Lovely.</li>'}</ul></div>
       <div class="card"><h3>Notifications</h3><ul class="log">${(S.notes || []).map(n => `<li><b>${esc(n.title)}</b><span class="muted small">${ago(n.t)}</span><div class="small">${esc(n.message)}</div></li>`).join('') || '<li class="muted">None yet. Beer o\'clock is coming.</li>'}</ul></div>
@@ -550,8 +565,7 @@
         ${sw('note_garage_tip', as.note_garage_tip, 'The garage is colder than the fridge', '', 'app')}
       </div>
       <div class="card set"><h3>The bartender and the compressor</h3>
-        <label class="num wide"><span>Bartender's name</span><input data-k="bartender" data-g="app" value="${esc(as.bartender)}" maxlength="24"></label>
-        <label class="num wide"><span>AI for Ask the fridge</span><select data-k="ai_source" data-g="app"><option value="">Same as Ask AI</option>${((askInfo && askInfo.sources) || []).map(s => `<option value="${esc(s.id)}" ${as.ai_source === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+        <label class="num wide"><span>Bartender's name</span><input data-k="bartender" data-g="app" value="${esc(as.bartender)}" maxlength="24" enterkeyhint="done" autocomplete="off"></label>
         ${num('watts', as.watts, 'Compressor power', 'W', 'app', 5)}
         ${num('price', as.price, 'Electricity price', 'p/kWh', 'app', 0.1)}
       </div>
@@ -560,25 +574,104 @@
         <label class="num wide"><span>Garage reading</span><select data-k="garage" data-g="fridge"><option value="">Find by name</option>${(S.readings || []).map(r => `<option value="${esc(r.id)}" ${fs.garage === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>
         <p class="muted small">Fridge and garage come from Extra readings in the security app (Weather tab). The garden is the Sonoff switch's temperature. Install this page as its own app from the browser menu (Install app / Add to Home screen).</p>
         <a class="btn ghost" href="/#tab=weather">Open Extra readings</a>
-      </div></div>`;
+      </div>
+      <div class="card set aicard" id="aicard"><h3>AI for Ask the fridge</h3><div class="muted small">Loading…</div></div>
+      </div>`;
     el.innerHTML = html;
-    if (!askInfo) api('/api/fridgeapp/ask').then(j => { askInfo = j; }).catch(() => {});
+    aiCard();
+    const bn = $('#tab-alerts [data-k="bartender"]');
+    bn.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); bn.blur(); } });
     $$('#tab-alerts [data-k]').forEach(inp => inp.addEventListener('change', async () => {
       const k = inp.dataset.k;
       let v = inp.type === 'checkbox' ? inp.checked : inp.value;
       if (inp.type === 'number' || k === 'beer_oclock_day') v = +v;
       try {
         await put(inp.dataset.g === 'fridge' ? '/api/fridge/settings' : '/api/fridgeapp/settings', { [k]: v });
-        toast('Saved');
-        if (k === 'bartender') askInfo = null;
-        load();
+        const g = inp.dataset.g === 'fridge' ? S.fridge_settings : S.settings;
+        if (g) g[k] = v;
+        if (k === 'bartender') { S.bartender = v; forgetAsk(); }
+        toast(k === 'bartender' ? `Saved: the bartender is now ${v}` : 'Saved');
       } catch (e) { toast(e.message); }
     }));
   }
 
+  function forgetAsk() {
+    askInfo = null;
+    $('#tab-ask').dataset.ready = '';
+  }
+
+  // The AI the bartender thinks with: pick one of the security app's AI services, or add one here.
+  async function aiCard() {
+    const box = $('#aicard');
+    let A;
+    try { A = await api('/api/ai'); } catch (e) { box.innerHTML = `<h3>AI for Ask the fridge</h3><p class="muted">${esc(e.message)}</p>`; return; }
+    const as = S.settings || {};
+    const kinds = A.kinds || {};
+    const srcs = A.sources || [];
+    const order = Object.keys(kinds).sort((a, b) => (kinds[b].free ? 1 : 0) - (kinds[a].free ? 1 : 0));
+    box.innerHTML = `<h3>AI for Ask the fridge</h3>
+      <label class="num wide"><span>The bartender uses</span><select id="ai-use">
+        <option value="">Same as the security app's Ask AI</option>
+        ${srcs.map(s => `<option value="${esc(s.id)}" ${as.ai_source === s.id ? 'selected' : ''}>${esc(s.name || s.id)}${s.model ? ' (' + esc(s.model) + ')' : ''}</option>`).join('')}
+      </select></label>
+      <p class="muted small">${srcs.length ? `${srcs.length} AI service${srcs.length === 1 ? '' : 's'} set up.` : 'No AI services set up yet, so the bartender answers from the numbers with plain rules.'} Keys are kept on the PC and never shown again.</p>
+      <details class="addai"${srcs.length ? '' : ' open'}><summary>Add an AI service</summary>
+        <label class="num wide"><span>Service</span><select id="ai-kind">${order.map(k => `<option value="${k}">${esc(kinds[k].label)}${kinds[k].free ? ' (free)' : ''}</option>`).join('')}</select></label>
+        <p class="muted small" id="ai-blurb"></p>
+        <label class="num wide" id="ai-keyrow"><span>API key</span><input id="ai-key" type="password" autocomplete="off" placeholder="Paste the key"></label>
+        <label class="num wide" id="ai-urlrow"><span>Address</span><input id="ai-url" autocomplete="off"></label>
+        <label class="num wide"><span>Model</span><input id="ai-model" autocomplete="off" placeholder="Blank: picked for you"></label>
+        <div class="row"><button class="btn" id="ai-save" type="button">Test and save</button><span class="small" id="ai-msg"></span></div>
+      </details>
+      <a class="btn ghost" href="/#tab=ai">All AI settings in the security app</a>`;
+    const kindSel = $('#ai-kind');
+    const showKind = () => {
+      const k = kinds[kindSel.value] || {};
+      $('#ai-blurb').innerHTML = esc(k.blurb || '') + (k.key_url ? ` <a href="${esc(k.key_url)}" target="_blank" rel="noopener">Get a key</a>` : '') + (k.limits ? `<br>${esc(k.limits)}` : '');
+      $('#ai-keyrow').style.display = k.needs_key ? '' : 'none';
+      $('#ai-urlrow').style.display = k.needs_key ? 'none' : '';
+      $('#ai-url').value = k.base_url || '';
+    };
+    kindSel.value = kinds.gemini ? 'gemini' : order[0];
+    kindSel.addEventListener('change', showKind);
+    showKind();
+    $('#ai-use').addEventListener('change', async ev => {
+      try { await put('/api/fridgeapp/settings', { ai_source: ev.target.value }); S.settings.ai_source = ev.target.value; forgetAsk(); toast('Saved'); }
+      catch (e) { toast(e.message); }
+    });
+    $('#ai-save').addEventListener('click', async () => {
+      const k = kindSel.value, msg = $('#ai-msg');
+      const body = { kind: k, name: kinds[k].label.replace(/ \(.*\)$/, ''), model: $('#ai-model').value.trim() };
+      if (kinds[k].needs_key) { body.api_key = $('#ai-key').value.trim(); if (!body.api_key) { msg.textContent = 'Paste the API key first.'; return; } }
+      else body.base_url = $('#ai-url').value.trim();
+      msg.textContent = 'Testing…';
+      try {
+        await post('/api/ai/sources/test', body);
+        const saved = await post('/api/ai/sources', body);
+        await put('/api/fridgeapp/settings', { ai_source: saved.id });
+        S.settings.ai_source = saved.id;
+        forgetAsk();
+        toast(`${S.bartender} is now thinking with ${saved.name}`);
+        aiCard();
+      } catch (e) { msg.textContent = e.message; }
+    });
+  }
+
   // ---- start -----------------------------------------------------------------------------
 
-  window.addEventListener('resize', () => { clearTimeout(render.h); render.h = setTimeout(() => { if (tab !== 'ask') render(); }, 250); });
+  // Redraw the charts when the window gets wider or narrower, but not when a phone's keyboard opens
+  // (only the height changes) or while someone is typing or choosing.
+  let lastW = window.innerWidth;
+  window.addEventListener('resize', () => {
+    clearTimeout(render.h);
+    render.h = setTimeout(() => {
+      if (Math.abs(window.innerWidth - lastW) < 40) return;
+      lastW = window.innerWidth;
+      const a = document.activeElement;
+      if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+      if (['bar', 'stats', 'history'].includes(tab)) render();
+    }, 250);
+  });
   const start = (location.hash || '').replace('#', '');
   if (start && $('#tab-' + start)) tab = start;
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));

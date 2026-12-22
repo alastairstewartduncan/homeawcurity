@@ -1,6 +1,6 @@
 {
   "pr": 113,
-  "version": "next",
+  "version": "1.0.290",
   "date": "2026-12-22",
   "kind": "fix",
   "title": "Beer Fridge settings work on the phone, and the AI can be set up there",

@@ -1,0 +1,9 @@
+{
+  "pr": 113,
+  "version": "next",
+  "date": "2026-12-22",
+  "kind": "fix",
+  "title": "Beer Fridge settings work on the phone, and the AI can be set up there",
+  "text": "Settings in the Beer Fridge app no longer jump about or close while you choose or type (the page was wider than the phone screen and redrew itself when the keyboard opened). The Settings tab now has a card to choose which AI the bartender uses, or add one with its API key.",
+  "where": "Beer Fridge › Settings"
+}

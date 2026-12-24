@@ -197,3 +197,50 @@ def test_notifications(tmp_path):
     fa.tick()
     assert len(hub.events.got) == n      # each only once
     assert fa.notes_log()[0]["title"]
+
+
+def test_garage_found_next_to_the_fridge(tmp_path):
+    """Only the fridge was added (current.fridge): the garage in the same answer is added once."""
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps({"server": {"port": 8080}, "cameras": [], "extra_readings": [
+        {"id": "f1", "name": "Beer fridge", "url": "https://x/fridge-proxy.php", "path": "current.fridge"}]}))
+    hub = Hub()
+    hub.config = Config(str(p))
+    answer = json.dumps({"current": {"fridge": 4.5, "garage": 10.9}, "history": []}).encode()
+    hub.extras = Extras(hub, folder=str(tmp_path / "stats"), opener=lambda url: answer)
+    hub.beer_fridge = BeerFridge(hub, folder=str(tmp_path / "stats"))
+    hub.extras.read_all()
+    g = hub.beer_fridge.reading("garage")
+    assert g and g["path"] == "current.garage" and g["url"] == "https://x/fridge-proxy.php"
+    assert hub.extras.latest[g["id"]]["value"] == 10.9
+    assert hub.beer_fridge.reading("fridge")["id"] == "f1"
+    hub.extras.remove(g["id"])
+    hub.extras.read_all()
+    assert len(hub.extras.readings) == 1      # removed stays removed
+
+
+def test_garage_found_by_its_path(tmp_path):
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps({"server": {"port": 8080}, "cameras": [], "extra_readings": [
+        {"id": "f1", "name": "Beer fridge", "url": "https://x/p", "path": "current.fridge"},
+        {"id": "g1", "name": "ESP32 two", "url": "https://x/p", "path": "current.garage"}]}))
+    hub = Hub()
+    hub.config = Config(str(p))
+    hub.extras = Extras(hub, folder=str(tmp_path / "stats"), opener=lambda url: b"4")
+    hub.beer_fridge = BeerFridge(hub, folder=str(tmp_path / "stats"))
+    assert hub.beer_fridge.reading("garage")["id"] == "g1"
+
+
+def test_fridge_location(tmp_path):
+    hub, _ = make(tmp_path)
+    fa = hub.fridge_app
+    assert fa.where() is None
+    hub.area = type("A", (), {"settings": {"lat": 53.8, "lon": -2.6, "postcode": "PR1 1AA"}})()
+    assert fa.where()["source"] == "postcode"
+    fa.update_settings({"fridge_lat": 53.80001, "fridge_lon": -2.60001})
+    assert fa.where() == {"lat": 53.80001, "lon": -2.60001, "source": "set"}
+    fa.update_settings({"fridge_lat": None, "fridge_lon": None})
+    assert fa.where()["source"] == "postcode"
+    import pytest
+    with pytest.raises(ValueError):
+        fa.update_settings({"fridge_lat": 200, "fridge_lon": 0})

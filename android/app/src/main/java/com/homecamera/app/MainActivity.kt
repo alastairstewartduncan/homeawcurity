@@ -67,6 +67,7 @@ open class MainActivity : AppCompatActivity() {
     private var web: WebView? = null
     private var fullView: View? = null
     private var fullCallback: WebChromeClient.CustomViewCallback? = null
+    private var askedWhere = false
     private var locationRadius = 150
     private var talk: TalkRecorder? = null
     /** Showing "couldn't reach the PC": try again by itself when the phone's network changes. */
@@ -835,10 +836,51 @@ open class MainActivity : AppCompatActivity() {
                 } else {
                     setUpLocation()
                 }
+            REQ_WHERE -> whereAmI()
             REQ_LOCATION_ALWAYS -> {
                 setHomeHere()
                 if (HomePresence.permission(this) != "always") offerLocationSettings()
             }
+        }
+    }
+
+    /** The Beer Fridge app's "distance to the fridge": where the phone is now, and where home was set. */
+    @SuppressLint("MissingPermission")
+    private fun whereAmI() {
+        fun answer(o: JSONObject) {
+            if (prefs.homeSet) o.put("homeLat", prefs.homeLat).put("homeLon", prefs.homeLon)
+            runOnUiThread { web?.evaluateJavascript("window.onWhereAmI && window.onWhereAmI(${JSONObject.quote(o.toString())})", null) }
+        }
+        if (HomePresence.permission(this) == "none") {
+            if (!askedWhere) {
+                askedWhere = true
+                requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    REQ_WHERE
+                )
+            } else {
+                answer(JSONObject().put("ok", false).put("error", "Location isn't allowed for the app."))
+            }
+            return
+        }
+        if (!HomePresence.available(this)) {
+            answer(JSONObject().put("ok", false).put("error", "This phone needs Google Play services for its location."))
+            return
+        }
+        try {
+            LocationServices.getFusedLocationProviderClient(this)
+                .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token)
+                .addOnSuccessListener { loc ->
+                    if (loc == null) {
+                        answer(JSONObject().put("ok", false).put("error", "Couldn't find where you are. Is location switched on?"))
+                    } else {
+                        answer(JSONObject().put("ok", true).put("lat", loc.latitude).put("lon", loc.longitude)
+                            .put("acc", loc.accuracy.toDouble()))
+                    }
+                }
+                .addOnFailureListener { e -> answer(JSONObject().put("ok", false).put("error", e.message ?: "No location")) }
+        } catch (e: Exception) {
+            answer(JSONObject().put("ok", false).put("error", e.message ?: "No location"))
         }
     }
 
@@ -906,6 +948,12 @@ open class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setBars(light: Boolean) {
             runOnUiThread { if (fullView == null) applyBars(light) }
+        }
+
+        /** fridgeapp.js: finds the phone's location, then calls window.onWhereAmI(json). */
+        @JavascriptInterface
+        fun whereAmI() {
+            runOnUiThread { this@MainActivity.whereAmI() }
         }
 
         @JavascriptInterface
@@ -1077,5 +1125,6 @@ open class MainActivity : AppCompatActivity() {
     companion object {
         private const val REQ_LOCATION = 20
         private const val REQ_LOCATION_ALWAYS = 21
+        private const val REQ_WHERE = 22
     }
 }

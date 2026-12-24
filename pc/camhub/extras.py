@@ -26,6 +26,29 @@ EVERY = 60
 KEEP_DAYS = 400
 MAX_BYTES = 65536
 MAX_READINGS = 8
+GARAGE_RE = re.compile(r"garage|shed|workshop", re.I)
+
+
+def pick_obj(data, path):
+    """Whatever is at a dotted path in JSON (a whole object for a path like "current")."""
+    cur = data
+    for part in [p for p in str(path or "").split(".") if p]:
+        if isinstance(cur, list):
+            try:
+                cur = cur[int(part)]
+            except (ValueError, IndexError):
+                return None
+        elif isinstance(cur, dict):
+            low = {str(k).lower(): v for k, v in cur.items()}
+            if part in cur:
+                cur = cur[part]
+            elif part.lower() in low:
+                cur = low[part.lower()]
+            else:
+                return None
+        else:
+            return None
+    return cur
 
 
 def pick(data, path):
@@ -192,9 +215,11 @@ class Extras:
     def read_one(self, r):
         now = int(self.clock())
         try:
-            v = parse(self._get(r), r["path"])
+            raw = self._get(r)
+            v = parse(raw, r["path"])
             if v is None:
                 raise ValueError("no number in the answer")
+            self._spot_garage(r, raw)
         except Exception as e:
             self.latest[r["id"]] = {"t": now, "value": None, "error": str(e)[:160]}
             return None
@@ -203,6 +228,41 @@ class Extras:
             self.db.execute("INSERT INTO readings VALUES (?,?,?)", (now, r["id"], v))
             self.db.commit()
         return v
+
+    def _spot_garage(self, r, raw):
+        """The beer fridge gadget also sends the garage (like current.fridge and current.garage in
+        one answer). If only the fridge was added, add the garage next to it, once: if it's then
+        removed, it stays removed."""
+        last = (r.get("path") or "").split(".")
+        if not re.search(r"fridge|beer|keg", last[-1], re.I) or self.config.data.get("extra_garage_spotted"):
+            return
+        if any(GARAGE_RE.search(x.get("name") or "") or GARAGE_RE.search((x.get("path") or "").split(".")[-1])
+               for x in self.readings):
+            self.config.data["extra_garage_spotted"] = True
+            self.config.save()
+            return
+        try:
+            data = json.loads(raw.decode("utf-8", "replace"))
+            parent = pick_obj(data, ".".join(last[:-1]))
+        except (ValueError, AttributeError):
+            return
+        if not isinstance(parent, dict):
+            return
+        key = next((k for k in parent if GARAGE_RE.search(str(k)) and pick(parent, str(k)) is not None), None)
+        if key is None or len(self.readings) >= MAX_READINGS:
+            return
+        g = clean_reading({"name": "Garage", "url": r["url"], "path": ".".join(last[:-1] + [str(key)]),
+                           "unit": r.get("unit") or "°C", "public": r.get("public", True),
+                           "user": r.get("user", ""), "password": r.get("password", "")})
+        with self._lock:
+            self.readings.append(g)
+            self.config.data["extra_garage_spotted"] = True
+            self.config.save()
+        log.info("Added the garage reading found next to %s (%s)", r.get("name"), g["path"])
+        try:
+            self.read_one(g)
+        except Exception:
+            pass
 
     def read_all(self):
         for r in list(self.readings):

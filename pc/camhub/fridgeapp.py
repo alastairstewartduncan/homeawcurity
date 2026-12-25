@@ -46,6 +46,7 @@ DEFAULTS = {
     "beer_oclock": True, "beer_oclock_day": 4, "beer_oclock_time": "17:00",
     "note_ready": True, "note_low": True, "note_hard_work": True, "note_door_record": True,
     "note_garage_tip": True,
+    "fridge_lat": None, "fridge_lon": None,   # where the fridge is, for "distance to the fridge"
 }
 NOTE_KEYS = ("beer_oclock", "note_ready", "note_low", "note_hard_work", "note_door_record", "note_garage_tip")
 CACHE_SECONDS = 120
@@ -378,10 +379,37 @@ class FridgeApp:
             if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
                 raise ValueError("Give the time like 17:00")
             out["beer_oclock_time"] = t
+        if "fridge_lat" in body or "fridge_lon" in body:
+            la, lo = body.get("fridge_lat"), body.get("fridge_lon")
+            if la is None or lo is None:
+                out["fridge_lat"] = out["fridge_lon"] = None
+            else:
+                try:
+                    la, lo = float(la), float(lo)
+                except (TypeError, ValueError):
+                    raise ValueError("That isn't a place")
+                if not (-90 <= la <= 90 and -180 <= lo <= 180):
+                    raise ValueError("That isn't a place")
+                out["fridge_lat"], out["fridge_lon"] = round(la, 6), round(lo, 6)
         self.hub.config.data["fridge_app"] = out
         self.hub.config.save()
         self._cache.clear()
         return out
+
+    def where(self):
+        """Where the fridge is, for the phone's "distance to the fridge": set in the app, else the
+        postcode in Settings > Your area (the phone falls back to its own home spot first)."""
+        c = self.cfg
+        if c.get("fridge_lat") is not None and c.get("fridge_lon") is not None:
+            return {"lat": c["fridge_lat"], "lon": c["fridge_lon"], "source": "set"}
+        area = getattr(self.hub, "area", None)
+        try:
+            a = area.settings if area is not None else {}
+            if a.get("lat") is not None and a.get("lon") is not None:
+                return {"lat": a["lat"], "lon": a["lon"], "source": "postcode", "place": a.get("postcode") or ""}
+        except Exception:
+            pass
+        return None
 
     # ---- where the readings are ---------------------------------------------------------
 
@@ -923,6 +951,7 @@ class FridgeApp:
             "alerts": bf.alerts_log(30) if bf else [], "notes": self.notes_log(30),
             "pint": bf.pint() if bf else None,
             "records": (fblock or {}).get("records") or {},
+            "where": self.where(),
             "settings": dict(self.cfg), "fridge_settings": dict(bf.cfg) if bf else {},
             "styles": [{"key": k, "name": v["name"]} for k, v in STYLE.items()],
             "readings": [{"id": r["id"], "name": r["name"]} for r in (self.ex.readings if self.ex is not None else [])],

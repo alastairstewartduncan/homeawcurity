@@ -161,6 +161,7 @@
     if (!S.has.fridge) {
       html += `<div class="banner">No fridge sensor yet. In the security app, open Weather › Extra readings and add the fridge (its name needs "fridge" or "beer" in it). Then this page fills up.</div>`;
     }
+    html += `<div class="card dist" id="distcard">${distHtml()}</div>`;
     html += `<div class="hero">
       <div class="card heroc pintc">
         <h3>Drinkability</h3>
@@ -227,6 +228,117 @@
       `<div class="badge${a.got ? ' got' : ''}" title="${esc(a.text)}"><span>${a.emoji}</span><b>${esc(a.name)}</b><small>${esc(a.text)}</small></div>`).join('') + `</div>`;
     el.innerHTML = html;
     drawMatrix();
+    autoDist();
+  }
+
+  // ---- Distance to the fridge ----------------------------------------------------------------
+  // The phone app finds where it is (HomeCamera.whereAmI -> window.onWhereAmI); a browser uses
+  // navigator.geolocation. The fridge is where it was set in this app, else the phone's home spot,
+  // else the postcode in Settings > Your area.
+
+  let dist = { state: 'idle' };   // idle | finding | ok | error
+  let distAsked = false;
+
+  function metres(a, b, c, d) {
+    const R = 6371000, r = x => x * Math.PI / 180;
+    const dLa = r(c - a), dLo = r(d - b);
+    const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dLo / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function fridgeSpot(home) {
+    const w = S && S.where;
+    if (w && w.source === 'set') return { lat: w.lat, lon: w.lon, how: 'where you set it' };
+    if (home) return { lat: home.lat, lon: home.lon, how: 'your phone\'s home spot' };
+    if (w) return { lat: w.lat, lon: w.lon, how: 'your postcode' + (w.place ? ' (' + w.place + ')' : '') };
+    return null;
+  }
+  function distWords(m, lat) {
+    const pick = a => a[Math.floor(Date.now() / 60000) % a.length];
+    if (m < 8) return pick(['You\'re basically hugging it. Open the door, you coward.', 'Any closer and you\'d be in the salad drawer.', 'Arm\'s length. The perfect relationship.']);
+    if (m < 40) return pick(['Same building. No excuses.', 'Close enough to hear it hum. It\'s humming your name.', 'A short shuffle in your slippers. Go on.']);
+    if (m < 250) return pick(['Within staggering distance.', 'The fridge can see you from here. It\'s disappointed you\'re not closer.', 'Just down the road. Thirsty work, walking back.']);
+    if (m < 1500) return pick(['A brisk stagger home. You\'ll have earned it.', 'Close enough to jog. Nobody has ever jogged to a fridge.', 'Near enough to smell the hops on a good day.']);
+    if (m < 10000) return pick(['Taxi distance. Tell the driver it\'s urgent.', 'The beers are getting lonely.', 'Barry\'s keeping one cold for you. Probably.']);
+    if (lat != null && lat < 53.0 && m > 60000) return pick(['You\'re down South. They call a bread roll a "bap" there. Come home.', 'South of Crewe. Thoughts and prayers. The fridge misses you.', 'Southern territory. Pints cost a fortune down there. Come home.']);
+    if (m < 60000) return pick(['Still in the county, probably. The fridge is doing fine without you.', 'Close enough to come home tonight.', 'The fridge has started talking to the garage about you.']);
+    if (m < 600000) return pick(['A proper trip. The fridge has started rationing.', 'Far enough that Barry has opened your beers "to keep them fresh".', 'Long way from Lancashire. Hope the beer\'s decent where you are.']);
+    return pick(['Abroad?! The fridge is sobbing into the ice tray.', 'Another country. Barry\'s put your face on a milk carton.', 'Out of range. The fridge is writing you a sad letter.']);
+  }
+  function fmtDist(m) {
+    if (m < 1000) return Math.round(m) + ' m';
+    if (m < 10000) return (m / 1000).toFixed(1) + ' km';
+    return Math.round(m / 1000).toLocaleString('en-GB') + ' km';
+  }
+  function walk(m) {
+    const min = m / 1000 / 5 * 60;   // 5 km/h, thirsty pace
+    if (m < 40) return 'A few seconds away';
+    if (min < 60) return Math.max(1, Math.round(min)) + ' min walk at thirsty pace';
+    if (m < 150000) return (min / 60).toFixed(1) + ' hours on foot, or a taxi';
+    return 'Not walkable. Even for a cold one.';
+  }
+  function distHtml() {
+    const btn = `<button class="btn small" data-dist="go">${dist.state === 'finding' ? 'Finding you…' : '↻ Refresh'}</button>`;
+    if (dist.state === 'ok') {
+      const set = dist.acc != null && dist.acc < 60 && dist.m < 2000 ? `<button class="btn small ghost" data-dist="here">📍 The fridge is here</button>` : '';
+      return `<div class="dh"><span class="memo">📍</span><div class="dbody">
+        <div class="muted small">Distance to the fridge</div>
+        <div class="dbig">${fmtDist(dist.m)}</div>
+        <div class="quip">${esc(distWords(dist.m, dist.lat))}</div>
+        <div class="muted small">${esc(walk(dist.m))} · measured to ${esc(dist.how)}</div>
+      </div><div class="dbtns">${btn}${set}</div></div>`;
+    }
+    const msg = dist.state === 'finding' ? 'Working out how far you are from a cold one…'
+      : dist.state === 'error' ? esc(dist.error) : 'Tap refresh to see how far you are from a cold one.';
+    return `<div class="dh"><span class="memo">📍</span><div class="dbody">
+      <div class="muted small">Distance to the fridge</div><div class="small">${msg}</div></div><div class="dbtns">${btn}</div></div>`;
+  }
+  function paintDist() { const c = $('#distcard'); if (c) c.innerHTML = distHtml(); }
+  function gotWhere(o) {
+    if (!o || !o.ok) {
+      dist = { state: 'error', error: (o && o.error) || 'Couldn\'t find where you are.' };
+      return paintDist();
+    }
+    const home = o.homeLat != null ? { lat: o.homeLat, lon: o.homeLon } : null;
+    const f = fridgeSpot(home);
+    if (!f) {
+      dist = { state: 'error', error: 'The fridge doesn\'t know where it lives. Stand next to it and tap "The fridge is here", or set your postcode in Settings › Your area.', lat: o.lat, lon: o.lon, acc: o.acc };
+      paintDist();
+      const c = $('#distcard .dbtns');
+      if (c) c.insertAdjacentHTML('beforeend', `<button class="btn small ghost" data-dist="here">📍 The fridge is here</button>`);
+      return;
+    }
+    dist = { state: 'ok', m: metres(o.lat, o.lon, f.lat, f.lon), how: f.how, lat: o.lat, lon: o.lon, acc: o.acc };
+    paintDist();
+  }
+  window.onWhereAmI = json => { try { gotWhere(JSON.parse(json)); } catch (e) { gotWhere(null); } };
+  function findMe() {
+    dist = Object.assign({}, dist, { state: 'finding' });
+    paintDist();
+    if (window.HomeCamera && HomeCamera.whereAmI) { HomeCamera.whereAmI(); return; }
+    if (!navigator.geolocation) return gotWhere({ ok: false, error: 'This browser can\'t tell where you are. The phone app can.' });
+    navigator.geolocation.getCurrentPosition(
+      p => gotWhere({ ok: true, lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }),
+      e => gotWhere({ ok: false, error: e.code === 1 ? 'Location wasn\'t allowed.' : (window.isSecureContext ? 'Couldn\'t find where you are.' : 'This browser only shares location on a secure (https) page. The phone app can.') }),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-dist]');
+    if (!b) return;
+    if (b.dataset.dist === 'go') return findMe();
+    if (b.dataset.dist === 'here' && dist.lat != null) {
+      try {
+        await put('/api/fridgeapp/settings', { fridge_lat: dist.lat, fridge_lon: dist.lon });
+        S.where = { lat: dist.lat, lon: dist.lon, source: 'set' };
+        toast('Got it. The fridge now knows where it lives.');
+        gotWhere({ ok: true, lat: dist.lat, lon: dist.lon, acc: dist.acc });
+      } catch (err) { toast(err.message); }
+    }
+  });
+  function autoDist() {
+    if (distAsked) return;
+    distAsked = true;
+    // In the phone app ask straight away; a browser asks only when tapped (no surprise prompts).
+    if (window.HomeCamera && HomeCamera.whereAmI) findMe();
   }
 
   function drawMatrix() {

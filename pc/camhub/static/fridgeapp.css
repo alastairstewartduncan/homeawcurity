@@ -330,3 +330,17 @@ input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 .aicard details > * + * { margin-top: 8px; }
 .aicard .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .num.wide input:not([type=number]), .num.wide select { flex: 1; max-width: 62%; }
+
+/* Distance to the fridge */
+.card.dist { margin-bottom: 14px; border-top: 3px solid #2e9ad0; }
+.dist .dh { display: flex; align-items: center; gap: 14px; }
+.dist .dbody { flex: 1; min-width: 0; }
+.dist .dbig { font-size: 34px; font-weight: 800; line-height: 1.1; color: #4fc3f7; }
+.dist .quip { margin: 2px 0 4px; }
+.dist .dbtns { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.btn.small { padding: 6px 12px; font-size: 13px; }
+@media (max-width: 760px) {
+  .dist .dh { flex-wrap: wrap; }
+  .dist .dbtns { flex-direction: row; width: 100%; }
+  .dist .dbtns .btn { flex: 1; }
+}

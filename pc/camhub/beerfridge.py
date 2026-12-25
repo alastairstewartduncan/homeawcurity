@@ -231,6 +231,12 @@ class BeerFridge:
         for r in rs:
             if pat.search(r.get("name") or ""):
                 return r
+        # Named something else, but reading a garage (or fridge) number, like "current.garage".
+        other = GARAGE_RE if which == "fridge" else FRIDGE_RE
+        for r in rs:
+            last = (r.get("path") or "").split(".")[-1]
+            if pat.search(last) and not other.search(r.get("name") or ""):
+                return r
         return None
 
     # ---- watching ------------------------------------------------------------------------

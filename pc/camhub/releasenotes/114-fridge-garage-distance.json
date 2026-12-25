@@ -1,0 +1,9 @@
+{
+  "pr": 114,
+  "version": "next",
+  "date": "2026-12-24",
+  "kind": "fix",
+  "title": "Beer Fridge finds the garage, and shows how far you are from the fridge",
+  "text": "The garage temperature now shows in the Beer Fridge app when only the fridge was added: the garage number that comes with the fridge's reading is added for you. The Bar tab also shows your distance to the fridge with a comment from the fridge, and a button to tell it exactly where it lives.",
+  "where": "Beer Fridge › Bar"
+}

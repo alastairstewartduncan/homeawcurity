@@ -1,6 +1,6 @@
 {
   "pr": 114,
-  "version": "next",
+  "version": "1.0.292",
   "date": "2026-12-24",
   "kind": "fix",
   "title": "Beer Fridge finds the garage, and shows how far you are from the fridge",

@@ -1,20 +1,20 @@
 /* The home screen status, today's events, timeline colours, and TV mode (home.js, timeline.js, grid.js). */
 :root {
   --k-person: #fbbf24; --k-vehicle: #60a5fa; --k-parcel: #34d399; --k-animal: #c084fc;
-  --k-door: #f472b6; --k-motion: #7c8aa5; --k-alert: #ff4d5e; --k-health: #fbbf24;
+  --k-door: #f472b6; --k-bin: #22d3ee; --k-motion: #7c8aa5; --k-alert: #ff4d5e; --k-health: #fbbf24;
 }
 :root[data-theme="light"] {
   --k-person: #d97706; --k-vehicle: #2563eb; --k-parcel: #059669; --k-animal: #9333ea;
-  --k-door: #db2777; --k-motion: #94a3b8; --k-alert: #e11d48; --k-health: #b45309;
+  --k-door: #db2777; --k-bin: #0891b2; --k-motion: #94a3b8; --k-alert: #e11d48; --k-health: #b45309;
 }
 @media (prefers-color-scheme: light) {
   :root[data-theme="auto"] {
     --k-person: #d97706; --k-vehicle: #2563eb; --k-parcel: #059669; --k-animal: #9333ea;
-    --k-door: #db2777; --k-motion: #94a3b8; --k-alert: #e11d48; --k-health: #b45309;
+    --k-door: #db2777; --k-bin: #0891b2; --k-motion: #94a3b8; --k-alert: #e11d48; --k-health: #b45309;
   }
 }
 .k-person { --k: var(--k-person); } .k-vehicle { --k: var(--k-vehicle); } .k-parcel { --k: var(--k-parcel); }
-.k-animal { --k: var(--k-animal); } .k-door { --k: var(--k-door); } .k-motion { --k: var(--k-motion); }
+.k-animal { --k: var(--k-animal); } .k-door { --k: var(--k-door); } .k-bin { --k: var(--k-bin); } .k-motion { --k: var(--k-motion); }
 .k-alert { --k: var(--k-alert); } .k-health { --k: var(--k-health); }
 
 /* ---- the status card ---- */

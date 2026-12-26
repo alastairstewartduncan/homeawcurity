@@ -59,7 +59,7 @@ ALERT_NAMES = {
 # Listed one by one in the report (the rest are only counted).
 NOTABLE = ("stranger", "returning_stranger", "loitering", "suspicious", "car_security", "line_crossed", "parcel_taken", "tamper",
            "doorbell", "ai_alert")
-SKIP = ("who_is_this",)
+SKIP = ("who_is_this", "bins_not_out")
 
 MARGIN = 40
 PAGE_BOTTOM = pdfdoc.A4_H - 50

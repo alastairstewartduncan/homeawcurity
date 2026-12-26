@@ -673,6 +673,9 @@ def create_app(hub):
     if getattr(hub, "deliveries", None):
         from .deliveries import add_routes as add_delivery_routes
         add_delivery_routes(app, hub)
+    if getattr(hub, "bins", None):
+        from .bins import add_routes as add_bin_routes
+        add_bin_routes(app, hub)
     if getattr(hub, "stats", None):
         from .stats import add_routes as add_stats_routes
         add_stats_routes(app, hub)

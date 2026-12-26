@@ -122,3 +122,28 @@
   .wildlife-card .act-row { flex-wrap: wrap; }
   .wildlife-card .act-row > .act-btns { width: 100%; justify-content: flex-end; }
 }
+
+/* Bin day card (bins.js) */
+.bn-dot { display: inline-block; width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--line); vertical-align: -1px; margin-right: 6px; flex: none; }
+.bn-row { display: grid; grid-template-columns: 150px minmax(120px, 1fr) auto 150px auto; gap: 8px; align-items: center; padding: 6px 0; }
+.bn-row input, .bn-row select, .bn-up input, .bn-times input[type=time] { padding: 6px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text); min-width: 0; }
+.bn-row > * { min-width: 0; }
+.bn-col, .bn-when { display: flex; align-items: center; gap: 6px; margin: 0; }
+.bn-col select { flex: 1; }
+.bn-col .bn-dot { margin: 0; }
+.bn-times { display: grid; gap: 6px; }
+.bn-times input[type=time] { width: auto; margin-left: 6px; }
+.bn-up { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.bn-tag { display: inline-flex; align-items: center; margin: 4px 10px 0 0; }
+.bn-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bn-edit { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bn-edit.hidden { display: none; }
+.bn-out { color: var(--ok, #3ccf91); font-weight: 600; }
+.bn-seen { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0; }
+.bn-seen img { width: 240px; max-width: 100%; border-radius: 8px; object-fit: contain; align-self: flex-start; }
+.bn-seen p { margin: 0 0 8px; }
+.bn-seen > div { flex: 1; min-width: 200px; }
+@media (max-width: 760px) {
+  .bn-row { grid-template-columns: 1fr 1fr; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .bn-row .bn-rm { justify-self: start; }
+}

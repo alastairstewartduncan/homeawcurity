@@ -69,6 +69,7 @@ QUESTIONS = [
     ("anything while i was out", "Alexa, anything while I was out", "What happened since you left: visitors, parcels, cars"),
     ("anything suspicious today", "Alexa, anything suspicious", "Strangers at night, loitering, parcels taken"),
     ("any cars today", "Alexa, any cars today", "Vehicles that stopped, and number plates read"),
+    ("which bin is it this week", "Alexa, which bin is it", "The next bin day, and which bins to put out"),
     ("did anyone ring the doorbell", "Alexa, did anyone ring the bell", "Doorbell presses today"),
 ]
 
@@ -95,6 +96,9 @@ _SOMEONE = re.compile(r"\b(anyone|anybody|someone|somebody|who's|who is|whos|peo
 _NOW = re.compile(r"\b(right now|now|at the moment|currently|still (there|here|out there))\b")
 _PLACE = re.compile(r"\b(garden|outside|out there|out the (front|back)|door|doorstep|drive|driveway|front|back|"
                     r"yard|path|gate|porch|street|road|lawn)\b")
+_BINS = re.compile(r"\b(bins?|bin day|rubbish|recycling|refuse) ?(day|collection|collected|night)?\b")
+# "Who was by the bins last night?" is about people, not the collection.
+_PAST_BINS = re.compile(r"\b(who|anyone|anybody|someone|somebody|was|were|near|by the)\b")
 _PARCEL = re.compile(r"\b(parcels?|packages?|deliver(y|ies|ed)|couriers?|doorstep)\b")
 _STILL = re.compile(r"\b(still|waiting|left (out|on)|sitting|there now|outside now)\b")
 _SECURE = re.compile(r"\b(secure|safe|locked( up)?|all locked|protected|is (the house|everything|it) (ok|okay|alright|all right)"
@@ -578,6 +582,11 @@ def answer_parcels(hub, question):
     return text
 
 
+def answer_bins(hub):
+    b = getattr(hub, "bins", None)
+    return b.answer() if b is not None else "Bin days aren't set up."
+
+
 def answer_secure(hub, mono=None):
     """ "Is the house secure?": home or away, doors, cameras, anyone outside, anything to check."""
     out = []
@@ -657,6 +666,8 @@ def answer_while_out(hub, now=None):
 def topic_of(question):
     q = " ".join(str(question or "").lower().replace("’", "'").split())
     q = re.sub(r"^(alexa,?\s+)?(ask \w+ (to |about )?)?", "", q)
+    if _BINS.search(q) and not _PAST_BINS.search(q):
+        return "bins"
     if _WHILE_OUT.search(q):
         return "while_out"
     if _SECURE.search(q) and not (_TEMP.search(q) or _FRIDGE.search(q) or _CAMERAS.search(q)):
@@ -716,6 +727,8 @@ def answer(hub, question):
         text = answer_garden(hub)
     elif topic == "outside":
         text = answer_outside(hub, q)
+    elif topic == "bins":
+        text = answer_bins(hub)
     elif topic == "parcels":
         text = answer_parcels(hub, q)
     elif topic == "secure":

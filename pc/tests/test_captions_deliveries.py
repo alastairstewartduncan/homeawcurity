@@ -30,7 +30,7 @@ class FakeWatcher:
 
         class Cam:
             def latest_jpeg(self):
-                return b"\xff\xd8jpeg"
+                return b"\xff\xd8jpeg", 1
         self.cam = Cam()
 
     def parcel_status(self):

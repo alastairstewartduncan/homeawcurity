@@ -5,7 +5,7 @@
 (function () {
   const KINDS = {
     person: 'Person', vehicle: 'Car', parcel: 'Parcel', animal: 'Animal', door: 'Door',
-    motion: 'Movement', alert: 'Alert', health: 'Problem',
+    motion: 'Movement', bin: 'Bins', alert: 'Alert', health: 'Problem',
   };
   window.HOME_KINDS = KINDS;
   const ICONS = {
@@ -15,6 +15,7 @@
     animal: '<circle cx="7" cy="9" r="1.8"/><circle cx="11" cy="5.8" r="1.8"/><circle cx="16" cy="6.5" r="1.8"/><circle cx="18.5" cy="11" r="1.8"/><path d="M8 17c0-3 2-5.5 4.5-5.5S17 14 17 17c0 2-1.6 3-3 3-1 0-1.5-.6-2-.6s-1 .6-2 .6c-1.3 0-2-1.2-2-3z"/>',
     door: '<rect x="6" y="3" width="12" height="18" rx="1.5"/><circle cx="14.5" cy="12" r="1"/>',
     motion: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    bin: '<path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13M10.5 10.5v6M13.5 10.5v6"/>',
     alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
     health: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
   };
@@ -100,7 +101,7 @@
           <span class="muted small">${c.message ? e(c.message) + ' · ' : ''}${e(tm(c.time))}${cam && !String(c.title).startsWith(cam) ? ' · ' + e(cam) : ''}</span></div>
         ${pic ? `<span class="hs-pic" style="background-image:url('${e(pic)}')"></span>` : ''}
         <div class="hs-btns">
-          ${c.clip ? '<button class="hs-go">Watch</button>' : c.tab ? '<button class="hs-go">Open</button>' : c.picture ? '<button class="hs-go">Picture</button>' : ''}
+          ${c.clip ? '<button class="hs-go">Watch</button>' : c.tab || c.hash ? '<button class="hs-go">Open</button>' : c.picture ? '<button class="hs-go">Picture</button>' : ''}
           ${c.dismiss ? '<button class="hs-ok icon-btn" aria-label="Mark as seen" title="Mark as seen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></button>' : ''}
         </div>`;
       const go = $('.hs-go', li);
@@ -161,6 +162,7 @@
 
   function openThing(c) {
     if (c.clip && window.goToClipFromLive) { window.goToClipFromLive(c.clip); return; }
+    if (c.hash && window.openTarget) { window.openTarget(c.hash); return; }
     if (c.tab) { showTab(c.tab); window.scrollPageTop && window.scrollPageTop(); return; }
     if (c.picture) window.open(c.picture, '_blank', 'noopener');
   }

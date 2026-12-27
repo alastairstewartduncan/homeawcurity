@@ -169,7 +169,7 @@ class Bartender:
 
     @property
     def name(self):
-        return self.app.cfg.get("bartender") or "Barry"
+        return self.app.cfg.get("bartender") or fa.DEFAULTS["bartender"]
 
     def source(self):
         sec = self.hub.config.data.get("ai") or {}

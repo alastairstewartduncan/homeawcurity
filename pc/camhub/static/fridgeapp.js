@@ -270,11 +270,11 @@
     if (m < 40) return pick(['Same building. No excuses.', 'Close enough to hear it hum. It\'s humming your name.', 'A short shuffle in your slippers. Go on.']);
     if (m < 250) return pick(['Within staggering distance.', 'The fridge can see you from here. It\'s disappointed you\'re not closer.', 'Just down the road. Thirsty work, walking back.']);
     if (m < 1500) return pick(['A brisk stagger home. You\'ll have earned it.', 'Close enough to jog. Nobody has ever jogged to a fridge.', 'Near enough to smell the hops on a good day.']);
-    if (m < 10000) return pick(['Taxi distance. Tell the driver it\'s urgent.', 'The beers are getting lonely.', 'Barry\'s keeping one cold for you. Probably.']);
+    if (m < 10000) return pick(['Taxi distance. Tell the driver it\'s urgent.', 'The beers are getting lonely.', S.bartender + '\'s keeping one cold for you. Probably.']);
     if (lat != null && lat < 53.0 && m > 60000) return pick(['You\'re down South. They call a bread roll a "bap" there. Come home.', 'South of Crewe. Thoughts and prayers. The fridge misses you.', 'Southern territory. Pints cost a fortune down there. Come home.']);
     if (m < 60000) return pick(['Still in the county, probably. The fridge is doing fine without you.', 'Close enough to come home tonight.', 'The fridge has started talking to the garage about you.']);
-    if (m < 600000) return pick(['A proper trip. The fridge has started rationing.', 'Far enough that Barry has opened your beers "to keep them fresh".', 'Long way from Lancashire. Hope the beer\'s decent where you are.']);
-    return pick(['Abroad?! The fridge is sobbing into the ice tray.', 'Another country. Barry\'s put your face on a milk carton.', 'Out of range. The fridge is writing you a sad letter.']);
+    if (m < 600000) return pick(['A proper trip. The fridge has started rationing.', 'Far enough that ' + S.bartender + ' has opened your beers "to keep them fresh".', 'Long way from Lancashire. Hope the beer\'s decent where you are.']);
+    return pick(['Abroad?! The fridge is sobbing into the ice tray.', 'Another country. ' + S.bartender + '\'s put your face on a milk carton.', 'Out of range. The fridge is writing you a sad letter.']);
   }
   function fmtDist(m) {
     if (m < 1000) return Math.round(m) + ' m';
@@ -566,12 +566,12 @@
 
   // ---- Ask tab ---------------------------------------------------------------------------
 
-  function barry(size) {
-    return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="barry" aria-hidden="true">
+  function keep(size) {
+    return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" class="keep" aria-hidden="true">
       <rect x="10" y="4" width="44" height="56" rx="8" fill="#dcecf6"/><rect x="14" y="8" width="36" height="48" rx="5" fill="#0d2233"/>
-      <circle cx="32" cy="27" r="11" fill="#f2c39b"/><path d="M21 25 q11 -14 22 0 v-4 q-11 -9 -22 0z" fill="#5a3a22"/>
+      <path d="M19 42 q-2 -14 1 -20 q4 -9 12 -9 q8 0 12 9 q3 6 1 20z" fill="#8a4b2a"/><circle cx="32" cy="27" r="10" fill="#f2c39b"/><path d="M22 25 q3 -9 12 -9 q7 1 8 9 q-7 -1 -10 -5 q-4 4 -10 5z" fill="#8a4b2a"/>
       <circle cx="28" cy="27" r="1.6" fill="#1b1b1b" class="blink"/><circle cx="36" cy="27" r="1.6" fill="#1b1b1b" class="blink"/>
-      <path d="M26 33 q6 -3 12 0 q-6 4 -12 0z" fill="#5a3a22"/><path d="M22 38 h20 l2 12 h-24z" fill="#fff"/><path d="M30 38 l2 5 l2 -5" fill="#b3122e"/>
+      <path d="M28 32 q4 3.5 8 0" fill="none" stroke="#b3122e" stroke-width="1.6" stroke-linecap="round"/><path d="M22 38 h20 l2 12 h-24z" fill="#fff"/><path d="M30 38 l2 5 l2 -5" fill="#b3122e"/>
       <path d="M16 12 l4 4 M18 10 v8 M14 14 h8" stroke="#7fd3ff" stroke-width="1.2"/></svg>`;
   }
 
@@ -582,8 +582,8 @@
     }
     if (el.dataset.ready) { skillsStrip(); return; }
     el.dataset.ready = '1';
-    el.innerHTML = `<div class="card askhead">${barry(72)}<div><h2>Ask the fridge</h2><p>${esc(askInfo.bartender)} is a bartender who's somehow locked in ${PUB ? 'this' : 'your'} fridge. He knows every reading${PUB && !S.shows.stock ? '' : ", what's in stock"} and a lot about drinks. ${PUB ? 'Ask him anything about the fridge, or what to drink.' : "Tell him when you take one and he'll update the stock."}</p>
-        <p class="muted small">${PUB ? (askInfo.source ? 'Questions are answered by an AI service, so don\'t type anything private.' : 'He answers from the fridge\'s own readings.') : askInfo.source ? `Thinking with ${esc(askInfo.source.name)}${askInfo.source.model ? ' (' + esc(askInfo.source.model) + ')' : ''}` : 'No AI source set up, so he answers from the numbers with plain rules. Choose or add one in this app\'s Settings tab for proper chat.'}</p></div></div>
+    el.innerHTML = `<div class="card askhead">${keep(72)}<div><h2>Ask the fridge</h2><p>${esc(askInfo.bartender)} is a bartender who's somehow locked in ${PUB ? 'this' : 'your'} fridge, and knows every reading${PUB && !S.shows.stock ? '' : ", what's in stock"} and a lot about drinks. ${PUB ? 'Ask anything about the fridge, or what to drink.' : 'Say when you take one and the stock gets updated.'}</p>
+        <p class="muted small">${PUB ? (askInfo.source ? 'Questions are answered by an AI service, so don\'t type anything private.' : 'Answers come from the fridge\'s own readings.') : askInfo.source ? `Thinking with ${esc(askInfo.source.name)}${askInfo.source.model ? ' (' + esc(askInfo.source.model) + ')' : ''}` : 'No AI source set up, so the answers come from the numbers with plain rules. Choose or add one in this app\'s Settings tab for proper chat.'}</p></div></div>
       <div class="skills" id="skills"></div>
       <div class="chat" id="chat"></div>
       <div class="chips" id="sugg">${(askInfo.suggestions || []).map(s => `<button class="chip">${esc(s)}</button>`).join('')}</div>
@@ -603,11 +603,11 @@
     const el = $('#chat');
     if (!el) return;
     if (!chat.length) {
-      el.innerHTML = `<div class="msg them">${barry(36)}<div class="bub">*knocks on the inside of the door* Oh thank goodness. It's ${t1(S.temps.fridge)}°C in here. What can I get you?</div></div>`;
+      el.innerHTML = `<div class="msg them">${keep(36)}<div class="bub">*knocks on the inside of the door* Oh thank goodness. It's ${t1(S.temps.fridge)}°C in here. What can I get you?</div></div>`;
       return;
     }
     el.innerHTML = chat.map(m => m.who === 'me' ? `<div class="msg me"><div class="bub">${esc(m.text)}</div></div>` :
-      `<div class="msg them">${barry(36)}<div class="bub">${m.pending ? `<span class="typing"><i></i><i></i><i></i></span> <span class="muted small">${esc(m.step || '')}</span>` : esc(m.text).replace(/\n/g, '<br>')}
+      `<div class="msg them">${keep(36)}<div class="bub">${m.pending ? `<span class="typing"><i></i><i></i><i></i></span> <span class="muted small">${esc(m.step || '')}</span>` : esc(m.text).replace(/\n/g, '<br>')}
         ${m.skills && m.skills.length ? `<div class="used">${m.skills.map(s => `<span class="skill on">${s.emoji} ${esc(s.name)}</span>`).join('')}</div>` : ''}
         ${m.by && !m.pending ? `<div class="muted small">${esc(m.by)}</div>` : ''}</div></div>`).join('');
     el.scrollTop = el.scrollHeight;
@@ -631,7 +631,7 @@
         skillsStrip((j.skills || []).map(s => s.key));
         if (j.done) {
           reply.pending = false;
-          reply.text = j.answer || j.error || 'He just stared at the cheese.';
+          reply.text = j.answer || j.error || 'No answer. Just a long stare at the cheese.';
           reply.by = j.by ? `${j.by.source}${j.by.model ? ' · ' + j.by.model : ''} · ${j.seconds}s` : '';
           if (j.changed) load();
           break;

@@ -244,10 +244,10 @@ input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 
 /* ask */
 .askhead { display: flex; gap: 16px; align-items: center; }
-.askhead .barry { flex: none; }
+.askhead .keep { flex: none; }
 .askhead h2 { margin: 0 0 4px; }
 .askhead p { margin: 4px 0; }
-.barry .blink { animation: blink 4s infinite; transform-box: fill-box; transform-origin: center; }
+.keep .blink { animation: blink 4s infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 .skills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 12px; }
 .skill { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; color: var(--muted); transition: all .3s; }
@@ -258,7 +258,7 @@ input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 .msg .bub { background: var(--card2); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; padding: 10px 13px; }
 .msg.me .bub { background: linear-gradient(135deg, #1b5f86, #2e9ad0); border: 0; border-radius: 16px 16px 4px 16px; }
 .msg .used { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
-.msg .barry { flex: none; }
+.msg .keep { flex: none; }
 .typing i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); margin-right: 3px; animation: dot 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: .2s; }
 .typing i:nth-child(3) { animation-delay: .4s; }

@@ -64,7 +64,7 @@ def banner(hub, settings):
     t = app.now_temps()["fridge"]
     d = fa.drinkability(t, app.bf.stock() if settings.get("fridge_stock", True) else ())
     return {"temperature": fa._r(t), "score": d["score"] if d else None, "words": d["words"] if d else None,
-            "bartender": app.cfg.get("bartender") or "Barry", "ask": bool(settings.get("fridge_ask", True))}
+            "bartender": app.cfg.get("bartender") or fa.DEFAULTS["bartender"], "ask": bool(settings.get("fridge_ask", True))}
 
 
 class PublicView:
@@ -82,7 +82,7 @@ class PublicView:
     @property
     def cfg(self):
         c = self.app.cfg
-        return {"bartender": c.get("bartender") or "Barry", "ai_source": c.get("ai_source") or ""}
+        return {"bartender": c.get("bartender") or fa.DEFAULTS["bartender"], "ai_source": c.get("ai_source") or ""}
 
     @property
     def clock(self):
@@ -206,7 +206,7 @@ LOOK_ONLY = ("Hands off! This is the public window, love: you can look and ask, 
 
 
 class PublicBartender(fridgebar.Bartender):
-    """The bartender, talking to strangers: the public numbers only, and nothing he can change."""
+    """The bartender, talking to strangers: the public numbers only, and no way to change anything."""
     tools = {k: v for k, v in fridgebar.TOOLS.items() if k not in ("pour", "restock")}
     purpose = "Ask the fridge (website)"
     system_extra = (

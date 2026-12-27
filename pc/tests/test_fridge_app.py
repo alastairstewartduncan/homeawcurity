@@ -256,3 +256,15 @@ def test_barry_becomes_claire_once(tmp_path):
     assert FridgeApp(hub, folder=str(tmp_path / "stats")).cfg["bartender"] == "Barry"
     hub.config.data["fridge_app"] = {"bartender": "Doris"}
     assert FridgeApp(hub, folder=str(tmp_path / "stats")).cfg["bartender"] == "Doris"
+
+
+def test_claire_knows_cocktails_fridges_and_bars(tmp_path):
+    hub, clock = make(tmp_path)
+    bar = hub.fridge_bar
+    assert "Campari" in bar.offline("make me a negroni")
+    assert "coffee liqueur" in bar.offline("espresso martini please") and "vermouth" in bar.offline("a martini")
+    assert "having a" in bar.offline("what cocktail should I have?")
+    assert "seal" in bar.offline("how do I check the door seal?") and "Defrost" in bar.offline("when should I defrost it?")
+    assert "compressor runs" in bar.offline("is the compressor ok?")          # still the real numbers
+    assert "cocktails" in pick_skills("best cocktail?")
+    assert "bars" in pick_skills("how do I stock a home bar?") and "fridges" in pick_skills("my fridge seal is loose")

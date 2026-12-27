@@ -582,7 +582,7 @@
     }
     if (el.dataset.ready) { skillsStrip(); return; }
     el.dataset.ready = '1';
-    el.innerHTML = `<div class="card askhead">${keep(72)}<div><h2>Ask the fridge</h2><p>${esc(askInfo.bartender)} is a bartender who's somehow locked in ${PUB ? 'this' : 'your'} fridge, and knows every reading${PUB && !S.shows.stock ? '' : ", what's in stock"} and a lot about drinks. ${PUB ? 'Ask anything about the fridge, or what to drink.' : 'Say when you take one and the stock gets updated.'}</p>
+    el.innerHTML = `<div class="card askhead">${keep(72)}<div><h2>Ask the fridge</h2><p>${esc(askInfo.bartender)} is a bartender who's somehow locked in ${PUB ? 'this' : 'your'} fridge. Bossy, rude and nearly always right. Superb at cocktails, knows everything about fridges and bars, and every reading${PUB && !S.shows.stock ? '' : " and what's in stock"} too. ${PUB ? 'Ask anything about the fridge, or what to drink.' : 'Say when you take one and the stock gets updated.'}</p>
         <p class="muted small">${PUB ? (askInfo.source ? 'Questions are answered by an AI service, so don\'t type anything private.' : 'Answers come from the fridge\'s own readings.') : askInfo.source ? `Thinking with ${esc(askInfo.source.name)}${askInfo.source.model ? ' (' + esc(askInfo.source.model) + ')' : ''}` : 'No AI source set up, so the answers come from the numbers with plain rules. Choose or add one in this app\'s Settings tab for proper chat.'}</p></div></div>
       <div class="skills" id="skills"></div>
       <div class="chat" id="chat"></div>
@@ -603,7 +603,7 @@
     const el = $('#chat');
     if (!el) return;
     if (!chat.length) {
-      el.innerHTML = `<div class="msg them">${keep(36)}<div class="bub">*knocks on the inside of the door* Oh thank goodness. It's ${t1(S.temps.fridge)}°C in here. What can I get you?</div></div>`;
+      el.innerHTML = `<div class="msg them">${keep(36)}<div class="bub">Oh, finally. It's ${t1(S.temps.fridge)}°C in here and I've been waiting. What are you drinking? Quickly, and don't say “whatever”.</div></div>`;
       return;
     }
     el.innerHTML = chat.map(m => m.who === 'me' ? `<div class="msg me"><div class="bub">${esc(m.text)}</div></div>` :
@@ -640,7 +640,7 @@
       }
     } catch (e) {
       reply.pending = false;
-      reply.text = "I can't hear you through the door: " + e.message;
+      reply.text = "Speak up, I can't hear you through the door: " + e.message;
     }
     drawChat();
   }

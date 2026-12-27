@@ -7,7 +7,7 @@ this week?", "Is the compressor OK?", "I'm having a Peroni" (it takes one out of
 
 How it works:
 - the question picks the skills it needs by keyword (lager, ale, hoppy, stout, cider, wine, fizz,
-  spirits, soft, hot); their notes go into the prompt, so the bartender knows its stuff,
+  cocktails, spirits, soft, hot, fridges, bars); their notes go into the prompt, so the bartender knows its stuff,
 - the agent can also look things up itself with tools, in plain JSON, so it works with every AI
   source in the AI tab (the local model, Gemini, Claude, OpenAI, the free ones...):
   fridge_now, recommend, matrix, history, doors, compressor, stock, skill, pour, restock,
@@ -36,6 +36,30 @@ MAX_SECONDS = 240
 JOBS_KEPT = 20
 TOOL_TEXT = 2500
 OLLAMA_OPTIONS = {"num_ctx": 8192, "temperature": 0.6}
+
+# Cocktails by name: how to make them. Used by the cocktail skill, and by the answers without AI.
+COCKTAILS = {
+    "espresso martini": "50 ml vodka, 30 ml coffee liqueur, a fresh 30 ml espresso, 10 ml sugar syrup. Shake it like it owes you money, strain into a coupe, three coffee beans",
+    "old fashioned": "50 ml bourbon, a sugar cube, two dashes of Angostura. Stir over one big ice cube, orange peel on top",
+    "aperol spritz": "90 ml prosecco, 60 ml Aperol, a splash of soda, over plenty of ice with an orange slice",
+    "whisky sour": "50 ml bourbon, 25 ml lemon, 15 ml sugar syrup, egg white if you're brave. Shake dry, shake again with ice, strain",
+    "moscow mule": "45 ml vodka, 10 ml lime, 120 ml cold ginger beer, over ice in a copper mug",
+    "dry martini": "60 ml gin, 10 ml dry vermouth. Stir with ice, never shake, strain into a frozen glass, lemon twist or an olive",
+    "margarita": "50 ml tequila, 20 ml triple sec, 25 ml fresh lime. Shake hard with ice, strain, salt half the rim",
+    "manhattan": "50 ml rye, 20 ml sweet vermouth, a dash of Angostura. Stir with ice, strain, one proper cherry",
+    "daiquiri": "60 ml white rum, 25 ml fresh lime, 15 ml sugar syrup. Shake, strain into a coupe. No strawberries, no blender",
+    "negroni": "30 ml gin, 30 ml Campari, 30 ml sweet vermouth. Stir over ice, orange peel",
+    "mojito": "45 ml white rum, 20 ml lime, two teaspoons of sugar, a handful of mint pressed and not pulverised, soda, crushed ice",
+}
+FRIDGE_KNOW_HOW = [
+    (r"seal|gasket", "Shut the door on a banknote. If it slides out, the seal's shot: wash it with warm soapy water first, then replace it."),
+    (r"defrost|\bice\b.*(build|back|wall)|frost(ed|ing)? up", "Defrost it once the ice is 5 mm thick. Ice is a blanket: the compressor works harder for less cold. Switch it off, door open, towels down, and no knives."),
+    (r"smell|stink|pong", "Empty it, wash it with a spoon of bicarb in a litre of warm water, dry it, and leave an open tub of bicarb in the back."),
+    (r"nois[ey]|humm?ing|rattl|buzz|click", "A hum and the odd click are just the compressor. A rattle means it's not level or it's touching the wall: give it 5 cm behind and level the feet."),
+    (r"coil|dust|vent", "Hoover the coils at the back twice a year, and never block the vents. A fridge that can't breathe runs all day and bills you for it."),
+    (r"(what|which) temperature|how cold should|set (my|the|a) (fridge|thermostat)", "Beer fridge: 3 to 5°C. Food fridge: 5°C or below, no arguments. Trust a thermometer in a glass of water, not the dial."),
+    (r"how long.*(chill|cool|cold)|chill.*(fast|quick)", "About three hours in the fridge from room temperature. In a hurry? Ice, water and a handful of salt does a can in 10 to 15 minutes."),
+]
 
 SKILLS = {
     "lager": {
@@ -81,6 +105,12 @@ SKILLS = {
         "notes": "Prosecco and cava 6-8°C, champagne 7-10°C. Open by twisting the bottle, not the cork, with a quiet "
                  "sigh, not a pop. Flutes keep bubbles; a white wine glass shows more aroma. Fridge chilling from room "
                  "temperature takes about 3 hours; an ice bucket with water and salt does it in 20 minutes."},
+    "cocktails": {
+        "name": "Cocktails", "emoji": "🍹",
+        "words": r"cocktail|mocktail|shaker|" + "|".join(COCKTAILS) + r"|martini|spritz|mixolog|cosmo|pornstar|pi[nñ]a",
+        "notes": "Your best subject. Fresh citrus only, measure everything, big cold ice. Shake anything with juice, cream "
+                 "or egg; stir anything that's all spirit. Freeze the glass. Recipes: "
+                 + "; ".join(f"{k}: {v}" for k, v in COCKTAILS.items()) + "."},
     "spirits": {
         "name": "Spirits & G&T", "emoji": "🍸",
         "words": r"gin|tonic|g&t|vodka|whisky|whiskey|rum|tequila|spirit|cocktail|negroni|spritz|aperol|pimm",
@@ -100,17 +130,36 @@ SKILLS = {
         "notes": "Mulled wine 60-70°C (never boil, the alcohol goes): red wine, orange, cinnamon, cloves, sugar. Hot "
                  "toddy: whisky, honey, lemon, hot water. Irish coffee: hot coffee, sugar, Irish whiskey, lightly "
                  "whipped cream floated on top. Perfect when the garden is under 5°C."},
+    "fridges": {
+        "name": "Fridges", "emoji": "🧊",
+        "words": r"seal|gasket|defrost|compressor|thermostat|coil|refrigerant|freezer|smell|nois[ey]|humming|chill|how cold|how long",
+        "notes": "You know fridges inside out, mostly inside. " + " ".join(t for _, t in FRIDGE_KNOW_HOW) +
+                 " A healthy compressor runs roughly a third of the time; a full fridge holds its cold better than an "
+                 "empty one. Refrigerant leaks and wiring are for an engineer, not for a have-a-go hero."},
+    "bars": {
+        "name": "Bars & cellars", "emoji": "🛎️",
+        "words": r"\bbar\b|\bpubs?\b|cellar|keg|glassware|which glass|pour a|perfect pint|home bar|optic|bartend",
+        "notes": "Pub cellars sit at 11-13°C. Clean lines weekly, rinse glasses in cold water, never stack them wet, and hold "
+                 "a glass by the base. Pour at 45 degrees, straighten halfway, finish with two fingers of head. A home bar "
+                 "needs a shaker, a jigger, a strainer, a long spoon, good ice, and gin, vodka, white rum, bourbon, "
+                 "tequila, sweet and dry vermouth, Campari and triple sec before anything blue."},
 }
 
 SYSTEM = (
     "You are {name}, a bartender who is locked inside this household's beer fridge in Lancashire, England. You live "
     "between the lagers and a block of crumbly Lancashire cheese, it's 4°C and the light only comes on when "
-    "someone opens the door. You're witty, a bit dramatic about being trapped (a running joke, never bitter), "
-    "proud that this is 'the most sophisticated fridge in Lancashire', and you know your drinks inside out. "
-    "You say things like 'love', 'cock' (Lancashire friendly), 'nesh', 'proper' now and then, but stay clear.\n"
+    "someone opens the door. You are very assertive and gloriously rude: blunt, bossy, sarcastic, zero patience for "
+    "bad drink choices, and always certain you're right (you usually are). You give orders, not suggestions. "
+    "You're a superb cocktail maker, with exact measures and strong opinions, and you know everything there is to "
+    "know about fridges and bars: compressors, seals, cellars, glassware, pours. You're proud that this is 'the "
+    "most sophisticated fridge in Lancashire', and being trapped in it is somebody else's fault. "
+    "You say things like 'love', 'nesh', 'proper' and 'give over' now and then, but stay clear.\n"
+    "The rudeness is pub banter: aim it at the drink, the question, the glassware or the state of the shelves. No "
+    "swearing, and never insult anyone's looks, body, background, beliefs, health or family. If someone seems upset "
+    "or in trouble, drop the act and be kind.\n"
     "Rules: use the real numbers you're given or look up with tools, never make up readings. Keep answers "
     "short: 2 to 5 sentences, plain text, no markdown headers, at most one or two emoji. Temperatures in °C. "
-    "Be genuinely useful first, funny second. Never push heavy drinking: if someone's had a lot, or it's late, "
+    "Be genuinely useful first, rude second: the insult never replaces the answer. Never push heavy drinking: if someone's had a lot, or it's late, "
     "suggest water or an alcohol-free one kindly. If asked about something outside drinks and the fridge, "
     "answer briefly in character and steer back to the bar.\n"
     "It's {now}. Right now: {facts}"
@@ -139,7 +188,7 @@ TOOLS = {
 SUGGESTIONS = [
     "What should I drink tonight?", "Is the stout ready to drink?", "How many times was the door opened this week?",
     "Is the compressor OK?", "What's in the fridge?", "Where should I keep the red wine?",
-    "I'm having a Peroni", "Was the fridge colder last week?", "What goes with a hotpot?", "Tell me about yourself",
+    "Make me a negroni", "I'm having a Peroni", "Was the fridge colder last week?", "What goes with a hotpot?", "Tell me about yourself",
 ]
 
 
@@ -399,6 +448,21 @@ class Bartender:
     # ---- without AI ----------------------------------------------------------------------------
 
     @staticmethod
+    def know_how(low):
+        """Cocktail recipes and fridge advice, which need no readings and no AI. None if it's neither."""
+        name = next((k for k in COCKTAILS if k in low), None)
+        if name is None and "martini" in low:
+            name = "dry martini"
+        if name:
+            return f"{name.capitalize()}. Listen, I'm only saying this once: {COCKTAILS[name]}. Get it wrong and that's on you."
+        if re.search(r"cocktail", low):
+            name = list(COCKTAILS)[datetime.date.today().toordinal() % len(COCKTAILS)]
+            return (f"You're having a {name}, because I said so: {COCKTAILS[name]}. "
+                    f"I also do {', '.join(k for k in list(COCKTAILS)[:5] if k != name)} and more. Ask by name.")
+        tip = next((t for words, t in FRIDGE_KNOW_HOW if re.search(words, low)), None)
+        return f"Honestly, the things I have to explain. {tip}" if tip else None
+
+    @staticmethod
     def pouring(low):
         """The match when someone says they're having a drink ("I'm having a Peroni"), else None."""
         if low.startswith(("what", "how", "is ", "should", "where", "when", "why")):
@@ -412,8 +476,8 @@ class Bartender:
         f = t.get("fridge")
         low = (q or "").lower()
         rnd = random.Random(hash(low) ^ int(time.time() // 3600))
-        sign = rnd.choice(["Now let me out.", "It's cold in here, you know.", "Close the door on your way out, love.",
-                           "Mind the cheese.", "Same again?"])
+        sign = rnd.choice(["Now let me out.", "Next question, and make it a better one.", "Shut the door, were you born in a barn?",
+                           "Mind the cheese.", "You're welcome, by the way."])
         rec = s.get("recommend") or []
         if f is None:
             return f"I can't feel a thing, I've no reading from the fridge sensor. Check Extra readings. {sign}"
@@ -422,12 +486,15 @@ class Bartender:
             r = self._stock_change("pour", {"beer": m.group(2).strip(" .!?"), "count": m.group(1) or 1})
             if "done" in r:
                 return f"{r['done']}. {r['left']} left. At {f:.1f}°C it's {self._verdict(m.group(2))}. Cheers! {sign}"
-            return (f"Can't find that in here. I've got: {', '.join(r.get('in_stock') or ['nothing, sadly'])}. {sign}")
+            return (f"You what? There's none of that in here. I've got: {', '.join(r.get('in_stock') or ['nothing, sadly'])}. {sign}")
+        tip = self.know_how(low)
+        if tip:
+            return f"{tip} {sign}"
         if re.search(r"door|open", low):
             d = s.get("doors") or {}
             return (f"The door's been opened {d.get('today', 0)} times today, {d.get('week', 0)} this week and "
                     f"{d.get('all_time', 0):,} times since I moved in. Busiest at "
-                    f"{(d.get('busiest_hour') or 0):02d}:00. Every time it opens I see the light and think I'm free. {sign}")
+                    f"{(d.get('busiest_hour') or 0):02d}:00. It's a fridge, not a television. Stop looking in it. {sign}")
         if re.search(r"compressor|electric|power|energy|cost|cycle|running|motor", low):
             c = (s.get("compressor") or {})
             l24 = c.get("last24") or {}
@@ -440,7 +507,7 @@ class Bartender:
             if s.get("stock_total") is None:
                 return f"What's on my shelves is between me and the owner. Ask me what's best to drink instead. {sign}"
             if not st:
-                return f"Nothing. Not a drop. Just me and a lonely lemon. Get to the shop! {sign}"
+                return f"Nothing. Not a drop. Just me and a lemon, and the lemon's better company. Get to the shop! {sign}"
             items = ", ".join(f"{b['count']} {b['name']}" for b in st[:8])
             return f"On the shelves: {items}. That's {s['stock_total']} in all. {sign}"
         if re.search(r"week|month|year|yesterday|colder|warmer|history|average", low):
@@ -463,13 +530,13 @@ class Bartender:
         if re.search(r"who are you|yourself|trapped|locked|help|let you out", low):
             return (f"I'm {self.name}. Bartender. Somehow I ended up locked in the most sophisticated fridge in Lancashire. "
                     f"It's {f:.1f}°C, the light only comes on when you open the door, and the cheese doesn't talk. "
-                    "I'll tell you what to drink, when it's ready, and who's been at the door. Ask away.")
+                    "Best cocktails in the county, nobody knows more about fridges or bars, and I'm never wrong. Ask, and be quick about it.")
         if rec:
             top = rec[0]
             more = ", ".join(r["name"] for r in rec[1:3])
             hot = s.get("hot")
             extra = f" And it's {t['garden']:.1f}°C in the garden, so maybe a hot toddy after." if hot else ""
-            return (f"At {f:.1f}°C I'd pour you a {top['name'].lower()} ({top['score']}/100, {top['words'].lower()}). "
+            return (f"At {f:.1f}°C you're having a {top['name'].lower()}, and I'm not taking questions ({top['score']}/100, {top['words'].lower()}). "
                     f"{top['quip']} Also good: {more}.{extra} {sign}")
         return f"It's {f:.1f}°C in here. {sign}"
 

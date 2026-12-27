@@ -16,7 +16,7 @@
     el.hidden = !F;
     if (!F) return;
     const html = `<span class="fl-glass">${GLASS}</span>
-      <span class="fl-words"><b>Beer Fridge</b><strong>The Most Sophisticated Fridge in Lancashire</strong>${F.ask ? `<small>Ask ${esc(F.bartender)}, the bartender locked inside</small>` : ''}</span>
+      <span class="fl-words"><b>Beer Fridge</b><strong>The Most Sophisticated Fridge in Lancashire</strong>${F.ask ? `<small>Ask ${esc(F.bartender)}, the rudest bartender in Lancashire</small>` : ''}</span>
       ${F.temperature == null ? '' : `<span class="fl-now"><b>${F.temperature.toFixed(1)}°C</b>${F.score == null ? '' : `<small>${esc(F.words)}, ${F.score}/100</small>`}</span>`}
       <span class="fl-go" aria-hidden="true">Open the fridge</span>`;
     if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html; }

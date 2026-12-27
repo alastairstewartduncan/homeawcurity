@@ -254,8 +254,8 @@
       <div class="st-row"><label class="check">Fridge reading <select data-k="fridge">${opts(s.fridge)}</select></label>
         <label class="check">Garage reading <select data-k="garage">${opts(s.garage)}</select></label></div>
       <div class="st-row"><label class="check"><input type="checkbox" data-k="pint_on_website"> Pint of the day on the weather website</label>
-        <label class="check"><input type="checkbox" data-k="stock_on_website"> Show what's in the fridge there too</label></div>
-      <p class="muted small">The website never shows when the door was opened or what was taken out.</p>
+        <label class="check"><input type="checkbox" data-k="stock_on_website"> List what's in the fridge on its weather page</label></div>
+      <p class="muted small">The website also has a Beer Fridge page: choose what it shows in Weather › Weather website. Door openings and drinks taken out appear there a week behind, unless you change that.</p>
     </details>`);
     qa('[data-k]', card).forEach(el => {
       const k = el.dataset.k;

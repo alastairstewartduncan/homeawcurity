@@ -2,12 +2,15 @@
    Tabs: Bar (now), Stats (door + compressor), History (day/week/month/year), Stock, Ask (the
    bartender locked in the fridge) and Alerts (alerts, notifications, settings).
    Data from /api/fridgeapp (fridgeapp.py), /api/fridgeapp/ask (fridgebar.py) and the beer stock
-   at /api/fridge/stock (beerfridge.py). */
+   at /api/fridge/stock (beerfridge.py).
+   The weather website's Beer Fridge page (public/beer-fridge.html, publicfridge.py) is this same
+   script with <body data-public>: read-only, its own data addresses, no settings and no location. */
 (function () {
   'use strict';
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
   const esc = FC.esc;
+  const PUB = document.body.hasAttribute('data-public');
   const COL = { fridge: '#2e9ad0', garage: '#c97a22', garden: '#b366d6' };
   const NAME = { fridge: 'Fridge', garage: 'Garage', garden: 'Garden' };
   const ICON = { fridge: '❄️', garage: '🏠', garden: '🌳' };
@@ -23,8 +26,9 @@
   // ---- helpers ------------------------------------------------------------------------
 
   async function api(path, opt) {
+    if (PUB) path = path.replace(/^\/api\/fridgeapp/, 'api/beer-fridge');
     const r = await fetch(path, Object.assign({ credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } }, opt || {}));
-    if (r.status === 401) { location.href = '/login?next=/fridge'; throw new Error('Sign in'); }
+    if (r.status === 401 && !PUB) { location.href = '/login?next=/fridge'; throw new Error('Sign in'); }
     let j = null;
     try { j = await r.json(); } catch (e) { /* not JSON */ }
     if (!r.ok) throw new Error((j && (j.detail || j.error)) || ('Error ' + r.status));
@@ -64,7 +68,7 @@
 
   function showTab(name) {
     tab = name;
-    $('#tab-alerts').dataset.ready = '';      // settings are drawn afresh each time the tab is opened
+    if (!PUB) $('#tab-alerts').dataset.ready = '';      // settings are drawn afresh each time the tab is opened
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
     $$('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-' + name));
     history.replaceState(null, '', '#' + name);
@@ -89,6 +93,7 @@
   async function load() {
     try {
       S = await api('/api/fridgeapp');
+      if (PUB) publicTabs();
       const live = $('#live');
       live.classList.add('ok');
       live.querySelector('span').textContent = 'Live · ' + hm(S.now);
@@ -102,13 +107,13 @@
     } catch (e) {
       const live = $('#live');
       live.classList.remove('ok');
-      live.querySelector('span').textContent = "Can't reach the PC";
+      live.querySelector('span').textContent = PUB ? "Can't reach the fridge" : "Can't reach the PC";
       if (!S) $('#tab-bar').innerHTML = `<div class="card bad">Can't reach the fridge: ${esc(e.message)}</div>`;
     }
   }
   function schedule() {
     clearInterval(timer);
-    timer = setInterval(() => { if (!document.hidden && ['bar', 'stats', 'alerts'].includes(tab)) load(); }, 30000);
+    timer = setInterval(() => { if (!document.hidden && ['bar', 'stats', 'alerts'].includes(tab)) load(); }, PUB ? 60000 : 30000);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 
@@ -124,6 +129,13 @@
     el.dataset.t = txt;
     el.innerHTML = txt + txt;
     el.style.animationDuration = Math.max(30, facts.length * 9) + 's';
+  }
+
+  // What the owner has switched off on the website loses its tab.
+  function publicTabs() {
+    const off = { stock: !S.shows.stock, ask: !S.shows.ask };
+    $$('#tabs button').forEach(b => { b.hidden = !!off[b.dataset.tab]; });
+    if (off[tab]) showTab('bar');
   }
 
   // ---- Bar tab --------------------------------------------------------------------------
@@ -161,7 +173,7 @@
     if (!S.has.fridge) {
       html += `<div class="banner">No fridge sensor yet. In the security app, open Weather › Extra readings and add the fridge (its name needs "fridge" or "beer" in it). Then this page fills up.</div>`;
     }
-    html += `<div class="card dist" id="distcard">${distHtml()}</div>`;
+    if (!PUB) html += `<div class="card dist" id="distcard">${distHtml()}</div>`;
     html += `<div class="hero">
       <div class="card heroc pintc">
         <h3>Drinkability</h3>
@@ -169,7 +181,7 @@
         <div class="big"><b>${D ? D.score : '–'}</b><span>/100</span></div>
         <div class="word">${D ? esc(D.words) : 'Unknown'}</div>
         <p class="quip">${D ? esc(D.quip) : ''}</p>
-        <p class="muted small">${D && D.by_stock ? 'For what\'s in stock, by the bottle' : 'For a lager (add your stock to make it yours)'}</p>
+        <p class="muted small">${D && D.by_stock ? 'For what\'s in stock, by the bottle' : PUB ? 'For a lager' : 'For a lager (add your stock to make it yours)'}</p>
       </div>
       <div class="card heroc">
         <h3>Fridge now</h3>
@@ -335,7 +347,7 @@
     }
   });
   function autoDist() {
-    if (distAsked) return;
+    if (PUB || distAsked) return;
     distAsked = true;
     // In the phone app ask straight away; a browser asks only when tapped (no surprise prompts).
     if (window.HomeCamera && HomeCamera.whereAmI) findMe();
@@ -373,11 +385,14 @@
     const d = S.doors || {}, c = S.compressor || {};
     const l24 = c.last24 || {};
     const wkCh = d.prev_week ? Math.round(100 * (d.week - d.prev_week) / d.prev_week) : null;
-    let html = `<h2>🚪 The door</h2><div class="tiles">
-      ${tile('Today', d.today ?? '–', d.last ? 'Last opened ' + ago(d.last) : '', 'hl')}
-      ${tile('This week', d.week ?? '–', wkCh == null ? '' : (wkCh >= 0 ? '▲ ' : '▼ ') + Math.abs(wkCh) + '% on last week')}
-      ${tile('This month', d.month ?? '–')}
-      ${tile('This year', (d.year ?? 0).toLocaleString('en-GB'))}
+    // The public page shows the door a week behind (d.as_of), so the tiles name the day they stop at.
+    const late = d.as_of ? new Date(d.as_of + 'T12:00:00') : null;
+    const lateDay = late ? late.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+    let html = `<h2>🚪 The door${late ? ` <span class="muted small">up to ${lateDay}: shown a week behind</span>` : ''}</h2><div class="tiles">
+      ${late ? tile(dayName(d.as_of), d.today ?? '–', '', 'hl') : tile('Today', d.today ?? '–', d.last ? 'Last opened ' + ago(d.last) : '', 'hl')}
+      ${tile(late ? 'Week to ' + lateDay : 'This week', d.week ?? '–', wkCh == null ? '' : (wkCh >= 0 ? '▲ ' : '▼ ') + Math.abs(wkCh) + (late ? '% on the week before' : '% on last week'))}
+      ${tile(late ? late.toLocaleDateString('en-GB', { month: 'long' }) : 'This month', d.month ?? '–', late ? 'to ' + lateDay : '')}
+      ${tile(late ? String(late.getFullYear()) : 'This year', (d.year ?? 0).toLocaleString('en-GB'))}
       ${tile('All time', (d.all_time ?? 0).toLocaleString('en-GB'), (d.per_day_avg ?? 0) + ' a day on average')}
       ${tile('Record day', d.record ? d.record.count : '–', d.record ? dayName(d.record.day) : '')}
       ${tile('Open for', d.avg_open_minutes != null ? d.avg_open_minutes + ' min' : '–', d.longest_open != null ? 'Longest ' + d.longest_open + ' min' : 'to cool back down')}
@@ -402,14 +417,14 @@
       ${tile('Last 365 days', c.year ? '£' + c.year.cost.toFixed(2) : '–', c.year ? c.year.kwh + ' kWh, ' + c.year.hours + ' h running' : '')}
       ${tile('Longest run', c.record_run ? c.record_run.minutes + ' min' : '–', c.record_run ? dayName(c.record_run.day) : '')}
     </div>
-    <div class="card"><h3>Last 24 hours <span class="muted small">each block is one run (orange: after the door was opened)</span></h3><div id="c-runs"></div></div>
+    <div class="card"><h3>Last 24 hours <span class="muted small">each block is one run${PUB && !S.shows.live ? '' : ' (orange: after the door was opened)'}</span></h3><div id="c-runs"></div></div>
     <div class="grid2">
       <div class="card"><h3>Runs a day</h3><div id="c-perday"></div></div>
       <div class="card"><h3>Working % a day</h3><div id="c-duty"></div></div>
       <div class="card"><h3>How long each run lasts <span class="muted small">24 h</span></h3><div id="c-len"></div></div>
       <div class="card"><h3>Runs by hour <span class="muted small">24 h</span></h3><div id="c-hour"></div></div>
     </div>
-    <p class="muted small">Electricity assumes the compressor draws ${c.watts || 70} W at ${c.price || 24.5}p a kWh (change it in Settings). ${c.total ? `${c.total.runs.toLocaleString('en-GB')} runs and ${c.total.hours} hours of running since records began.` : ''}</p>`;
+    <p class="muted small">Electricity assumes the compressor draws ${c.watts || 70} W at ${c.price || 24.5}p a kWh${PUB ? '' : ' (change it in Settings)'}. ${c.total ? `${c.total.runs.toLocaleString('en-GB')} runs and ${c.total.hours} hours of running since records began.` : ''}</p>`;
     el.innerHTML = html;
 
     const bd = (d.by_day || []);
@@ -468,11 +483,11 @@
     let html = `<div class="card"><div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join('')}${daily ? '<span class="muted small">Lines are daily averages, shading each day\'s low to high</span>' : ''}</div><div id="hchart"></div></div>
       <div class="tiles">` + ['fridge', 'garage', 'garden'].filter(w => st[w]).map(w => tile(`${ICON[w]} ${NAME[w]} average`, t1(st[w].avg) + '°', `Low ${t1(st[w].low)}° · High ${t1(st[w].high)}°`)).join('') +
       tile('Fridge in range', H.in_range_pct != null ? H.in_range_pct + '%' : '–', '1 to 8°C', 'hl') +
-      tile('Door openings', H.doors_total, '') +
+      tile('Door openings', H.doors_hidden && !H.doors_total ? '–' : H.doors_total, H.doors_hidden ? 'shown a week behind' : '') +
       tile('Compressor runs', cp.runs ?? '–', cp.on_minutes != null ? `${Math.round(cp.on_minutes / 6) / 10} h running${cp.duty != null ? ', ' + cp.duty + '%' : ''}` : '') +
       tile('Electricity', cp.kwh != null ? cp.kwh + ' kWh' : '–', cp.cost != null ? '≈ £' + (cp.cost / 100).toFixed(2) : '') +
-      tile('Drinks taken out', H.drunk, '') + `</div>
-      <div class="grid2"><div class="card"><h3>Door openings</h3><div id="hdoors"></div></div>
+      (H.drunk == null ? '' : tile('Drinks taken out', H.doors_hidden && !H.drunk ? '–' : H.drunk, H.doors_hidden ? 'shown a week behind' : '')) + `</div>
+      <div class="grid2"><div class="card"><h3>Door openings${H.doors_hidden ? ' <span class="muted small">shown a week behind</span>' : ''}</h3><div id="hdoors"></div></div>
       <div class="card"><h3>Compressor runs</h3><div id="hcomp"></div></div></div>`;
     $('#hbody').innerHTML = html;
     FC.line($('#hchart'), {
@@ -514,14 +529,14 @@
     const st = S.stock || [];
     const f = S.temps.fridge;
     const total = S.stock_total;
-    let html = `<div class="tiles">${tile('Drinks in', total, plural(st.length, 'kind'), 'hl')}${tile('Drunk this week', S.drunk_week)}${tile('Low stock warning at', (S.fridge_settings || {}).low_stock ?? 2)}</div>
+    let html = PUB ? `<div class="tiles">${tile('Drinks in', total, plural(st.length, 'kind'), 'hl')}</div>` : `<div class="tiles">${tile('Drinks in', total, plural(st.length, 'kind'), 'hl')}${tile('Drunk this week', S.drunk_week)}${tile('Low stock warning at', (S.fridge_settings || {}).low_stock ?? 2)}</div>
       <div class="card"><h3>Put some in</h3><form id="addf" class="addf">
         <input name="name" placeholder="Beer or drink, like Peroni" required maxlength="50">
         <select name="style"><option value="">Style (guess it)</option>${(S.styles || []).map(s => `<option value="${s.key}">${esc(s.name)}</option>`).join('')}</select>
         <input name="count" type="number" min="1" max="200" value="4" aria-label="How many">
         <input name="abv" placeholder="ABV %" inputmode="decimal" maxlength="5">
-        <button class="btn">Add to the fridge</button></form></div>
-      <div class="shelf">` + (st.length ? st.map(b => {
+        <button class="btn">Add to the fridge</button></form></div>`;
+    html += `<div class="shelf">` + (st.length ? st.map(b => {
         const dk = { other: 'lager' }[b.style] || b.style;
         const row = (S.matrix.rows || []).find(r => r.key === dk) || (S.matrix.rows || [])[0];
         const sc = row && f != null ? row.now.fridge : null;
@@ -529,11 +544,12 @@
           <div class="canemo">${row ? row.emoji : '🍺'}</div>
           <div class="canbody"><b>${esc(b.name)}</b><div class="muted small">${esc(b.style_name)}${b.abv != null ? ' · ' + b.abv + '%' : ''}</div>
           ${sc != null ? `<div class="meter"><i style="--w:${sc}%;background:${scoreCol(sc)}"></i></div><div class="small">${sc}/100 ${words(sc)} at ${t1(f)}°C</div>` : ''}</div>
-          <div class="cnt"><button class="round" data-d="-1" aria-label="Take one out">−</button><b>${b.count}</b><button class="round" data-d="1" aria-label="Put one in">+</button></div>
+          <div class="cnt">${PUB ? `<b>${b.count}</b>` : `<button class="round" data-d="-1" aria-label="Take one out">−</button><b>${b.count}</b><button class="round" data-d="1" aria-label="Put one in">+</button>`}</div>
         </div>`;
-      }).join('') : `<div class="card empty">The fridge is empty. Just a lonely lemon and a bartender. Add something above.</div>`) + `</div>`;
+      }).join('') : `<div class="card empty">The fridge is empty. Just a lonely lemon and a bartender.${PUB ? '' : ' Add something above.'}</div>`) + `</div>`;
     if ((S.drunk || []).length) html += `<div class="card"><h3>Drunk in the last 30 days</h3><div id="c-drunk"></div></div>`;
     el.innerHTML = html;
+    if (PUB) return;
     $('#addf').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
@@ -566,8 +582,8 @@
     }
     if (el.dataset.ready) { skillsStrip(); return; }
     el.dataset.ready = '1';
-    el.innerHTML = `<div class="card askhead">${barry(72)}<div><h2>Ask the fridge</h2><p>${esc(askInfo.bartender)} is a bartender who's somehow locked in your fridge. He knows every reading, what's in stock, and a lot about drinks. Tell him when you take one and he'll update the stock.</p>
-        <p class="muted small">${askInfo.source ? `Thinking with ${esc(askInfo.source.name)}${askInfo.source.model ? ' (' + esc(askInfo.source.model) + ')' : ''}` : 'No AI source set up, so he answers from the numbers with plain rules. Choose or add one in this app\'s Settings tab for proper chat.'}</p></div></div>
+    el.innerHTML = `<div class="card askhead">${barry(72)}<div><h2>Ask the fridge</h2><p>${esc(askInfo.bartender)} is a bartender who's somehow locked in ${PUB ? 'this' : 'your'} fridge. He knows every reading${PUB && !S.shows.stock ? '' : ", what's in stock"} and a lot about drinks. ${PUB ? 'Ask him anything about the fridge, or what to drink.' : "Tell him when you take one and he'll update the stock."}</p>
+        <p class="muted small">${PUB ? (askInfo.source ? 'Questions are answered by an AI service, so don\'t type anything private.' : 'He answers from the fridge\'s own readings.') : askInfo.source ? `Thinking with ${esc(askInfo.source.name)}${askInfo.source.model ? ' (' + esc(askInfo.source.model) + ')' : ''}` : 'No AI source set up, so he answers from the numbers with plain rules. Choose or add one in this app\'s Settings tab for proper chat.'}</p></div></div>
       <div class="skills" id="skills"></div>
       <div class="chat" id="chat"></div>
       <div class="chips" id="sugg">${(askInfo.suggestions || []).map(s => `<button class="chip">${esc(s)}</button>`).join('')}</div>
@@ -791,7 +807,7 @@
   // Inside the phone app: dark status and navigation bars to match.
   try { if (window.HomeCamera && window.HomeCamera.setBars) window.HomeCamera.setBars(false); } catch (e) { /* older app */ }
   load().then(schedule);
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  if (!PUB && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     try { navigator.serviceWorker.register('/fridge/sw.js', { scope: '/fridge/' }).catch(() => {}); } catch (e) { /* not offered */ }
   }
 })();

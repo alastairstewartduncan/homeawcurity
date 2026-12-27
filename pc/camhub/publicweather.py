@@ -9,6 +9,8 @@ its own long key, and only answers questions out loud.
 What goes out is boiled down on purpose: temperatures, humidity, daylight and darkness, sunshine,
 rain and snow minutes, garden noise in decibels, sunrise and sunset, and (when Your area has a
 Met Office key) the forecast, plus last night's written weather review (weatherai.py, words only).
+With an Extra reading for the beer fridge, there's a Beer Fridge page too (/beer-fridge, with Ask
+the bartender: publicfridge.py says what that shows and holds back).
 No live pictures or recordings, no sensor or camera ids, no postcode, no settings. The one
 exception is the sky time-lapse videos (skylapse.py), and only when "Show on the website" is ticked.
 
@@ -32,11 +34,13 @@ log = logging.getLogger("camhub.publicweather")
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "public")
 FILES = {"site.js": "application/javascript", "site.css": "text/css", "pint.js": "application/javascript", "pint.css": "text/css", "fun.js": "application/javascript", "fun.css": "text/css", "icon.svg": "image/svg+xml", "logo.svg": "image/svg+xml",
-         "more.js": "application/javascript"}
+         "more.js": "application/javascript", "fridge-link.js": "application/javascript", "fridge-link.css": "text/css"}
 FIREWALL_RULE = "Home Camera weather website"
 MAPPING_NAME = "Home Camera weather website"
 DEFAULTS = {"enabled": False, "port": 8090, "title": "Garden weather station", "place": "", "about": "",
-            "noise": True, "forecast": True, "upnp": False, "address": "duncan.co.uk", "https_cert": "", "https_key": ""}
+            "noise": True, "forecast": True, "upnp": False, "address": "duncan.co.uk",
+            "fridge": True, "fridge_ask": True, "fridge_stock": True, "fridge_live": False, "fridge_ask_daily": 100,
+            "https_cert": "", "https_key": ""}
 CACHE_SECONDS = 60
 PER_MINUTE = 120
 UPNP_EVERY = 1800
@@ -80,9 +84,14 @@ def clean_settings(body, current, main_port=8080, away_port=None):
             out[k] = " ".join(str(body[k] or "").split())[:n]
     if "title" in body and not out["title"]:
         out["title"] = DEFAULTS["title"]
-    for k in ("enabled", "noise", "forecast", "upnp"):
+    for k in ("enabled", "noise", "forecast", "upnp", "fridge", "fridge_ask", "fridge_stock", "fridge_live"):
         if k in body:
             out[k] = bool(body[k])
+    if "fridge_ask_daily" in body:
+        try:
+            out["fridge_ask_daily"] = max(0, min(5000, int(body["fridge_ask_daily"])))
+        except (TypeError, ValueError):
+            raise ValueError("Questions a day must be a number.")
     if "address" in body:
         a = str(body["address"] or "").strip().lower().removeprefix("https://").removeprefix("http://").split("/")[0]
         if a and not all(c.isalnum() or c in ".-:[]" for c in a):
@@ -100,9 +109,10 @@ def clean_settings(body, current, main_port=8080, away_port=None):
 
 
 class Limiter:
-    """Up to PER_MINUTE requests a minute from each address."""
-    def __init__(self, per_minute=PER_MINUTE, clock=time.monotonic):
+    """Up to PER_MINUTE requests a minute from each address (or so many in a longer window)."""
+    def __init__(self, per_minute=PER_MINUTE, clock=time.monotonic, window=60):
         self.per = per_minute
+        self.window = window
         self.clock = clock
         self.hits = collections.defaultdict(collections.deque)
         self._lock = threading.Lock()
@@ -111,13 +121,13 @@ class Limiter:
         now = self.clock()
         with self._lock:
             q = self.hits[ip]
-            while q and now - q[0] > 60:
+            while q and now - q[0] > self.window:
                 q.popleft()
             if len(q) >= self.per:
                 return False
             q.append(now)
             if len(self.hits) > 5000:   # forget the quiet ones
-                for k in [k for k, v in self.hits.items() if not v or now - v[-1] > 60]:
+                for k in [k for k, v in self.hits.items() if not v or now - v[-1] > self.window]:
                     del self.hits[k]
             return True
 
@@ -415,8 +425,15 @@ def build(hub, settings, now=None, private=False):
         except Exception:
             log.exception("Couldn't read the weather extras for the website")
     fun = fun_parts(hub)
+    fridge = None
+    if not private:   # the big link at the top to the Beer Fridge page (publicfridge.py)
+        try:
+            from .publicfridge import banner
+            fridge = banner(hub, settings)
+        except Exception:
+            log.exception("Couldn't read the beer fridge for the website")
     return {
-        **fun,
+        **fun, "beer_fridge": fridge,
         "more": more,
         "pub": pub, "pint": pint, "review": review, "skies": skies,
         "site": {"title": settings.get("title") or DEFAULTS["title"], "place": settings.get("place", ""),
@@ -459,6 +476,8 @@ class PublicWeather:
         self._server = None
         self._task = None
         self._running_port = None
+        from .publicfridge import PublicFridge
+        self.fridge = PublicFridge(self)
         self.listening = {"state": "off", "message": ""}
         self.router = {"state": "off", "message": "", "external_ip": ""}
         self.firewall = ""
@@ -497,6 +516,7 @@ class PublicWeather:
         with self._cache_lock:
             self._cache = (0.0, None)
             self._station_cache = (0.0, None)
+        self.fridge.forget()
 
     def visits_since(self, seconds):
         cut = time.time() - seconds
@@ -678,6 +698,9 @@ HEADERS = {
 }
 
 
+ASK_PATH = "/api/beer-fridge/ask"
+
+
 def make_app(site):
     from fastapi import FastAPI, Request
     from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
@@ -690,7 +713,8 @@ def make_app(site):
     @app.middleware("http")
     async def guard(request: Request, call_next):
         ip = request.client.host if request.client else "?"
-        if request.method not in ("GET", "HEAD"):
+        # Asking the bartender is the one thing that can be sent; it changes nothing (publicfridge.py).
+        if request.method not in ("GET", "HEAD") and not (request.method == "POST" and request.url.path == ASK_PATH):
             return PlainTextResponse("Read only", status_code=405, headers=HEADERS)
         if not site.limiter.allow(ip):
             return PlainTextResponse("Slow down a little, please.", status_code=429,
@@ -710,6 +734,9 @@ def make_app(site):
         site.visits.append(time.time())
         return FileResponse(os.path.join(STATIC, "index.html"), media_type="text/html",
                             headers={"Cache-Control": "no-cache"})
+
+    from .publicfridge import add_public_routes
+    add_public_routes(app, site)
 
     @app.get("/history.csv")
     async def history():

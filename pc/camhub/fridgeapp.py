@@ -627,18 +627,21 @@ class FridgeApp:
 
     # ---- door -----------------------------------------------------------------------------
 
-    def doors(self, days=365):
+    def doors(self, days=365, until=None):
+        """Door openings, as they stand now, or as they stood at `until` (the public page shows them
+        a week behind, publicfridge.py)."""
         bf = self.bf
         if bf is None:
             return None
-        now = self.clock()
+        now = self.clock() if until is None else until
+        top = int(now) + 1
         today = datetime.date.fromtimestamp(now)
         start = today - datetime.timedelta(days=days - 1)
         a = int(datetime.datetime.combine(start, datetime.time()).timestamp())
         with bf._lock:
-            opens = [t for (t,) in bf.db.execute("SELECT t FROM events WHERE kind = 'opened' AND t >= ? ORDER BY t", (a,))]
-            shuts = bf.db.execute("SELECT t, minutes FROM events WHERE kind = 'shut' AND t >= ? ORDER BY t", (a,)).fetchall()
-            total = bf.db.execute("SELECT COUNT(*), MIN(t) FROM events WHERE kind = 'opened'").fetchone()
+            opens = [t for (t,) in bf.db.execute("SELECT t FROM events WHERE kind = 'opened' AND t >= ? AND t < ? ORDER BY t", (a, top))]
+            shuts = bf.db.execute("SELECT t, minutes FROM events WHERE kind = 'shut' AND t >= ? AND t < ? ORDER BY t", (a, top)).fetchall()
+            total = bf.db.execute("SELECT COUNT(*), MIN(t) FROM events WHERE kind = 'opened' AND t < ?", (top,)).fetchone()
         by_day = collections.Counter(datetime.date.fromtimestamp(t).isoformat() for t in opens)
         grid = [[0] * 24 for _ in range(7)]
         h90 = now - 90 * 86400
@@ -691,7 +694,17 @@ class FridgeApp:
 
     # ---- history ----------------------------------------------------------------------------
 
-    def history(self, period="day", offset=0):
+    def _keep(self, key, value, most=60):
+        """Remembers a worked-out answer, dropping the oldest ones so the memory stays small."""
+        with self._lock:
+            self._cache[key] = value
+            while len(self._cache) > most:
+                self._cache.pop(next(iter(self._cache)))
+        return value
+
+    def history(self, period="day", offset=0, doors_until=None):
+        """A day, week, month or year. With `doors_until`, door openings and drinks taken out after that
+        time are left out, and "doors_hidden" says so when that's any of the period."""
         period = period if period in ("day", "week", "month", "year") else "day"
         offset = max(-3650, min(0, int(offset)))
         now = datetime.datetime.fromtimestamp(self.clock())
@@ -720,7 +733,7 @@ class FridgeApp:
             a, _ = _day_bounds(datetime.date(y, 1, 1))
             b, _ = _day_bounds(datetime.date(y + 1, 1, 1))
             step, label = "day", str(y)
-        key = ("hist", period, offset, int(self.clock() // CACHE_SECONDS))
+        key = ("hist", period, offset, doors_until is not None, int(self.clock() // CACHE_SECONDS))
         hit = self._cache.get(key)
         if hit:
             return hit
@@ -742,11 +755,12 @@ class FridgeApp:
             pts = [p for p in series["fridge"] if p["avg"] is not None]
             inr = round(100 * sum(1 for p in pts if RIGHT_RANGE[0] <= p["avg"] <= RIGHT_RANGE[1]) / len(pts)) if pts else None
         # Door openings and compressor runs in the period
+        door_b = b if doors_until is None else max(a, min(b, int(doors_until)))
         doors = collections.Counter()
         bf = self.bf
         if bf is not None:
             with bf._lock:
-                for (t,) in bf.db.execute("SELECT t FROM events WHERE kind = 'opened' AND t >= ? AND t < ?", (a, b)):
+                for (t,) in bf.db.execute("SELECT t FROM events WHERE kind = 'opened' AND t >= ? AND t < ?", (a, door_b)):
                     doors[self._bucket_key(t, step)] += 1
         if period in ("day", "week"):
             runs = self.runs_between(a, b_eff)
@@ -771,14 +785,13 @@ class FridgeApp:
         if bf is not None:
             with bf._lock:
                 drunk = -(bf.db.execute("SELECT SUM(delta) FROM moves WHERE delta < 0 AND t >= ? AND t < ?",
-                                        (a, b)).fetchone()[0] or 0)
+                                        (a, door_b)).fetchone()[0] or 0)
         out = {"period": period, "offset": offset, "label": label, "from": a, "to": b, "step": step,
                "series": series, "stats": stats, "in_range_pct": inr,
                "doors": sorted([[k, v] for k, v in doors.items()]), "doors_total": sum(doors.values()),
                "compressor": cst, "compressor_by": sorted([[k, v] for k, v in comp.items()]), "run_marks": run_marks,
-               "drunk": drunk, "has_older": self._has_older(a)}
-        self._cache[key] = out
-        return out
+               "drunk": drunk, "doors_hidden": door_b < b_eff, "has_older": self._has_older(a)}
+        return self._keep(key, out)
 
     @staticmethod
     def _bucket_key(t, step):
@@ -958,8 +971,7 @@ class FridgeApp:
         }
         out["achievements"] = self.achievements(temps, doors, comp, n_stock, low, idx, in_range)
         out["facts"] = self.facts(temps, doors, comp, stock)
-        self._cache[key] = out
-        return out
+        return self._keep(key, out)
 
     def drinkability_now(self, temps=None, stock=None):
         temps = temps or self.now_temps()

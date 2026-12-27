@@ -155,6 +155,10 @@ def _trim(obj, limit=TOOL_TEXT):
 
 
 class Bartender:
+    tools = TOOLS
+    purpose = "Ask the fridge"
+    system_extra = ""
+
     def __init__(self, hub):
         self.hub = hub
         self.jobs = {}
@@ -209,9 +213,10 @@ class Bartender:
         if st:
             bits.append("ALERT: " + ", ".join(st))
         dr = s.get("doors") or {}
-        if dr:
+        if dr and not dr.get("as_of"):
             bits.append(f"door opened {dr.get('today', 0)} times today")
-        bits.append(f"{s['stock_total']} drinks in stock")
+        if s.get("stock_total") is not None:
+            bits.append(f"{s['stock_total']} drinks in stock")
         rec = s.get("recommend") or []
         if rec:
             bits.append("best now: " + ", ".join(f"{r['name']} {r['score']}" for r in rec[:3]))
@@ -239,12 +244,12 @@ class Bartender:
                             for c, v in temps.items() if v is not None}}
         if name == "history":
             h = s.history(str(args.get("period") or "week"), int(args.get("offset") or 0))
-            return {k: h.get(k) for k in ("label", "stats", "in_range_pct", "doors_total", "compressor", "drunk")}
+            return {k: h.get(k) for k in ("label", "stats", "in_range_pct", "doors_total", "doors_hidden", "compressor", "drunk")}
         if name == "doors":
             d = s.doors() or {}
             return {k: d.get(k) for k in ("today", "week", "prev_week", "month", "year", "all_time", "per_day_avg",
                                           "record", "busiest_hour", "busiest_day", "avg_open_minutes", "night_raids",
-                                          "personality")}
+                                          "personality", "as_of")}
         if name == "compressor":
             c = s.compressor(7)
             return {k: c.get(k) for k in ("last24", "today", "month", "year", "record_run", "verdict")} | {
@@ -294,7 +299,7 @@ class Bartender:
         job = {"id": uuid.uuid4().hex[:12], "question": question, "done": False, "answer": "", "error": "",
                "steps": [], "skills": [], "started": time.time(), "by": None, "changed": False}
         self.jobs[job["id"]] = job
-        for k in list(self.jobs)[:-JOBS_KEPT]:
+        for k in [k for k in list(self.jobs)[:-JOBS_KEPT] if self.jobs[k]["done"]]:
             self.jobs.pop(k, None)
 
         def run():
@@ -303,13 +308,16 @@ class Bartender:
             except Exception as e:
                 log.info("Ask the fridge failed: %s", e)
                 try:
-                    job["answer"] = self.offline(question) + f"\n\n(The AI didn't answer: {str(e)[:120]})"
+                    job["answer"] = self.offline(question) + self.ai_failed(e)
                 except Exception:
                     job["error"] = str(e) or "The bartender didn't answer."
             job["seconds"] = round(time.time() - job["started"], 1)
             job["done"] = True
         threading.Thread(target=run, name="fridge-ask", daemon=True).start()
         return job
+
+    def ai_failed(self, e):
+        return f"\n\n(The AI didn't answer: {str(e)[:120]})"
 
     def answer(self, job, history):
         q = job["question"]
@@ -323,11 +331,11 @@ class Bartender:
             return
         now = datetime.datetime.fromtimestamp(self.app.clock())
         system = SYSTEM.format(name=self.name, now=now.strftime("%A %d %B %Y, %H:%M"),
-                               facts=self.facts())
+                               facts=self.facts()) + self.system_extra
         if skills:
             system += "\n\nYour skills for this question:\n" + "\n".join(
                 f"- {SKILLS[k]['name']}: {SKILLS[k]['notes']}" for k in skills)
-        tools = "\n".join(f"- {n}{sig}: {desc}" for n, (sig, desc) in TOOLS.items())
+        tools = "\n".join(f"- {n}{sig}: {desc}" for n, (sig, desc) in self.tools.items())
         convo = []
         for h in history[-6:]:
             if isinstance(h, dict) and h.get("text"):
@@ -343,13 +351,13 @@ class Bartender:
             sys_now = system + ("" if last else TEXT_PROTOCOL.format(tools=tools))
             prompt = "\n\n".join(convo) + ("\n\nNow answer the person, in character." if last else "")
             opts = OLLAMA_OPTIONS if src.get("kind") == "ollama" else None
-            with ai.foreground():
+            with self.priority():
                 text = ai.strip_thinking(ai.chat(src, sys_now, prompt, max_tokens=500,
                                                  timeout=max(30, deadline - time.time()),
-                                                 purpose="Ask the fridge", options=opts) or "")
+                                                 purpose=self.purpose, options=opts) or "")
             job["steps"].pop()
             parsed = ai.parse_json(text) if "{" in text else None
-            if isinstance(parsed, dict) and parsed.get("tool") in TOOLS and not last:
+            if isinstance(parsed, dict) and parsed.get("tool") in self.tools and not last:
                 name, args = parsed["tool"], parsed.get("args") or {}
                 if not isinstance(args, dict):
                     args = {}
@@ -373,6 +381,10 @@ class Bartender:
             job["answer"] = text.strip() or self.offline(q)
             return
 
+    def priority(self):
+        """Someone's waiting, so the recorder's own background AI jobs hold back meanwhile."""
+        return ai.foreground()
+
     def describe(self, name, args):
         return {
             "fridge_now": "Checking the thermometer…", "recommend": "Weighing up the options…",
@@ -386,6 +398,13 @@ class Bartender:
 
     # ---- without AI ----------------------------------------------------------------------------
 
+    @staticmethod
+    def pouring(low):
+        """The match when someone says they're having a drink ("I'm having a Peroni"), else None."""
+        if low.startswith(("what", "how", "is ", "should", "where", "when", "why")):
+            return None
+        return re.search(r"(?:having|had|drinking|grab(?:bing)?|took|taking|opened)\s+(?:a |an |the |(\d+) )?(.+)", low)
+
     def offline(self, q):
         """The bartender's answers from the numbers, with plain rules, for when there's no AI."""
         s = self.app.summary()
@@ -398,8 +417,8 @@ class Bartender:
         rec = s.get("recommend") or []
         if f is None:
             return f"I can't feel a thing, I've no reading from the fridge sensor. Check Extra readings. {sign}"
-        m = re.search(r"(?:having|had|drinking|grab(?:bing)?|took|taking|opened)\s+(?:a |an |the |(\d+) )?(.+)", low)
-        if m and not low.startswith(("what", "how", "is ", "should", "where", "when", "why")):
+        m = self.pouring(low)
+        if m:
             r = self._stock_change("pour", {"beer": m.group(2).strip(" .!?"), "count": m.group(1) or 1})
             if "done" in r:
                 return f"{r['done']}. {r['left']} left. At {f:.1f}°C it's {self._verdict(m.group(2))}. Cheers! {sign}"
@@ -418,6 +437,8 @@ class Bartender:
                     f"{v} This month: about {mo.get('kwh', 0)} kWh, roughly £{mo.get('cost', 0):.2f}. {sign}")
         if re.search(r"stock|what.?s in|got|left|how many (beer|can|bottle)", low):
             st = s.get("stock") or []
+            if s.get("stock_total") is None:
+                return f"What's on my shelves is between me and the owner. Ask me what's best to drink instead. {sign}"
             if not st:
                 return f"Nothing. Not a drop. Just me and a lonely lemon. Get to the shop! {sign}"
             items = ", ".join(f"{b['count']} {b['name']}" for b in st[:8])
@@ -430,7 +451,8 @@ class Bartender:
             if not st:
                 return f"I've no readings for that {per} yet. I was probably still in the shop. {sign}"
             return (f"{h['label']}: the fridge averaged {st['avg']}°C (low {st['low']}, high {st['high']}), "
-                    f"right {h.get('in_range_pct') or 0}% of the time, door opened {h.get('doors_total', 0)} times. {sign}")
+                    f"right {h.get('in_range_pct') or 0}% of the time" +
+                    ("" if h.get("doors_hidden") else f", door opened {h.get('doors_total', 0)} times") + f". {sign}")
         for k, d in fa.DRINK.items():
             if d["name"].lower().split()[0] in low or k.replace("_", " ") in low:
                 sc = fa.score(f, d["lo"], d["hi"])

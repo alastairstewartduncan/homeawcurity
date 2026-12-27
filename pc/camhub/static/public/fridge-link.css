@@ -1,0 +1,29 @@
+/* The big link at the top to the Beer Fridge page: beer gold, so it stands out from the blue sky. */
+.fridge-link { display: flex; align-items: center; gap: 18px; position: relative; overflow: hidden;
+  width: min(1280px, calc(100% - 40px)); margin: 14px auto 0; padding: 12px 20px; border-radius: var(--r); box-sizing: border-box;
+  text-decoration: none; color: #fff; background: linear-gradient(100deg, #0d3a57 0%, #14506f 38%, #a8621a 100%);
+  border: 1px solid rgba(255, 207, 74, .55); box-shadow: 0 10px 34px rgba(224, 150, 40, .22); transition: transform .2s, box-shadow .2s; }
+.fridge-link[hidden] { display: none; }
+.fridge-link:hover { transform: translateY(-2px); box-shadow: 0 14px 40px rgba(224, 150, 40, .38); }
+.fridge-link:focus-visible { outline: 3px solid #ffcf4a; outline-offset: 3px; }
+.fl-glass svg { display: block; width: 46px; height: 58px; }
+.fl-b { fill: rgba(255, 250, 220, .85); animation: fl-rise 2.6s linear infinite; }
+.fl-b:nth-of-type(2) { animation-delay: .9s; } .fl-b:nth-of-type(3) { animation-delay: 1.7s; }
+@keyframes fl-rise { to { transform: translateY(-30px); opacity: 0; } }
+.fl-words { flex: 1; min-width: 0; }
+.fl-words b { display: block; font-size: 25px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; }
+.fl-words strong { display: block; font-size: 15px; font-weight: 600; color: #ffdf8a; }
+.fl-words small { display: block; font-size: 13px; color: rgba(255, 255, 255, .86); }
+.fl-now { text-align: right; white-space: nowrap; }
+.fl-now b { display: block; font-size: 25px; line-height: 1.15; font-weight: 800; }
+.fl-now small { font-size: 13px; color: #fff; }
+.fl-go { background: #ffcf4a; color: #241600; font-weight: 700; font-size: 14.5px; border-radius: 999px; padding: 10px 18px; white-space: nowrap; }
+@media (max-width: 720px) {
+  .fridge-link { width: calc(100% - 20px); margin-top: 10px; padding: 12px 14px; gap: 10px 12px; flex-wrap: wrap; border-radius: 18px; }
+  .fl-glass svg { width: 34px; height: 43px; }
+  .fl-words { flex: 1 1 0; }
+  .fl-words b, .fl-now b { font-size: 20px; }
+  .fl-words strong { font-size: 13.5px; }
+  .fl-now small { font-size: 12px; }
+  .fl-go { flex-basis: 100%; text-align: center; padding: 9px; box-sizing: border-box; }
+}

@@ -902,7 +902,7 @@
   function siteCard() {
     const card = h(`<div class="card wide"><h2>Weather website</h2>
       <p class="hint">A public, read-only page with this weather log: charts, records and trends, for anyone with the address.
-        It only shows numbers (temperature, humidity, daylight, sunshine, rain, snow, noise, sun times and the forecast), plus the sky
+        It only shows numbers (temperature, humidity, daylight, sunshine, rain, snow, noise, sun times, the forecast and the beer fridge), plus the sky
         time-lapse videos if you tick that above: never live pictures, recordings or settings. It runs on its own port, which can't reach anything else on this PC.</p>
       <div class="st-row">
         <label class="check"><input type="checkbox" class="ws-on"> Publish the weather website</label>
@@ -918,6 +918,15 @@
         <label class="check"><input type="checkbox" class="ws-fc"> Show the Met Office forecast</label>
         <label class="check"><input type="checkbox" class="ws-upnp"> Open the port on the router automatically (UPnP)</label>
       </div>
+      <div class="st-row">
+        <label class="check"><input type="checkbox" class="ws-fr"> Beer Fridge page, linked at the top</label>
+        <label class="check"><input type="checkbox" class="ws-frst"> Show what's in stock on it</label>
+        <label class="check"><input type="checkbox" class="ws-frask"> Let visitors ask the bartender</label>
+        <label class="check">AI answers a day, at most <input type="number" class="ws-frday num" min="0" max="5000"></label>
+        <label class="check"><input type="checkbox" class="ws-frlive"> Show door openings and drinks taken as they happen</label>
+      </div>
+      <p class="hint">Door openings and drinks taken out normally show a week behind, because a door nobody has opened for days tells strangers the house is empty.
+        Visitors' questions use the bartender's AI service; past the daily limit he answers from the readings instead, which costs nothing.</p>
       <div class="st-row"><label class="check">Web address <input class="ws-addr" placeholder="duncan.co.uk" size="24"></label></div>
       <details><summary class="muted">https with your own certificate</summary><div class="st-row">
         <label class="check">Certificate file <input class="ws-cert" placeholder="C:\\certs\\fullchain.pem" size="28"></label>
@@ -926,11 +935,13 @@
       <p class="hint">Everything is kept on this PC: readings for 400 days, and each day's summary for good.
         <a href="/api/weather/history.csv" download>Download every day as a spreadsheet (CSV)</a>.</p>
       <div class="st-row"><button class="ws-open">Open the website</button><button class="primary ws-save">Save</button></div></div>`);
-    const F = {on: '.ws-on', port: '.ws-port', title: '.ws-title', place: '.ws-place', about: '.ws-about', noise: '.ws-noise', fc: '.ws-fc', upnp: '.ws-upnp', addr: '.ws-addr', cert: '.ws-cert', key: '.ws-key'};
+    const F = {on: '.ws-on', port: '.ws-port', title: '.ws-title', place: '.ws-place', about: '.ws-about', noise: '.ws-noise', fc: '.ws-fc', upnp: '.ws-upnp', addr: '.ws-addr', cert: '.ws-cert', key: '.ws-key',
+      fr: '.ws-fr', frst: '.ws-frst', frask: '.ws-frask', frday: '.ws-frday', frlive: '.ws-frlive'};
     const f = Object.fromEntries(Object.entries(F).map(([k, c]) => [k, q(c, card)]));
     function show(s) {
       f.on.checked = s.enabled; f.port.value = s.port; f.title.value = s.title || ''; f.place.value = s.place || ''; f.about.value = s.about || '';
       f.noise.checked = s.noise; f.fc.checked = s.forecast; f.upnp.checked = s.upnp; f.addr.value = s.address || ''; f.cert.value = s.https_cert || ''; f.key.value = s.https_key || '';
+      f.fr.checked = s.fridge; f.frst.checked = s.fridge_stock; f.frask.checked = s.fridge_ask; f.frday.value = s.fridge_ask_daily; f.frlive.checked = s.fridge_live;
       const L = s.listening || {}, R = s.router || {};
       const lines = [];
       if (s.enabled) {
@@ -950,7 +961,8 @@
       try {
         show(await api('/api/public-weather', {method: 'PUT', body: JSON.stringify({enabled: f.on.checked, port: Number(f.port.value), title: f.title.value,
           place: f.place.value, about: f.about.value, noise: f.noise.checked, forecast: f.fc.checked, upnp: f.upnp.checked, address: f.addr.value,
-          https_cert: f.cert.value, https_key: f.key.value})}));
+          https_cert: f.cert.value, https_key: f.key.value,
+          fridge: f.fr.checked, fridge_stock: f.frst.checked, fridge_ask: f.frask.checked, fridge_ask_daily: Number(f.frday.value), fridge_live: f.frlive.checked})}));
         toast('Saved');
       } catch (e) { toast(e.message); }
     });

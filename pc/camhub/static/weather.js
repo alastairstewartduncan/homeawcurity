@@ -926,7 +926,7 @@
         <label class="check"><input type="checkbox" class="ws-frlive"> Show door openings and drinks taken as they happen</label>
       </div>
       <p class="hint">Door openings and drinks taken out normally show a week behind, because a door nobody has opened for days tells strangers the house is empty.
-        Visitors' questions use the bartender's AI service; past the daily limit he answers from the readings instead, which costs nothing.</p>
+        Visitors' questions use the bartender's AI service; past the daily limit the answers come from the readings instead, which costs nothing.</p>
       <div class="st-row"><label class="check">Web address <input class="ws-addr" placeholder="duncan.co.uk" size="24"></label></div>
       <details><summary class="muted">https with your own certificate</summary><div class="st-row">
         <label class="check">Certificate file <input class="ws-cert" placeholder="C:\\certs\\fullchain.pem" size="28"></label>

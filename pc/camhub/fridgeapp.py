@@ -39,7 +39,7 @@ from .beerfridge import STYLE
 log = logging.getLogger("camhub.fridgeapp")
 
 DEFAULTS = {
-    "bartender": "Barry",
+    "bartender": "Claire",
     "ai_source": "",
     "watts": 70,              # what the compressor draws while it runs
     "price": 24.5,            # pence a kWh
@@ -93,7 +93,7 @@ QUIPS = {
 MOODS = [
     # (test, mood, emoji, line)
     ("door", "Shivering (and warming up)", "😱", "The door's open! Every second costs a degree. SHUT IT."),
-    ("cold", "Frozen solid", "🥶", "It's so cold in here the bartender's moustache has icicles. Beer can burst below -2°C."),
+    ("cold", "Frozen solid", "🥶", "It's so cold in here the bartender's eyelashes have icicles. Beer can burst below -2°C."),
     ("warm", "Sweating", "🥵", "Too warm. The cans are sweating and so is the bartender."),
     ("opening", "Flustered", "😳", "Someone's just been in. Give it ten minutes to calm down."),
     ("perfect", "Smug", "😎", "Bang on temperature. Smug as a pigeon on a chippy roof."),
@@ -334,6 +334,12 @@ class FridgeApp:
         cfg = hub.config.data.setdefault("fridge_app", {})
         for k, v in DEFAULTS.items():
             cfg.setdefault(k, v)
+        # The bartender started out as Barry. Saved settings move to the new name once; anyone who
+        # picks Barry again after that keeps it.
+        if not cfg.get("bartender_renamed"):
+            cfg["bartender_renamed"] = True
+            if cfg["bartender"] == "Barry":
+                cfg["bartender"] = DEFAULTS["bartender"]
         self.folder = folder or os.path.join(os.path.dirname(os.path.abspath(hub.config.path)), "stats")
         os.makedirs(self.folder, exist_ok=True)
         self._lock = threading.RLock()
@@ -360,7 +366,7 @@ class FridgeApp:
                 out[k] = bool(body[k])
         if "bartender" in body:
             name = re.sub(r"[^\w '\-]", "", str(body["bartender"] or ""))[:24].strip()
-            out["bartender"] = name or "Barry"
+            out["bartender"] = name or DEFAULTS["bartender"]
         if "ai_source" in body:
             out["ai_source"] = str(body["ai_source"] or "")[:40]
         for k, lo, hi in (("watts", 10, 500), ("price", 1, 200)):

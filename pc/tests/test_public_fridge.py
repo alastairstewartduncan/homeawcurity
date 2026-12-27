@@ -101,6 +101,7 @@ def test_ask_changes_nothing(web):
     a = ask(c, "How many times was the door opened today?")["answer"]
     assert "4 times" in a and "week behind" in a
     assert "Peroni" in ask(c, "What's in the fridge?")["answer"]
+    assert "Campari" in ask(c, "How do I make a negroni?")["answer"] and "banknote" in ask(c, "Is my door seal ok?")["answer"]
     site.update({"fridge_stock": False})
     assert "Peroni" not in ask(c, "What's in the fridge?")["answer"]
     # Only the page's own JSON, not too long, and nothing else can be sent anywhere.

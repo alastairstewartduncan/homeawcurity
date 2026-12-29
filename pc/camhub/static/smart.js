@@ -59,6 +59,7 @@
     if (window.wildlifeCard) wrap.appendChild(window.wildlifeCard());
     for (const [id, cam] of Object.entries(data.cameras)) wrap.appendChild(rulesCard(id, cam));
     if (window.deliveriesCard) wrap.appendChild(window.deliveriesCard());
+    if (window.binsCard) wrap.appendChild(window.binsCard());
     wrap.appendChild(activityCard());
   }
   window.loadSmart = loadSmart;

@@ -1,0 +1,9 @@
+{
+  "pr": 115,
+  "version": "next",
+  "date": "2026-12-26",
+  "kind": "fix",
+  "title": "Parcel left out alerts",
+  "text": "The alert for a parcel left on the doorstep too long, and its evening reminder, could fail to send. They now arrive, with a picture of the doorstep.",
+  "where": "Smart tab › Deliveries"
+}

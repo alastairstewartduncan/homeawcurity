@@ -763,6 +763,9 @@ def answer(hub, question, now=None):
     ask["_cameras"] = list(getattr(hub.config, "cameras", []) or [])
     if ask["help"] or not ask["words"]:
         return {"answer": HELP, "items": [], "suggestions": SUGGESTIONS}
+    bins = _bin_day(hub, question)
+    if bins is not None:
+        return bins
     usual = _delivery_patterns(hub, ask, now)
     if usual is not None:
         return usual
@@ -810,6 +813,17 @@ def answer(hub, question, now=None):
     results = search_first + sorted(public, key=lambda x: str(x.get("time") or ""), reverse=True)
     text = _sentence(ask, label, matched, public, search_first, now)
     return {"answer": text, "items": results[:24], "range": label, "suggestions": _follow_ups(ask, label)}
+
+
+def _bin_day(hub, question):
+    """ "Which bin is it this week?" "When's bin day?" from bins.py."""
+    b = getattr(hub, "bins", None)
+    q = question.lower()
+    if b is None or not re.search(r"\b(which|what) bins?\b|\bbin (day|night|collection)\b|"
+                                  r"\b(bins?|rubbish|recycling) (day|go(es)? out|collect(ed|ion))\b|"
+                                  r"\bwhen('s| is| are| do| does)?\b.*\bbins?\b", q):
+        return None
+    return {"answer": b.answer(), "items": [], "range": "", "suggestions": ["What happened today?", "Any parcels today?"]}
 
 
 def _delivery_patterns(hub, ask, now):

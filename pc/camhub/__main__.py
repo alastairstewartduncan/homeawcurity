@@ -107,6 +107,9 @@ class Hub:
         from .deliveries import Deliveries
         self.captions = Captioner(self)
         self.deliveries = Deliveries(self)
+        # Bin day: a nudge the evening before if the camera can't see the bins out (bins.py).
+        from .bins import Bins
+        self.bins = Bins(self)
         self.tv = TV(self)
         from .updater import Updater
         self.updater = Updater(config, os.path.dirname(config.path), hub=self)
@@ -221,6 +224,7 @@ class Hub:
         self.search.start()
         self.captions.start()
         self.deliveries.start()
+        self.bins.start()
         self.stats.start()
         self.perf.start()
         self.updater.start()
@@ -279,6 +283,7 @@ class Hub:
         self.search.stop()
         self.captions.stop()
         self.deliveries.stop()
+        self.bins.stop()
         self.stats.stop()
         self.perf.stop()
         self.night.stop()

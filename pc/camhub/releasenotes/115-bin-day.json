@@ -1,0 +1,9 @@
+{
+  "pr": 115,
+  "version": "next",
+  "date": "2026-12-26",
+  "kind": "new",
+  "title": "Bin day reminder",
+  "text": "Add your bins and when they're collected, and get a nudge the evening before if they aren't out. The camera checks the spot you've drawn first, so there's no reminder when they're already at the kerb. You can move or skip a collection for bank holidays, have an Echo say it too, and ask Alexa which bin it is this week.",
+  "where": "Smart tab › Bin day"
+}

@@ -400,7 +400,7 @@ class Deliveries:
         msg += " Bring it in when you can." if home else " Nobody's home: you could ask a neighbour to take it in."
         picture = None
         try:
-            picture = w.cam.latest_jpeg()
+            picture = w.cam.latest_jpeg()[0]
         except Exception:
             picture = None
         extra = {"away": not home, "since": st.get("since"), "minutes": round(mins), "why": why, "alert": True,

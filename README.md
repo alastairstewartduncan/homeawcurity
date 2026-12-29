@@ -307,6 +307,10 @@ Everything here runs on the PC. No pictures are sent anywhere.
   or always if you choose).
 - **Lines.** Draw a line, such as across the drive, and get an alert when someone (or a car)
   crosses it, either way or only in the arrow's direction.
+- **Bin day.** Add your bins, when each is next collected and how often. The evening before, the
+  camera looks at the spot you've drawn (the kerb, or where the bins live) and nudges you only if
+  they aren't out, or it can't tell. Show it your spot with and without bins, by day and by night.
+  Collections can be moved or skipped for bank holidays, and an Echo can say the reminder.
 - **Loitering areas.** Draw an area, such as around the car, and get an alert when someone stays
   there longer than the time you pick.
 

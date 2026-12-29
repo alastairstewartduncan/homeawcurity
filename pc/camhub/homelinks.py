@@ -64,6 +64,7 @@ EVENTS = [
     ("path_person", "Someone coming up the path (sensor and camera)"),
     ("frost", "Frost in the garden (from a Sonoff's temperature)"),
     ("fridge", "The beer fridge: door left open, too warm or freezing"),
+    ("bins", "Bin day tomorrow and the bins aren't out yet"),
     ("clock", "A set time of day"),
 ]
 EVENT_KEYS = [k for k, _ in EVENTS]
@@ -143,6 +144,8 @@ def event_keys(e):
         keys.add("frost")
     if t == "fridge":
         keys.add("fridge")
+    if t == "bins_not_out":
+        keys.add("bins")
     if t in ("door_opened", "door_left_open", "post_arrived", "path_person"):
         keys.add(t)
     if t == "door_open_away":
@@ -153,8 +156,8 @@ def event_keys(e):
 
 
 def describe(e):
-    if e.get("type") == "fridge" and e.get("title"):
-        return e["title"]      # "Beer fridge: door left open?" reads better out loud than the rule's label
+    if e.get("type") in ("fridge", "bins_not_out") and e.get("title"):
+        return e["title"]      # "Beer fridge: door left open?" and "Bin day tomorrow: ..." read better out loud than the rule's label
     keys = event_keys(e)
     for k, label in EVENTS:
         if k in keys:

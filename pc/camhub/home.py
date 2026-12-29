@@ -4,6 +4,7 @@
   - problems the health checks found (a camera offline, the disk nearly full, a tampered camera),
   - doors, windows and gates open while everyone is out, or late at night,
   - a parcel still waiting on the doorstep,
+  - bins not put out, once the reminder time has come (bins.py),
   - today's alerts (a stranger, a car parked, loitering, a parcel delivered ...) not yet seen.
   Alerts can be marked as seen (one at a time, or all at once); problems and open doors go away
   when they're fixed or shut.
@@ -31,7 +32,7 @@ KIND_OF_TYPE = {
     "suspicious": "person", "line_crossed": "person", "path_person": "person", "doorbell": "person",
     "vehicle": "vehicle", "vehicle_parked": "vehicle", "plate_watch": "vehicle", "car_security": "vehicle",
     "parcel_arrived": "parcel", "parcel_waiting": "parcel", "parcel_left": "parcel",
-    "animal": "animal",
+    "animal": "animal", "bins_not_out": "bin",
 }
 KEEP_DISMISSED = 300
 
@@ -160,6 +161,27 @@ class Home:
                         "dismiss": True})
         return out
 
+    def _bins(self):
+        b = getattr(self.hub, "bins", None)
+        try:
+            c = b.waiting() if b is not None else None
+        except Exception:
+            log.exception("Couldn't check the bins")
+            return []
+        if c is None:
+            return []
+        return [{"key": "bins:" + c["date"].isoformat(), "kind": "bin", "title": f"Put the {c['names']} out",
+                 "message": f"Bin day is {c['words']}.", "time": c["since"], "hash": "smart=bins",
+                 "dismiss": True}]
+
+    def _bin_hint(self):
+        """ "Bin day tomorrow: Blue bin." for the quiet status."""
+        b = getattr(self.hub, "bins", None)
+        try:
+            return b.hint() if b is not None else ""
+        except Exception:
+            return ""
+
     def _alerts(self, day):
         smart = getattr(self.hub, "smart", None)
         try:
@@ -174,6 +196,8 @@ class Home:
             t = str(a.get("time") or "")
             if not t.startswith(day) or t <= seen_until:
                 continue
+            if a.get("type") == "bins_not_out":
+                continue        # _bins lists it, and clears it once they're out
             if a.get("alert") is False or a.get("type") in QUIET_TYPES and a.get("alert") is not True:
                 continue
             out.append({"key": f"alert:{t}:{a.get('camera')}:{a.get('type')}",
@@ -187,7 +211,7 @@ class Home:
         day = day or datetime.date.fromtimestamp(self.clock()).isoformat()
         with self._lock:
             dismissed = set(self.data["dismissed"])
-            alerts = [c for c in self._alerts(day) + self._parcels() if c["key"] not in dismissed]
+            alerts = [c for c in self._alerts(day) + self._parcels() + self._bins() if c["key"] not in dismissed]
         return self._health() + self._doors() + sorted(alerts, key=lambda c: c["time"], reverse=True)
 
     # ---- today's events ----
@@ -270,6 +294,9 @@ class Home:
                      f"Nothing needs you. Last activity at {events[0]['time'][11:16]}."
         else:
             detail = "Nothing has happened today."
+        hint = "" if n else self._bin_hint()
+        if hint:
+            detail += " " + hint
         return {"date": day, "state": "check" if n else "quiet", "headline": headline, "detail": detail,
                 "checks": checks, "events": events, "away": self._away(), "climate": self._climate()}
 

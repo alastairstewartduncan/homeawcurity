@@ -1,6 +1,6 @@
 {
   "pr": 115,
-  "version": "next",
+  "version": "1.0.300",
   "date": "2026-12-26",
   "kind": "fix",
   "title": "Parcel left out alerts",

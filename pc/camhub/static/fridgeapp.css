@@ -106,6 +106,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 8px 14px 30px; }
 .gauge .gzone { fill: none; stroke: rgba(73, 194, 138, .7); stroke-width: 4; stroke-linecap: round; }
 .gauge .needle { stroke: var(--text); stroke-width: 3; stroke-linecap: round; }
 .gauge .hub { fill: var(--text); }
+.gauge .ax { fill: var(--muted); font-size: 10.5px; }
 .gauge .gnum { font-size: 34px; font-weight: 800; fill: var(--text); }
 .gauge .gsub { font-size: 12px; fill: var(--muted); }
 .mood { display: flex; gap: 12px; align-items: center; text-align: left; margin-top: 4px; }
@@ -243,9 +244,10 @@ input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 
 /* ask */
 .askhead { display: flex; gap: 16px; align-items: center; }
+.askhead .keep { flex: none; }
 .askhead h2 { margin: 0 0 4px; }
 .askhead p { margin: 4px 0; }
-.barry .blink { animation: blink 4s infinite; transform-box: fill-box; transform-origin: center; }
+.keep .blink { animation: blink 4s infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 .skills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 12px; }
 .skill { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; color: var(--muted); transition: all .3s; }
@@ -256,7 +258,7 @@ input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 .msg .bub { background: var(--card2); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; padding: 10px 13px; }
 .msg.me .bub { background: linear-gradient(135deg, #1b5f86, #2e9ad0); border: 0; border-radius: 16px 16px 4px 16px; }
 .msg .used { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
-.msg .barry { flex: none; }
+.msg .keep { flex: none; }
 .typing i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); margin-right: 3px; animation: dot 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: .2s; }
 .typing i:nth-child(3) { animation-delay: .4s; }
@@ -283,6 +285,8 @@ input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 .num em { font-style: normal; }
 .toast { pointer-events: none; position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 30px); opacity: 0; background: #0b1824; border: 1px solid var(--blue); padding: 10px 18px; border-radius: 999px; z-index: 60; transition: all .25s; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+nav.tabs button[hidden] { display: none; }
 
 @media (max-width: 1000px) {
   .hero { grid-template-columns: 1fr 1fr; }
@@ -343,4 +347,12 @@ input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: 0; }
   .dist .dh { flex-wrap: wrap; }
   .dist .dbtns { flex-direction: row; width: 100%; }
   .dist .dbtns .btn { flex: 1; }
+}
+
+/* The public page on the weather website: phones keep the way back to the weather, not the live dot's words */
+body[data-public] .back { color: var(--ice); white-space: nowrap; }
+@media (max-width: 760px) {
+  body[data-public] .back { display: inline-block; }
+  body[data-public] header.top { flex-wrap: wrap; }
+  body[data-public] .top-right { width: 100%; justify-content: space-between; }
 }

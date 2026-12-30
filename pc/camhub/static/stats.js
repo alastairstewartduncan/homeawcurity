@@ -359,15 +359,15 @@
   }
 
   // "12 Dec", "6–12 Dec", "13 Nov – 12 Dec", "Dec 2025 – Dec 2026": what the graph covers.
-  function periodLabel() {
-    const end = new Date(climate.end * 1000), start = new Date((climate.end - climate.hours * 3600 + 1) * 1000);
+  function periodLabel(rng = climate) {
+    const end = new Date(rng.end * 1000), start = new Date((rng.end - rng.hours * 3600 + 1) * 1000);
     const dm = {day: 'numeric', month: 'short'}, my = {month: 'short', year: 'numeric'};
     const thisYear = end.getFullYear() === new Date().getFullYear();
-    if (climate.hours <= 24) {
+    if (rng.hours <= 24) {
       const t = (d) => d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
-      return climate.live ? 'Last 24 hours' : `${start.toLocaleDateString([], {weekday: 'short', ...dm})} ${t(start)} – ${end.toLocaleDateString([], {weekday: 'short', ...dm})} ${t(end)}`;
+      return rng.live ? 'Last 24 hours' : `${start.toLocaleDateString([], {weekday: 'short', ...dm})} ${t(start)} – ${end.toLocaleDateString([], {weekday: 'short', ...dm})} ${t(end)}`;
     }
-    if (climate.hours > 24 * 32) return climate.live ? 'Last 12 months' : `${start.toLocaleDateString([], my)} – ${end.toLocaleDateString([], my)}`;
+    if (rng.hours > 24 * 32) return rng.live ? 'Last 12 months' : `${start.toLocaleDateString([], my)} – ${end.toLocaleDateString([], my)}`;
     const o = thisYear ? dm : {...dm, year: 'numeric'};
     return `${start.toLocaleDateString([], dm)} – ${end.toLocaleDateString([], o)}`;
   }
@@ -430,18 +430,18 @@
 
   // A line over the period shown, with an optional dashed line (the frost temperature).
   // For a year (daily points) a shaded band shows each day's low to high behind the average.
-  function timeChart(points, key, fmt, refLine, fixed, daily) {
+  function timeChart(points, key, fmt, refLine, fixed, daily, rng = climate) {
     const box = h('<div class="st-chart"></div>');
     const pts = points.filter(p => p[key] != null);
     if (pts.length < 2) {
-      box.innerHTML = `<p class="muted">${climate.live ? 'Not enough readings yet. It reads the sensor every 5 minutes.' : 'No readings for this time.'}</p>`;
+      box.innerHTML = `<p class="muted">${rng.live ? 'Not enough readings yet. It reads the sensor every 5 minutes.' : 'No readings for this time.'}</p>`;
       return box;
     }
-    const hours = climate.hours;
+    const hours = rng.hours;
     const band = daily && key === 'temperature';
     requestAnimationFrame(() => {
       const W = Math.max(260, box.clientWidth || 600), H = 140, padL = 44, padB = 20, padT = 8;
-      const end = climate.end, start = end - hours * 3600;
+      const end = rng.end, start = end - hours * 3600;
       const vals = pts.map(p => p[key]).concat(refLine != null ? [refLine] : []);
       if (band) pts.forEach(p => { if (p.lo != null) vals.push(p.lo); if (p.hi != null) vals.push(p.hi); });
       let lo = fixed ? fixed[0] : Math.floor(Math.min(...vals) - 1), hi = fixed ? fixed[1] : Math.ceil(Math.max(...vals) + 1);
@@ -524,6 +524,9 @@
     });
     return box;
   }
+
+  // The Sensors tab draws its rooms with the same graphs (doors.js).
+  window.climateCharts = {timeChart, periodLabel, RANGES, RANGE_WORD};
 
   // ---------- how often it gets people right (tuning.py) ----------
   function accuracyCard() {

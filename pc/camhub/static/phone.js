@@ -10,7 +10,7 @@
     {tab: 'smart', label: 'Smart alerts', text: 'Faces, cars, parcels and lines'},
     {tab: 'stats', label: 'Stats', text: 'Busiest times, visitors and reports'},
     {tab: 'weather', label: 'Weather', text: 'Garden temperature, rain and sunshine'},
-    {tab: 'doors', label: 'Doors', text: 'Door and window sensors'},
+    {tab: 'doors', label: 'Sensors', text: 'Room temperatures, doors and windows'},
     {tab: 'ai', label: 'AI', text: 'Smart helpers and the AI model'},
     {tab: 'perf', label: 'Server', text: 'How the PC is coping'},
     {tab: 'settings', label: 'Settings', text: 'Cameras, alerts, updates and look'},

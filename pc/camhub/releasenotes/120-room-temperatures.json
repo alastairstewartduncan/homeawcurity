@@ -1,0 +1,9 @@
+{
+  "pr": 120,
+  "version": "next",
+  "date": "2026-12-30",
+  "kind": "new",
+  "title": "Room temperatures",
+  "text": "Plug in a Sonoff Zigbee stick and it's found and set up by itself. Hold the button on each temperature sensor, pick its room, and see how warm and how humid every room is, with graphs and an alert if one gets cold or damp. The Doors tab is now called Sensors.",
+  "where": "Sensors tab"
+}

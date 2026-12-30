@@ -1,19 +1,24 @@
 """Talks to Zigbee sensors through a USB stick plugged into this PC. Nothing goes online.
 
-Made for the Sonoff ZBDongle-E (Silicon Labs EFR32, EmberZNet firmware), driven by the bellows and
-zigpy libraries (the same ones Home Assistant uses). The stick runs its own Zigbee network; this
-file only turns what sensors say into plain reports for doors.py:
+Works with Sonoff's Zigbee sticks, driven by the zigpy libraries (the same ones Home Assistant uses):
+- ZBDongle-E, Dongle Plus MG24, Dongle Lite MG21 (Silicon Labs chips, "ezsp"), through bellows
+- ZBDongle-P (Texas Instruments chip, "znp"), through zigpy-znp
+Which one it is gets worked out by itself (scan_ports, radio_order), and remembered.
+The stick runs its own Zigbee network; this file only turns what sensors say into plain reports
+for doors.py:
 
     on_report(ieee, what, value)    what is one of:
         "contact"   True when open (a door, window or letterbox flap)
         "motion"    True when movement is seen
         "battery"   percent left (0-100)
         "tamper"    True when the case is opened
-        "temperature", "lux"   extras some sensors send (the Hue outdoor sensor does)
-    on_device(info)                  a sensor joined or told us who it is
+        "temperature" (°C), "humidity" (%)   room sensors (Sonoff SNZB-02 family)
+        "lux"       light, from some motion sensors
+    on_device(info)                  a sensor joined ("joining": True), told us who it is, or
+                                     couldn't be read ("failed": True)
     on_left(ieee)                    a sensor left the network
 
-There is also DemoRadio, a pretend stick with pretend sensors, for trying the Doors tab before
+There is also DemoRadio, a pretend stick with pretend sensors, for trying the Sensors tab before
 the kit arrives (and for the tests).
 
 What sensors send, in Zigbee terms:
@@ -21,11 +26,16 @@ What sensors send, in Zigbee terms:
   report once enrolled with this PC as their alarm panel (IAS CIE), done just after they join.
 - motion sensors (Philips Hue outdoor SML002/SML004, IKEA): Occupancy cluster 0x0406, bit 0.
   Some motion sensors use IAS Zone instead; zone type 0x000D marks those as motion.
+- room sensors (Sonoff SNZB-02B, 02P, 02D ...): Temperature 0x0402 and Relative Humidity 0x0405, both in
+  hundredths. They report on a change, and at least every hour.
 - batteries: Power Configuration 0x0001, "battery percentage remaining" in half percents.
 """
 import asyncio
 import logging
 import os
+import re
+import subprocess
+import sys
 import threading
 import time
 
@@ -36,30 +46,187 @@ OCCUPANCY = 0x0406
 POWER = 0x0001
 TEMPERATURE = 0x0402
 ILLUMINANCE = 0x0400
+HUMIDITY = 0x0405
+ON_OFF = 0x0006
+THERMOSTAT = 0x0201
+WATCHED = (IAS_ZONE, OCCUPANCY, POWER, TEMPERATURE, HUMIDITY, ILLUMINANCE)
 
 MOTION_ZONE_TYPES = {0x000D, 0x002D}   # motion sensor, vibration/movement sensor
 
-# USB serial chips seen on Zigbee sticks: the ZBDongle-E (CH9102F, or CP2102N on early ones).
-KNOWN_USB = {(0x1A86, 0x55D4), (0x10C4, 0xEA60), (0x1A86, 0x7523)}
+# USB serial chips on Zigbee sticks. The CH9102F is what the ZBDongle-E has; the others are also on
+# plenty of things that aren't Zigbee (ESP32 boards, for one), so on their own they only mean "maybe".
+LIKELY_USB = {(0x1A86, 0x55D4)}
+MAYBE_USB = {(0x10C4, 0xEA60), (0x1A86, 0x7523)}
+STICK_WORDS = ("zigbee", "sonoff", "itead")
+
+# What each sensor is, looked up from the model it reports: (what to call it, what it does).
+# Sensors that aren't listed still work: _kind_of goes by what they can measure.
+MODELS = {
+    "SNZB-02B": ("Sonoff temperature and humidity sensor", "climate"),
+    "SNZT-02B": ("Sonoff temperature and humidity sensor", "climate"),
+    "SNZB-02P": ("Sonoff temperature and humidity sensor", "climate"),
+    "SNZB-02": ("Sonoff temperature and humidity sensor", "climate"),
+    "TH01": ("Sonoff temperature and humidity sensor", "climate"),
+    "SNZB-02M": ("Sonoff temperature, humidity and pressure sensor", "climate"),
+    "SNZB-02D": ("Sonoff temperature and humidity sensor with a screen", "climate"),
+    "SNZB-02DR2": ("Sonoff temperature and humidity sensor with a screen", "climate"),
+    "SNZB-02UL": ("Sonoff temperature and humidity sensor", "climate"),
+    "SNZB-02WD": ("Sonoff waterproof temperature and humidity sensor", "climate"),
+    "SNZB-02LD": ("Sonoff temperature probe", "climate"),
+    "SNZB-04": ("Sonoff door and window sensor", "contact"),
+    "DS01": ("Sonoff door and window sensor", "contact"),
+    "SNZB-04P": ("Sonoff door and window sensor", "contact"),
+    "SNZB-04PR2": ("Sonoff door and window sensor", "contact"),
+    "SNZT-04P": ("Sonoff door and window sensor", "contact"),
+    "SNZB-03": ("Sonoff motion sensor", "motion"),
+    "MS01": ("Sonoff motion sensor", "motion"),
+    "SNZB-03P": ("Sonoff motion sensor", "motion"),
+    "SNZB-03PR2": ("Sonoff motion sensor", "motion"),
+    "SNZT-03P": ("Sonoff motion sensor", "motion"),
+    "SNZB-06P": ("Sonoff presence sensor", "motion"),
+    "SML001": ("Philips Hue motion sensor", "motion"),
+    "SML002": ("Philips Hue outdoor motion sensor", "motion"),
+    "SML003": ("Philips Hue motion sensor", "motion"),
+    "SML004": ("Philips Hue outdoor motion sensor", "motion"),
+    "S60ZBTPG": ("Sonoff smart plug", "plug"),
+    "S60ZBTPF": ("Sonoff smart plug", "plug"),
+    "SNZB-01": ("Sonoff button", "other"),
+    "SNZB-01P": ("Sonoff button", "other"),
+    "SNZB-01M": ("Sonoff button", "other"),
+    "SNZB-05": ("Sonoff water leak sensor", "other"),
+    "SNZB-05P": ("Sonoff water leak sensor", "other"),
+}
 
 
-def find_port():
-    """The COM port the Zigbee stick is on, or None. Picks one that says Zigbee or Sonoff first."""
+def look_up(model, manufacturer=None):
+    """(what to call a sensor, its kind or None) from the model it reports."""
+    model = str(model or "").strip("\x00 ")
+    hit = MODELS.get(model.upper())
+    # Some old eWeLink door and motion sensors call themselves another model: go by what they do.
+    if hit and str(manufacturer or "").lower() == "ewelink":
+        return hit[0], None
+    if hit:
+        return hit
+    return " ".join(x for x in (str(manufacturer or "").strip("\x00 "), model) if x), None
+
+
+# ---- finding the stick ----------------------------------------------------------------------
+
+# Windows calls these ports by their chip ("Silicon Labs CP210x USB to UART Bridge (COM4)"). What the
+# stick calls itself ("SONOFF Zigbee 3.0 USB Dongle Plus V2") is kept in this property.
+_WIN_NAMES = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+              "Get-PnpDevice -PresentOnly -Class Ports -ErrorAction SilentlyContinue | ForEach-Object { "
+              "$n=(Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName "
+              "'DEVPKEY_Device_BusReportedDeviceDesc' -ErrorAction SilentlyContinue).Data; "
+              "\"$($_.FriendlyName)|$n\" }")
+_win_names = (None, {})     # (the ports it was asked for, {port: name})
+
+
+def parse_win_names(text):
+    out = {}
+    for line in (text or "").splitlines():
+        friendly, _, name = line.partition("|")
+        m = re.search(r"\((COM\d+)\)", friendly)
+        if m and name.strip():
+            out[m.group(1).upper()] = name.strip()
+    return out
+
+
+def _bus_names(devices):
+    """{COM port: what the device calls itself} on Windows. Asked again only when the ports change."""
+    global _win_names
+    key = tuple(sorted(devices))
+    if not sys.platform.startswith("win") or not key:
+        return {}
+    if _win_names[0] != key:
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _WIN_NAMES],
+                               capture_output=True, encoding="utf-8", errors="replace", timeout=30,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            _win_names = (key, parse_win_names(r.stdout))
+        except (OSError, subprocess.SubprocessError) as err:
+            log.debug("Couldn't ask Windows what the ports are: %s", err)
+            _win_names = (key, {})
+    return _win_names[1]
+
+
+def rate_port(vid, pid, words):
+    """"sure" (it says it's a Zigbee stick), "likely" (the ZBDongle-E's chip), "maybe", or None."""
+    words = words.lower()
+    if any(w in words for w in STICK_WORDS):
+        return "sure"
+    if (vid, pid) in LIKELY_USB:
+        return "likely"
+    if (vid, pid) in MAYBE_USB:
+        return "maybe"
+    return None
+
+
+def scan_ports():
+    """USB ports that are or may be a Zigbee stick, best first:
+    [{"port", "name", "sure": "sure"|"likely"|"maybe"}]"""
     try:
         from serialx import list_serial_ports
-        ports = list_serial_ports()
+        ports = [p for p in list_serial_ports() if p.vid is not None]
     except Exception as err:
         log.debug("Couldn't list serial ports: %s", err)
-        return None
-    def words(p):
-        return " ".join(str(x or "") for x in (p.product, p.manufacturer, p.interface_description)).lower()
+        return []
+    names = _bus_names([str(p.device).upper() for p in ports])
+    out = []
     for p in ports:
-        if "zigbee" in words(p) or "sonoff" in words(p) or "itead" in words(p):
-            return p.device
-    for p in ports:
-        if (p.vid, p.pid) in KNOWN_USB:
-            return p.device
-    return None
+        own = names.get(str(p.device).upper()) or ""
+        sure = rate_port(p.vid, p.pid, " ".join(str(x or "") for x in (
+            own, p.product, p.manufacturer, p.interface_description)))
+        if sure:
+            out.append({"port": str(p.device), "name": own or str(p.product or "") or "USB serial device", "sure": sure})
+    rank = {"sure": 0, "likely": 1, "maybe": 2}
+    return sorted(out, key=lambda x: (rank[x["sure"]], x["port"]))
+
+
+def radio_order(name="", known=""):
+    """Which way to talk to the stick, likeliest first. Silicon Labs ("ezsp") goes first when it's
+    not known: trying "znp" flips the port's control lines, which can upset the other sort."""
+    if known in ("ezsp", "znp"):
+        first = known
+    else:
+        first = "znp" if re.search(r"cc\d{4}|dongle-p\b", name or "", re.I) else "ezsp"
+    return [first, "znp" if first == "ezsp" else "ezsp"]
+
+
+def radio_app(kind):
+    """The zigpy driver for a sort of stick."""
+    if kind == "znp":
+        from zigpy_znp.zigbee.application import ControllerApplication
+    else:
+        from bellows.zigbee.application import ControllerApplication
+    return ControllerApplication
+
+
+def _device_config(port, baudrate=115200, flow_control="software", kind="ezsp"):
+    import zigpy.config as zc
+
+    # The TI stick has no flow control.
+    return {zc.CONF_DEVICE_PATH: port, zc.CONF_DEVICE_BAUDRATE: int(baudrate or 115200),
+            zc.CONF_DEVICE_FLOW_CONTROL: None if kind == "znp" else flow_control}
+
+
+async def probe(port, name="", known="", baudrate=115200, flow_control="software", timeout=45):
+    """(sort of stick, its settings) when a Zigbee stick answers on this port, else (None, None)."""
+    for kind in radio_order(name, known):
+        try:
+            found = await asyncio.wait_for(
+                radio_app(kind).probe(_device_config(port, baudrate, flow_control, kind)), timeout)
+        except Exception as err:
+            log.debug("Zigbee: no %s stick on %s: %s", kind, port, err or type(err).__name__)
+            continue
+        if found:
+            return kind, found if isinstance(found, dict) else _device_config(port, baudrate, flow_control, kind)
+    return None, None
+
+
+def is_stick(port, name=""):
+    """Asks the port whether it's a Zigbee stick (takes up to a minute or so)."""
+    return asyncio.run(probe(port, name))[0]
 
 
 def available():
@@ -78,6 +245,11 @@ def zone_report(zone_status, motion=False):
     if zs & 0x0008:
         out.append(("battery_low", True))
     return out
+
+
+def sane(what, value):
+    """False for readings that can't be real (sensors send these when they have no reading)."""
+    return -40 <= value <= 100 if what == "temperature" else 0 <= value <= 100
 
 
 def ieee_str(ieee):
@@ -121,7 +293,12 @@ class DemoRadio(BaseRadio):
         ("00:12:4b:00:aa:00:00:02", "SNZB-04P", "SONOFF", "contact"),
         ("00:12:4b:00:aa:00:00:03", "SNZB-04P", "SONOFF", "contact"),
         ("00:17:88:01:aa:00:00:04", "SML002", "Signify Netherlands B.V.", "motion"),
+        ("00:12:4b:00:aa:00:00:05", "SNZB-02B", "SONOFF", "climate"),
+        ("00:12:4b:00:aa:00:00:06", "SNZB-02B", "SONOFF", "climate"),
+        ("00:12:4b:00:aa:00:00:07", "SNZB-02B", "SONOFF", "climate"),
     ]
+    ROOMS = {"00:12:4b:00:aa:00:00:05": (20.4, 48), "00:12:4b:00:aa:00:00:06": (18.9, 55),
+             "00:12:4b:00:aa:00:00:07": (17.2, 63)}
 
     def start(self):
         self.state, self.message, self.port = "running", "Pretend sensors (no stick needed)", "demo"
@@ -129,9 +306,15 @@ class DemoRadio(BaseRadio):
     def permit(self, seconds=120):
         self.permit_until = time.time() + seconds
         for ieee, model, maker, kind in self.SENSORS:
-            self.on_device({"ieee": ieee, "model": model, "manufacturer": maker, "kind": kind, "lqi": 200})
-            self.on_report(ieee, "battery", 100 if kind == "contact" else 87)
-            self.on_report(ieee, kind, False)
+            self.on_device({"ieee": ieee, "model": model, "manufacturer": maker, "kind": kind, "lqi": 200,
+                            "label": look_up(model, maker)[0]})
+            self.on_report(ieee, "battery", 87 if kind == "motion" else 100)
+            if kind == "climate":
+                temp, hum = self.ROOMS[ieee]
+                self.on_report(ieee, "temperature", temp)
+                self.on_report(ieee, "humidity", hum)
+            else:
+                self.on_report(ieee, kind, False)
 
     def fake(self, ieee, what, value):
         self.on_report(ieee, what, value)
@@ -199,8 +382,10 @@ class _ClusterListener:
         elif cid == POWER and attrid == 0x0020 and value:
             # Only voltage: CR2032 / AAA pairs run from about 3.0 V (full) to 2.3 V (flat).
             self._report("battery_volts", int(value) / 10)
-        elif cid == TEMPERATURE and attrid == 0x0000 and value is not None:
-            self._report("temperature", round(int(value) / 100, 1))
+        elif cid in (TEMPERATURE, HUMIDITY) and attrid == 0x0000 and value is not None:
+            what, v = "temperature" if cid == TEMPERATURE else "humidity", int(value) / 100
+            if sane(what, v):
+                self._report(what, round(v, 1))
         elif cid == ILLUMINANCE and attrid == 0x0000 and value is not None:
             self._report("lux", round(10 ** ((int(value) - 1) / 10000)) if int(value) else 0)
 
@@ -222,13 +407,20 @@ class _ClusterListener:
         pass
 
 
-class EzspRadio(BaseRadio):
-    """The real stick, through bellows + zigpy, on its own thread with its own event loop."""
+class StickRadio(BaseRadio):
+    """The real stick, through zigpy, on its own thread with its own event loop."""
 
     RETRY_SECONDS = 60
+    PLUG_SECONDS = 15           # with no stick in, look for one this often
+    SETUP_AGAIN = 300           # a sensor that slept through its set-up is asked again this often ...
+    SETUP_TRIES = 6             # ... and this many times: most report well enough without it
 
-    def __init__(self, folder, port="auto", baudrate=115200, flow_control="software", **kw):
+    def __init__(self, folder, port="auto", baudrate=115200, flow_control="software", radio="",
+                 on_radio=None, **kw):
         super().__init__(**kw)
+        self.known = radio              # "ezsp" or "znp" once it has been found out
+        self.on_radio = on_radio or (lambda kind: None)
+        self._unset = {}                # sensors not fully set up yet: ieee -> (when last tried, tries)
         self.folder = folder
         self.want_port = port or "auto"
         self.baudrate = int(baudrate or 115200)
@@ -238,6 +430,7 @@ class EzspRadio(BaseRadio):
         self._thread = None
         self._stopping = False
         self._listened = set()
+        self._tries = 0
         self._kind = {}
 
     # ---- thread and loop ----
@@ -302,35 +495,48 @@ class EzspRadio(BaseRadio):
                     self.app = None
                     if self.state != "no_stick":
                         self.state = "error"
-                        why = str(err) or ("it didn't answer. Is it the Sonoff ZBDongle-E with its usual "
+                        why = str(err) or ("it didn't answer. Is it a Sonoff Zigbee stick with its usual "
                                            "firmware, and is nothing else using it?" if isinstance(err, (TimeoutError, asyncio.TimeoutError))
                                            else type(err).__name__)
                         self.message = f"Couldn't start the Zigbee stick on {self.port}: {why}"
                     log.warning("Zigbee: %s", self.message)
-            await asyncio.sleep(self.RETRY_SECONDS)
+            await asyncio.sleep(self.PLUG_SECONDS if self.state == "no_stick" else self.RETRY_SECONDS)
 
     async def _connect(self):
-        import bellows.zigbee.application as bz
         import zigpy.config as zc
 
-        port = find_port() if self.want_port == "auto" else self.want_port
-        if not port:
-            self.state = "no_stick"
-            self.message = "No Zigbee stick found. Plug in the Sonoff ZBDongle-E (a short USB extension lead helps)."
-            raise RuntimeError(self.message)
+        name = ""
+        port = self.want_port
+        if port == "auto":
+            found = await asyncio.get_running_loop().run_in_executor(None, scan_ports)
+            if not found:
+                self.port, self.state = None, "no_stick"
+                self.message = ("No Zigbee stick found. Plug the Sonoff stick into this PC (a short USB "
+                                "extension lead helps) and it's picked up by itself.")
+                raise RuntimeError(self.message)
+            # Usually there's one. With more, one that says it's a Zigbee stick is tried first.
+            port, name = found[self._tries % len(found)]["port"], found[self._tries % len(found)]["name"]
+            self._tries += 1
         self.port = port
         self.state, self.message = "starting", f"Starting the Zigbee stick on {port}"
         os.makedirs(self.folder, exist_ok=True)
+        kind, device = await probe(port, name, self.known, self.baudrate, self.flow_control)
+        if kind is None:
+            raise TimeoutError()
         config = {
-            zc.CONF_DEVICE: {zc.CONF_DEVICE_PATH: port, zc.CONF_DEVICE_BAUDRATE: self.baudrate,
-                             zc.CONF_DEVICE_FLOW_CONTROL: self.flow_control},
+            zc.CONF_DEVICE: device,
             zc.CONF_DATABASE: os.path.join(self.folder, "zigbee.db"),
             # Don't look for firmware updates online.
             zc.CONF_OTA: {zc.CONF_OTA_ENABLED: False} if hasattr(zc, "CONF_OTA_ENABLED") else {},
         }
-        app = await bz.ControllerApplication.new(config, auto_form=True, start_radio=True)
+        app = await radio_app(kind).new(config, auto_form=True, start_radio=True)
         app.add_listener(self)
         self.app = app
+        self._tries = 0
+        self._listened.clear()
+        if kind != self.known:
+            self.known = kind
+            self.on_radio(kind)
         self.state, self.message = "running", f"Zigbee stick running on {port}"
         log.info("Zigbee stick running on %s (%d sensors known)", port, len(app.devices) - 1)
         for dev in list(app.devices.values()):
@@ -352,6 +558,10 @@ class EzspRadio(BaseRadio):
         log.info("Zigbee: %s joined", dev.ieee)
         self.on_device({"ieee": ieee_str(dev.ieee), "joining": True})
 
+    def device_init_failure(self, dev):
+        log.info("Zigbee: %s joined but couldn't be read", dev.ieee)
+        self.on_device({"ieee": ieee_str(dev.ieee), "failed": True})
+
     def device_initialized(self, dev):
         log.info("Zigbee: %s is %s %s", dev.ieee, dev.manufacturer, dev.model)
         self._listen(dev)
@@ -366,8 +576,18 @@ class EzspRadio(BaseRadio):
         self.on_left(ieee_str(dev.ieee))
 
     def connection_lost(self, exc):
-        self.state, self.message = "error", f"Lost the Zigbee stick: {exc}"
-        self.app = None
+        self.state, self.message = "error", "Lost the Zigbee stick. Is it still plugged in? Trying again every minute."
+        log.warning("Zigbee: lost the stick: %s", exc)
+        old, self.app = self.app, None
+        self.permit_until = 0
+        if old is not None:
+            self._spawn(self._close(old))       # lets go of the port, so it can be opened again
+
+    async def _close(self, app):
+        try:
+            await app.shutdown()
+        except Exception as err:
+            log.debug("Zigbee: closing the lost stick: %s", err)
 
     def __getattr__(self, name):
         # zigpy calls other listener methods we don't need (device_init_failure and so on).
@@ -385,21 +605,34 @@ class EzspRadio(BaseRadio):
                 yield cl
 
     def _kind_of(self, dev):
+        known = look_up(dev.model, dev.manufacturer)[1]
+        if known:
+            return known
         ids = {cl.cluster_id for cl in self._clusters(dev)}
         if OCCUPANCY in ids:
             return "motion"
         if IAS_ZONE in ids:
             return self._kind.get(ieee_str(dev.ieee), "contact")
-        if 0x0006 in ids and 0x0702 in ids or 0x0006 in ids and 0x0B04 in ids:
+        # Plugs, and sticks set up as repeaters: always on, so they pass messages along.
+        node = getattr(dev, "node_desc", None)
+        if ON_OFF in ids and (0x0702 in ids or 0x0B04 in ids) or getattr(node, "is_router", None) is True:
             return "plug"
+        if ids & {TEMPERATURE, HUMIDITY} and THERMOSTAT not in ids:
+            return "climate"
         return "other"
 
     def _info(self, dev):
         return {"ieee": ieee_str(dev.ieee), "model": dev.model, "manufacturer": dev.manufacturer,
+                "label": look_up(dev.model, dev.manufacturer)[0],
                 "kind": self._kind_of(dev), "lqi": getattr(dev, "lqi", None)}
 
     def _seen(self, dev):
-        pass
+        """A sensor just spoke, so it's awake: finish setting it up if it slept through that."""
+        key = ieee_str(dev.ieee)
+        tried, times = self._unset.get(key, (0, self.SETUP_TRIES))
+        if times < self.SETUP_TRIES and time.monotonic() - tried >= self.SETUP_AGAIN:
+            self._unset[key] = (time.monotonic(), times)
+            self._spawn(self._configure(dev))
 
     def _listen(self, dev):
         key = ieee_str(dev.ieee)
@@ -407,11 +640,12 @@ class EzspRadio(BaseRadio):
             return
         self._listened.add(key)
         for cl in self._clusters(dev):
-            if cl.cluster_id in (IAS_ZONE, OCCUPANCY, POWER, TEMPERATURE, ILLUMINANCE):
+            if cl.cluster_id in WATCHED:
                 _ClusterListener.attach(self, dev, cl)
 
     async def _configure(self, dev):
         """Just after joining (while battery sensors are still awake): enrol and ask for reports."""
+        missed = False
         for cl in self._clusters(dev):
             try:
                 if cl.cluster_id == IAS_ZONE:
@@ -430,11 +664,21 @@ class EzspRadio(BaseRadio):
                     await cl.bind()
                     await cl.configure_reporting("battery_percentage_remaining", 3600, 21600, 2)
                     res = await cl.read_attributes(["battery_percentage_remaining"], allow_cache=False)
-                elif cl.cluster_id == TEMPERATURE:
+                elif cl.cluster_id in (TEMPERATURE, HUMIDITY):
                     await cl.bind()
-                    await cl.configure_reporting("measured_value", 60, 1800, 50)
+                    # At least every half hour, and sooner for a change of 0.2°C or 1%. Then read it
+                    # now, so the room shows straight away.
+                    await cl.configure_reporting("measured_value", 30, 1800, 20 if cl.cluster_id == TEMPERATURE else 100)
+                    await cl.read_attributes(["measured_value"], allow_cache=False)
             except Exception as err:
+                missed = True
                 log.info("Zigbee: setting up %s cluster 0x%04X: %s", dev.ieee, cl.cluster_id, err)
+
+        key = ieee_str(dev.ieee)
+        if missed:
+            self._unset[key] = (time.monotonic(), self._unset.get(key, (0, 0))[1] + 1)
+        else:
+            self._unset.pop(key, None)
 
     async def _enroll_response(self, cl):
         try:

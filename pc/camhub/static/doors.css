@@ -1,4 +1,4 @@
-/* Doors tab and the doors strip on the Live tab (doors.js). */
+/* Sensors tab, and the doors and rooms strips on the Live tab (doors.js). */
 .doors-strip { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; margin-bottom: 12px;
   padding: 10px 14px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
 .doors-strip svg.i { width: 20px; height: 20px; padding: 6px; border-radius: 50%; box-sizing: content-box; flex: none;
@@ -66,3 +66,43 @@
   .brand-text { display: none; }
 }
 .dr-form { max-width: 620px; }
+
+/* Setting up */
+.dr-steps { margin: 12px 0; padding-left: 22px; display: grid; gap: 8px; }
+.dr-look { display: flex; align-items: center; gap: 10px; margin: 14px 0 0; font-weight: 600; }
+.dr-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.dr-dot.on { background: var(--ok); }
+.dr-pair-help ul { margin: 8px 0 0; padding-left: 20px; }
+.dr-pair-help.bad { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+
+/* Rooms */
+.rm-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+.rm-tile { --rm: var(--muted); display: flex; flex-direction: column; padding: 12px 14px; border-radius: var(--radius-sm);
+  background: var(--panel-2); border: 1px solid var(--line); border-top: 3px solid var(--rm); }
+.rm-tile.ok { --rm: var(--ok); } .rm-tile.cold { --rm: #5aa9ff; } .rm-tile.cool { --rm: #4fc3d9; }
+.rm-tile.hot { --rm: var(--warn); } .rm-tile.damp { --rm: #8b7cf6; }
+.rm-tile.picked { border-color: var(--accent); border-top-color: var(--rm); }
+.rm-tile.naming { --rm: var(--accent); grid-column: 1 / -1; gap: 10px; }
+.rm-tile.naming .muted.small { display: block; }
+.rm-main { display: grid; gap: 2px; padding: 0; border: 0; background: none; text-align: left; color: inherit; width: 100%; justify-items: start; }
+.rm-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.rm-now { display: flex; align-items: baseline; gap: 12px; }
+.rm-now b { font-size: 32px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.rm-tile.old .rm-now { opacity: .55; }
+.rm-hum small { color: var(--muted); }
+.rm-feel { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.rm-feel::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--rm); }
+.rm-tile .dr-edit { margin: 0 -8px -6px auto; }
+.rm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rm-own { display: flex; gap: 8px; }
+.rm-own input { padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; min-width: 0; width: 220px; color: var(--text); }
+.rm-set { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rm-set input[type=number] { width: 70px !important; }
+.rooms-strip svg.i { color: var(--accent); background: var(--accent-soft); }
+.doors-strip > .rs-list { display: flex; gap: 6px 18px; flex-wrap: wrap; }
+.rs-room { white-space: nowrap; } .rs-room.old { opacity: .55; }
+@media (max-width: 760px) {
+  .rm-grid { grid-template-columns: 1fr 1fr; }
+  .rm-now { flex-wrap: wrap; gap: 0 10px; } .rm-now b { font-size: 28px; }
+  .rm-chips button { min-height: 40px; }
+}

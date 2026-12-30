@@ -1178,7 +1178,16 @@ async function camerasCard() {
   card.innerHTML = `<h2>Cameras</h2>
     <p class="muted" style="margin-top:0">Enter the camera's IP address and login, then press <b>Find and save</b>.
     A.S.D Home Security searches the camera for its video and starts using it straight away.
-    Find the IP address in the Hiseeu app's device info, or your router's list of devices.</p>`;
+    Don't know the IP address? Scan your network and pick the camera from the list.</p>`;
+  if (window.scanBox) {
+    card.appendChild(window.scanBox((found) => {
+      $$('.cam-form.new', card).forEach(x => x.remove());
+      const f = cameraForm(null, found);
+      $('.cam-scan', card).after(f);
+      f.scrollIntoView({block: 'center', behavior: 'smooth'});
+      $('[name=password]', f).focus({preventScroll: true});
+    }));
+  }
   for (const c of cams) card.appendChild(cameraForm(c));
   const add = document.createElement('button'); add.textContent = '+ Add a camera';
   add.addEventListener('click', () => { card.insertBefore(cameraForm(null), add); add.remove(); });
@@ -1186,19 +1195,20 @@ async function camerasCard() {
   return card;
 }
 
-function cameraForm(c) {
-  const f = document.createElement('div'); f.className = 'cam-form';
+// `found` is a camera picked from a network scan, to fill in a new form.
+function cameraForm(c, found = null) {
+  const f = document.createElement('div'); f.className = 'cam-form' + (c ? '' : ' new');
   const id = c ? c.id : 'new';
   f.innerHTML = `
     <div class="cam-form-head"><b>${c ? esc(c.name) : 'New camera'}</b>
       <span class="pill ${c && c.configured ? 'ok' : 'off'}">${c ? (c.configured ? 'Set up' : 'Not found yet') : 'New'}</span></div>
     <div class="grid-form">
-      <label>Name<input name="name" value="${esc(c ? c.name : 'Front')}" maxlength="40"></label>
-      <label>IP address<input name="ip" value="${esc(c ? c.ip : '')}" placeholder="192.168.1.50" inputmode="decimal"></label>
+      <label>Name<input name="name" value="${esc(c ? c.name : found ? found.name || found.model || 'Camera' : 'Front')}" maxlength="40"></label>
+      <label>IP address<input name="ip" value="${esc(c ? c.ip : found ? found.ip : '')}" placeholder="192.168.1.50" inputmode="decimal"></label>
       <label>User name<input name="user" value="${esc(c ? c.user || 'admin' : 'admin')}" autocomplete="off"></label>
       <label>Password<input name="password" type="password" autocomplete="new-password"
         placeholder="${c && c.has_password ? 'Unchanged' : 'Camera password'}"></label>
-      <label>ONVIF port<input name="onvif_port" value="${esc(c ? c.onvif_port : 8888)}" inputmode="numeric"></label>
+      <label>ONVIF port<input name="onvif_port" value="${esc(c ? c.onvif_port : (found && found.onvif_port) || 8888)}" inputmode="numeric"></label>
     </div>
     <div class="toolbar"><button class="primary find">Find and save</button>
       ${c && c.configured ? '<button class="diag">Check video</button>' : ''}
@@ -1212,7 +1222,8 @@ function cameraForm(c) {
     try {
       const r = await api('/api/cameras/setup', {method: 'POST', body: JSON.stringify({
         id: c ? c.id : null, name: val('name'), ip: val('ip'), user: val('user'),
-        password: val('password'), onvif_port: val('onvif_port')})});
+        password: val('password'), onvif_port: val('onvif_port'),
+        rtsp_port: found && found.ip === val('ip').trim() ? found.rtsp_port : null})});
       log.textContent = r.log.join('\n');
       if (r.ok) {
         toast('Camera saved');

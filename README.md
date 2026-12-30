@@ -79,6 +79,9 @@ You need Windows 10 or 11 (64-bit). The PC should stay switched on.
 **To add a camera or change its IP address or login later**, open A.S.D Home Security, go to
 **Settings > Cameras**, fill in the details and press **Find and save**. It searches the camera
 and starts using it straight away, with no restart needed. You can add more cameras there too.
+Don't know the address? Press **Scan my network** there: it lists the cameras on the same network
+as the PC, and **Add** fills in the form so only the login is left to type. No passwords are tried
+during a scan. Cameras that only work through their maker's app don't show up.
 
 The Start menu also has **Find camera again** (the same search, from a command window), **Change
 password**, **Restart A.S.D Home Security**, and shortcuts to the settings and recordings folders.

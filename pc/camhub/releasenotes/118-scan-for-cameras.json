@@ -1,0 +1,9 @@
+{
+  "pr": 118,
+  "version": "next",
+  "date": "2026-12-30",
+  "kind": "new",
+  "title": "Scan your network for cameras",
+  "text": "Press Scan my network and the app lists the cameras it finds at home, so you no longer need to hunt for an IP address. Press Add next to one, type its login, and it starts working. Cameras you've already added are marked.",
+  "where": "Settings › Cameras and motion"
+}

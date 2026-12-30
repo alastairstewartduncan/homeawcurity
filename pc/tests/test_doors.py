@@ -97,7 +97,7 @@ def test_pairing_adds_sensors_with_names(tmp_path):
     d.radio.start()
     d.radio.permit(60)
     s = d.summary()
-    assert len(s["sensors"]) == 4
+    assert len(s["sensors"]) == 7
     kinds = {x["ieee"]: x["role"] for x in s["sensors"]}
     assert kinds[PATH] == "path" and kinds[FRONT] == "door"
     assert all(x["battery"] for x in s["sensors"])
@@ -259,7 +259,7 @@ def test_routes(tmp_path):
     client = TestClient(create_app(hub))
     assert client.post("/api/login", json={"password": "pw123456"}).status_code == 200
     s = client.get("/api/doors").json()
-    assert s["radio"]["state"] == "running" and len(s["sensors"]) == 4
+    assert s["radio"]["state"] == "running" and len(s["sensors"]) == 7
     assert client.put(f"/api/doors/sensors/{FRONT}", json={"role": "window"}).json()["role"] == "window"
     assert client.put(f"/api/doors/sensors/{FRONT}", json={"role": "x"}).status_code == 400
     assert client.put("/api/doors/settings", json={"left_open_minutes": 3}).json()["left_open_minutes"] == 3

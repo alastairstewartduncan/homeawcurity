@@ -113,7 +113,7 @@ TOOLS = [
     _tool("app_settings", "The app's current settings for one section (secrets hidden). Leave section out "
           "to list the sections.", {"section": _s("Section name, e.g. cameras, smart, storage, ai")}),
     _tool("read_app", "Reads one of the app's read-only data pages as JSON, e.g. /api/health, /api/stats, "
-          "/api/today, /api/climate, /api/doors, /api/storage. Use with no path to list every page.",
+          "/api/today, /api/climate, /api/rooms, /api/doors, /api/storage. Use with no path to list every page.",
           {"path": _s("The page, starting /api/ (may include ?query)")}),
 ]
 TOOL_NAMES = {t["function"]["name"] for t in TOOLS}

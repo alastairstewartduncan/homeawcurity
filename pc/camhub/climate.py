@@ -192,56 +192,7 @@ class Climate:
     # ---- graphs ----------------------------------------------------------------------------
 
     def history(self, device, hours=24, end=None):
-        """Readings for the graph over `hours` up to `end` (a time; now when left out).
-        A day shows every reading, a week or month half-hour averages, and anything longer one point
-        a day with that day's low and high ("lo", "hi"), so a whole year stays light."""
-        hours = max(1, min(24 * 366, int(hours)))
-        now = int(self.clock())
-        end = now if not end else min(now, int(end))
-        since = end - hours * 3600
-        daily = hours > 24 * 32
-        with self._lock:
-            if daily:
-                rows = self.db.execute(
-                    "SELECT date(t, 'unixepoch', 'localtime') AS d, AVG(temperature), AVG(humidity), MIN(temperature), "
-                    "MAX(temperature) FROM climate WHERE device = ? AND t >= ? AND t <= ? GROUP BY d ORDER BY d",
-                    (device, since, end)).fetchall()
-            else:
-                step = 1 if hours <= 24 else 1800
-                rows = self.db.execute(
-                    "SELECT (t / ?) * ? AS b, AVG(temperature), AVG(humidity), MIN(temperature), MAX(temperature) "
-                    "FROM climate WHERE device = ? AND t >= ? AND t <= ? GROUP BY b ORDER BY b",
-                    (step, step, device, since, end)).fetchall()
-            pend = [r for r in self._buffer if r[1] == device and since <= r[0] <= end]
-            first = self.db.execute("SELECT MIN(t) FROM climate WHERE device = ?", (device,)).fetchone()[0]
-        if daily:
-            by = {r[0]: {"t": _midday(r[0]), "day": r[0], "temperature": _r(r[1]), "humidity": _r(r[2], 0),
-                         "lo": _r(r[3]), "hi": _r(r[4])} for r in rows}
-            extra = {}
-            for r in pend:
-                extra.setdefault(datetime.date.fromtimestamp(r[0]).isoformat(), []).append(r)
-            for d, rs in extra.items():
-                ts = [r[2] for r in rs if r[2] is not None]
-                hs = [r[3] for r in rs if r[3] is not None]
-                p = by.get(d)
-                if p is None and ts:
-                    by[d] = {"t": _midday(d), "day": d, "temperature": _r(sum(ts) / len(ts)),
-                             "humidity": _r(sum(hs) / len(hs), 0) if hs else None, "lo": _r(min(ts)), "hi": _r(max(ts))}
-                elif p is not None and ts:
-                    p["lo"] = _r(min([p["lo"]] + ts) if p["lo"] is not None else min(ts))
-                    p["hi"] = _r(max([p["hi"]] + ts) if p["hi"] is not None else max(ts))
-            pts = [by[d] for d in sorted(by)]
-            lows = [p["lo"] for p in pts if p.get("lo") is not None]
-            highs = [p["hi"] for p in pts if p.get("hi") is not None]
-            lo, hi = (min(lows) if lows else None), (max(highs) if highs else None)
-        else:
-            pts = [{"t": r[0], "temperature": _r(r[1]), "humidity": _r(r[2], 0)} for r in rows]
-            pts += [{"t": r[0], "temperature": _r(r[2]), "humidity": _r(r[3], 0)} for r in pend]
-            temps = [p["temperature"] for p in pts if p["temperature"] is not None]
-            lo, hi = (min(temps) if temps else None), (max(temps) if temps else None)
-        if first is None and pend:
-            first = min(r[0] for r in pend)
-        return {"points": pts, "min": lo, "max": hi, "daily": daily, "first": first}
+        return graph(self.db, self._lock, self._buffer, int(self.clock()), device, hours, end)
 
     def summary(self, hours=24, end=None):
         hours = max(1, min(24 * 366, int(hours)))
@@ -320,6 +271,58 @@ class Climate:
                 log.exception("Climate reading failed")
             if self._stop.wait(SAMPLE_SECONDS):
                 return
+
+
+def graph(db, lock, buffer, now, device, hours=24, end=None):
+    """Readings for the graph over `hours` up to `end` (a time; now when left out).
+    A day shows every reading, a week or month half-hour averages, and anything longer one point
+    a day with that day's low and high ("lo", "hi"), so a whole year stays light."""
+    hours = max(1, min(24 * 366, int(hours)))
+    end = now if not end else min(now, int(end))
+    since = end - hours * 3600
+    daily = hours > 24 * 32
+    with lock:
+        if daily:
+            rows = db.execute(
+                "SELECT date(t, 'unixepoch', 'localtime') AS d, AVG(temperature), AVG(humidity), MIN(temperature), "
+                "MAX(temperature) FROM climate WHERE device = ? AND t >= ? AND t <= ? GROUP BY d ORDER BY d",
+                (device, since, end)).fetchall()
+        else:
+            step = 1 if hours <= 24 else 1800
+            rows = db.execute(
+                "SELECT (t / ?) * ? AS b, AVG(temperature), AVG(humidity), MIN(temperature), MAX(temperature) "
+                "FROM climate WHERE device = ? AND t >= ? AND t <= ? GROUP BY b ORDER BY b",
+                (step, step, device, since, end)).fetchall()
+        pend = [r for r in buffer if r[1] == device and since <= r[0] <= end]
+        first = db.execute("SELECT MIN(t) FROM climate WHERE device = ?", (device,)).fetchone()[0]
+    if daily:
+        by = {r[0]: {"t": _midday(r[0]), "day": r[0], "temperature": _r(r[1]), "humidity": _r(r[2], 0),
+                     "lo": _r(r[3]), "hi": _r(r[4])} for r in rows}
+        extra = {}
+        for r in pend:
+            extra.setdefault(datetime.date.fromtimestamp(r[0]).isoformat(), []).append(r)
+        for d, rs in extra.items():
+            ts = [r[2] for r in rs if r[2] is not None]
+            hs = [r[3] for r in rs if r[3] is not None]
+            p = by.get(d)
+            if p is None and ts:
+                by[d] = {"t": _midday(d), "day": d, "temperature": _r(sum(ts) / len(ts)),
+                         "humidity": _r(sum(hs) / len(hs), 0) if hs else None, "lo": _r(min(ts)), "hi": _r(max(ts))}
+            elif p is not None and ts:
+                p["lo"] = _r(min([p["lo"]] + ts) if p["lo"] is not None else min(ts))
+                p["hi"] = _r(max([p["hi"]] + ts) if p["hi"] is not None else max(ts))
+        pts = [by[d] for d in sorted(by)]
+        lows = [p["lo"] for p in pts if p.get("lo") is not None]
+        highs = [p["hi"] for p in pts if p.get("hi") is not None]
+        lo, hi = (min(lows) if lows else None), (max(highs) if highs else None)
+    else:
+        pts = [{"t": r[0], "temperature": _r(r[1]), "humidity": _r(r[2], 0)} for r in rows]
+        pts += [{"t": r[0], "temperature": _r(r[2]), "humidity": _r(r[3], 0)} for r in pend]
+        temps = [p["temperature"] for p in pts if p["temperature"] is not None]
+        lo, hi = (min(temps) if temps else None), (max(temps) if temps else None)
+    if first is None and pend:
+        first = min(r[0] for r in pend)
+    return {"points": pts, "min": lo, "max": hi, "daily": daily, "first": first}
 
 
 def _midday(day):

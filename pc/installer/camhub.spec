@@ -10,9 +10,9 @@ datas = [(os.path.join(pc, "camhub", "static"), os.path.join("camhub", "static")
          (os.path.join(pc, "camhub", "releasenotes"), os.path.join("camhub", "releasenotes"))]
 if os.path.isdir(os.path.join(pc, "models")):
     datas.append((os.path.join(pc, "models"), "models"))
-# Door and window sensors: the Zigbee libraries (zigpy keeps its database layouts as .sql files).
+# Room, door and window sensors: the Zigbee libraries (zigpy keeps its database layouts as .sql files).
 zigbee_imports = []
-for pkg in ("bellows", "zigpy", "serialx"):
+for pkg in ("bellows", "zigpy", "zigpy_znp", "serialx"):
     try:
         zigbee_imports += collect_submodules(pkg)
         datas += collect_data_files(pkg)

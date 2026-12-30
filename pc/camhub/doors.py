@@ -1,4 +1,4 @@
-"""Doors and windows: Zigbee contact and motion sensors, through a USB stick on this PC (zigbee.py).
+"""Doors, windows and rooms: Zigbee sensors, through a USB stick on this PC (zigbee.py).
 
 What it does:
 - shows each door, window and gate as open or shut, with its battery, live
@@ -9,15 +9,21 @@ What it does:
   (optionally turning the camera to a saved position first), so cats and bushes don't count
 - "left open" after a while, and "still open" when everyone has gone out
 - low battery and a sensor gone quiet show up as health alerts
+- finds the stick by itself when it's plugged in and turns this on (once turned off by hand, it
+  stays off), and works out what each new sensor is as it joins
+- temperature and humidity sensors become rooms: their readings go to rooms.py
 - keeps a log of what opened and when (stats/doors.db, a few bytes per change)
 
 Settings ("doors" in config.json):
-  {"enabled": false, "port": "auto",           "auto", "COM3" ..., or "demo" for pretend sensors
+  {"enabled": false, "auto_setup": true,       turn on when a Zigbee stick is plugged in
+   "radio": "",                                "ezsp" or "znp": the sort of stick, once known
+   "port": "auto",                             "auto", "COM3" ..., or "demo" for pretend sensors
    "left_open_minutes": 10,                     0: never
    "path_wait_seconds": 30,                     how long the camera has to see someone
    "low_battery": 15, "quiet_hours": 26,        sensor health
    "sensors": {ieee: {"name", "role", "camera", "alert", "record", "preset", "confirm"}}}
-roles: door, window, gate, letterbox (contact sensors); path, motion (motion sensors)
+roles: door, window, gate, letterbox (contact sensors); path, motion (motion sensors);
+  room (temperature and humidity sensors)
 alert: "on" (when alerts are on: everyone out or alert hours), "always", "never"
 """
 import collections
@@ -31,21 +37,28 @@ import threading
 import time
 import uuid
 
+from .rooms import Rooms
+
 log = logging.getLogger("camhub.doors")
 
 CONTACT_ROLES = ("door", "window", "gate", "letterbox")
 MOTION_ROLES = ("path", "motion")
-ROLES = CONTACT_ROLES + MOTION_ROLES
+ROOM_ROLES = ("room",)
+ROLES = CONTACT_ROLES + MOTION_ROLES + ROOM_ROLES
+KIND_ROLES = {"contact": CONTACT_ROLES + MOTION_ROLES, "motion": MOTION_ROLES + CONTACT_ROLES, "climate": ROOM_ROLES}
 ALERT_MODES = ("on", "always", "never")
 ROLE_NAMES = {"door": "Door", "window": "Window", "gate": "Gate", "letterbox": "Letterbox",
-              "path": "Path motion", "motion": "Motion"}
+              "path": "Path motion", "motion": "Motion", "room": "Room"}
 
-DEFAULTS = {"enabled": False, "port": "auto", "baudrate": 115200, "flow_control": "software",
+DEFAULTS = {"enabled": False, "auto_setup": True, "radio": "", "port": "auto", "baudrate": 115200, "flow_control": "software",
             "left_open_minutes": 10, "path_wait_seconds": 30, "low_battery": 15, "quiet_hours": 26,
             "sensors": {}}
 SENSOR_DEFAULTS = {"name": "", "role": "door", "camera": "", "alert": "on", "record": True,
                    "preset": "", "confirm": True}
 PERSON_TYPES = ("person", "stranger", "returning_stranger", "known_person")
+SCAN_SECONDS = 20          # how often to look for a stick while this is off
+PAIR_SECONDS = 180
+PAIR_LONGEST = 900         # each sensor that joins gives time for the next, up to this
 POST_COOLDOWN = 300        # one "post's arrived" per 5 minutes (the flap can bounce)
 KEEP_DAYS = 180
 PICS_KEEP = 300
@@ -85,6 +98,9 @@ def clean_settings(body, current=None):
     out.update({k: v for k, v in (current or {}).items() if k in DEFAULTS})
     if "enabled" in body:
         out["enabled"] = bool(body["enabled"])
+        out["auto_setup"] = out["enabled"]      # turned off by hand: leave it off
+    if "radio" in body:
+        out["radio"] = body["radio"] if body["radio"] in ("ezsp", "znp") else ""
     if "port" in body:
         port = str(body.get("port") or "auto").strip()
         if port not in ("auto", "demo") and not re.match(r"^(COM\d{1,3}|/dev/[\w./-]+|socket://[\w.:-]+)$", port, re.I):
@@ -126,6 +142,11 @@ class Doors:
         self.state = {}
         self.radio = None
         self._jobs = queue.Queue()
+        self.found = []             # USB ports that are or may be a Zigbee stick (zigbee.scan_ports)
+        self._not_stick = set()     # ports that were asked and aren't one
+        self._asking = None         # the port being asked now
+        self._pair_end = 0.0
+        self.rooms = Rooms(self, self.folder, clock)
         self._paths = []            # path motion waiting for the camera: [deadline, ieee, seen]
         self._people = collections.deque(maxlen=30)   # (time, camera, type, event) from the cameras
         self._last_post = 0.0
@@ -149,6 +170,8 @@ class Doors:
             old = dict(self.settings)
             new = clean_settings({k: v for k, v in body.items() if k != "sensors"}, self.settings)
             self.config.data["doors"] = new
+            if old.get("port") == "demo" and new["port"] != "demo":
+                self._drop_demo()
             self.config.save()
         radio_keys = ("enabled", "port", "baudrate", "flow_control")
         if any(old.get(k) != new.get(k) for k in radio_keys) and self._started:
@@ -163,9 +186,13 @@ class Doors:
             cur = self.settings["sensors"].get(ieee)
             if cur is None and ieee not in self.state:
                 raise KeyError(ieee)
-            self.settings["sensors"][ieee] = clean_sensor(body, cur)
-            self.config.save()
             st = self.state.get(ieee)
+            new = clean_sensor(body, cur)
+            allowed = KIND_ROLES.get((st or {}).get("kind"))
+            if allowed and new["role"] not in allowed:
+                raise ValueError("That sensor can't do that")
+            self.settings["sensors"][ieee] = new
+            self.config.save()
             if st is not None:
                 st["name"] = self.name_of(ieee)
         self._announce(ieee)
@@ -176,6 +203,7 @@ class Doors:
         with self._lock:
             self.settings["sensors"].pop(ieee, None)
             self.state.pop(ieee, None)
+            self.rooms.forget(ieee)
             self.config.save()
         if self.radio is not None:
             self._jobs.put(lambda: self.radio.remove(ieee))
@@ -190,7 +218,9 @@ class Doors:
         if cfg.get("name"):
             return cfg["name"]
         st = self.state.get(ieee) or {}
-        role = cfg.get("role") or ("path" if st.get("kind") == "motion" else "door")
+        role = cfg.get("role") or {"motion": "path", "climate": "room"}.get(st.get("kind"), "door")
+        if not cfg and st.get("kind") in (None, "other", "plug"):
+            return st.get("label") or st.get("model") or "New sensor"
         n = sorted(self.settings["sensors"]).index(ieee) + 1 if ieee in self.settings["sensors"] else ""
         return f"{ROLE_NAMES.get(role, 'Sensor')} {n}".strip()
 
@@ -207,8 +237,68 @@ class Doors:
 
         if s["port"] == "demo":
             return zigbee.DemoRadio(**kw)
-        return zigbee.EzspRadio(self.folder, port=s["port"], baudrate=s["baudrate"],
-                                flow_control=s["flow_control"], **kw)
+        return zigbee.StickRadio(self.folder, port=s["port"], baudrate=s["baudrate"],
+                                 flow_control=s["flow_control"], radio=s["radio"], on_radio=self._radio_is, **kw)
+
+    def _radio_is(self, kind):
+        with self._lock:
+            self.settings["radio"] = kind
+            self.config.save()
+
+    def look_for_stick(self):
+        """Looks at the USB ports while this is off (or trying pretend sensors). A Zigbee stick turns
+        it on; a port that only might be one is offered on the Sensors tab instead."""
+        s = self.settings
+        if s["enabled"] and s["port"] != "demo":
+            return
+        from . import zigbee
+
+        found = zigbee.scan_ports()
+        self.found = found
+        self._not_stick &= {f["port"] for f in found}      # unplugged: ask again next time
+        if s["enabled"] or not s["auto_setup"] or not zigbee.available():
+            return
+        for f in found:
+            if f["sure"] == "sure":
+                self._stick_found(f)
+                return
+            if f["sure"] == "likely" and f["port"] not in self._not_stick and self._asking is None:
+                self._asking = f["port"]
+                threading.Thread(target=self._ask_port, args=(f,), name="zigbee-ask", daemon=True).start()
+                return
+
+    def _ask_port(self, f):
+        from . import zigbee
+
+        try:
+            kind = zigbee.is_stick(f["port"], f["name"])
+            if kind and not self.settings["enabled"] and self.settings["auto_setup"]:
+                self._radio_is(kind)
+                self._stick_found(f)
+            elif not kind:
+                self._not_stick.add(f["port"])
+        except Exception:
+            log.exception("Asking %s whether it's a Zigbee stick", f["port"])
+            self._not_stick.add(f["port"])
+        finally:
+            self._asking = None
+
+    def _stick_found(self, f):
+        log.info("Zigbee stick found on %s (%s): turning on sensors", f["port"], f["name"])
+        self.update_settings({"enabled": True, "port": "auto"})
+        if not self.settings["sensors"]:
+            self._send("zigbee_found", "", "Sensors", clean_sensor({}), "Sensor stick found",
+                       "It's set up and ready. Open the Sensors tab in the app to add your room, door "
+                       "and window sensors.", None, None, True)
+
+    def _drop_demo(self):
+        """The pretend sensors go when the real stick takes over."""
+        from .zigbee import DemoRadio
+
+        for ieee, *_ in DemoRadio.SENSORS:
+            self.settings["sensors"].pop(ieee, None)
+            self.state.pop(ieee, None)
+            self.rooms.forget(ieee, history=True)
 
     def restart_radio(self):
         old, self.radio = self.radio, None
@@ -224,7 +314,8 @@ class Doors:
                 self._add_demo_sensors()
 
     def _add_demo_sensors(self):
-        names = [("Front door", "door"), ("Back door", "door"), ("Letterbox", "letterbox"), ("Garden path", "path")]
+        names = [("Front door", "door"), ("Back door", "door"), ("Letterbox", "letterbox"), ("Garden path", "path"),
+                 ("Living room", "room"), ("Kitchen", "room"), ("Bedroom", "room")]
         for (ieee, *_), (name, role) in zip(self.radio.SENSORS, names):
             if ieee not in self.settings["sensors"]:
                 cam = next(iter(getattr(self.hub, "cameras", {}) or {}), "")
@@ -232,11 +323,20 @@ class Doors:
         self.config.save()
         self.radio.permit(5)
 
-    def pair(self, seconds=120):
+    def pair(self, seconds=PAIR_SECONDS):
         if self.radio is None:
-            raise RuntimeError("Turn on door and window sensors first")
+            raise RuntimeError("Turn on sensors first")
+        for ieee in [i for i, st in self.state.items() if st.get("failed")]:
+            self.state.pop(ieee, None)
+        self._pair_end = self.clock() + PAIR_LONGEST
         self.radio.permit(seconds)
         return self.radio.status()
+
+    def _keep_pairing(self):
+        """A sensor just joined: leave time for the next one, so a whole kit goes in one after another."""
+        left = min(PAIR_SECONDS, int(self._pair_end - self.clock()))
+        if self.radio is not None and left > self.radio.status()["pairing_seconds"] > 0:
+            self.radio.permit(left)
 
     def radio_status(self):
         if not self.settings["enabled"]:
@@ -254,21 +354,38 @@ class Doors:
         new = False
         with self._lock:
             st = self.state.setdefault(ieee, {"ieee": ieee, "open": None, "battery": None, "heard": None})
-            for k in ("model", "manufacturer", "kind", "lqi"):
-                if info.get(k) is not None:
-                    st[k] = info[k]
             st["heard"] = self.clock()
-            if info.get("kind") == "plug":
-                st["repeater"] = True
-            if ieee not in self.settings["sensors"] and not st.get("repeater"):
-                role = "path" if st.get("kind") == "motion" else "door"
-                self.settings["sensors"][ieee] = clean_sensor({"role": role})
-                self.config.save()
-                new = True
-            st["name"] = self.name_of(ieee)
+            st.pop("left", None)
+            if info.get("joining") or info.get("failed"):
+                # Not known yet what it is: the page shows it's being looked up.
+                if ieee not in self.settings["sensors"] and not st.get("kind"):
+                    st["joining"], st["failed"] = not info.get("failed"), bool(info.get("failed"))
+                st["name"] = self.name_of(ieee)
+            else:
+                st.pop("joining", None)
+                st.pop("failed", None)
+                for k in ("model", "manufacturer", "label", "kind", "lqi"):
+                    if info.get(k) is not None:
+                        st[k] = info[k]
+                kind = st.get("kind")
+                if kind == "plug":
+                    st["repeater"] = True
+                cfg = self.settings["sensors"].get(ieee)
+                if cfg is None and kind in KIND_ROLES:
+                    role = {"motion": "path", "climate": "room"}.get(kind, "door")
+                    self.settings["sensors"][ieee] = clean_sensor({"role": role})
+                    new = True
+                elif cfg is not None and kind in KIND_ROLES and cfg["role"] not in KIND_ROLES[kind]:
+                    cfg["role"] = {"climate": "room", "motion": "path"}.get(kind, "door")
+                    new = True
+                if new:
+                    self.config.save()
+                st["name"] = self.name_of(ieee)
         if new:
             log.info("New sensor paired: %s (%s %s)", ieee, info.get("manufacturer"), info.get("model"))
-            self._log(ieee, "paired", f"{info.get('manufacturer') or ''} {info.get('model') or ''}".strip())
+            self._log(ieee, "paired", info.get("label") or f"{info.get('manufacturer') or ''} {info.get('model') or ''}".strip())
+        if new or st.get("repeater"):
+            self._jobs.put(self._keep_pairing)
         self._announce(ieee, paired=new)
 
     def on_left(self, ieee):
@@ -316,7 +433,7 @@ class Doors:
                     st["battery"] = int(max(0, min(100, (float(value) - 2.3) / 0.7 * 100)))
             elif what == "battery_low":
                 st["battery_low"] = bool(value)
-            elif what in ("temperature", "lux"):
+            elif what in ("temperature", "humidity", "lux"):
                 st[what] = value
             elif what == "tamper":
                 was = st.get("tamper", False)
@@ -327,6 +444,8 @@ class Doors:
             self._jobs.put(lambda: self._contact(ieee, value, cfg, now))
         elif what == "motion" and value:
             self._jobs.put(lambda: self._motion(ieee, cfg, now))
+        if what in ("temperature", "humidity") and cfg["role"] == "room":
+            self.rooms.reading(ieee, what, value, now)
         if what in ("battery", "battery_volts", "battery_low"):
             self._jobs.put(lambda: self._check_battery(ieee))
         self._jobs.put(lambda: self._clear_quiet(ieee))
@@ -514,12 +633,12 @@ class Doors:
             if bad:
                 self._radio_bad_since = self._radio_bad_since or now
                 if now - self._radio_bad_since >= 300 and self.settings["sensors"]:
-                    health._raise("door_stick", "zigbee_stick", None, "Door and window sensors aren't working",
+                    health._raise("door_stick", "zigbee_stick", None, "The sensors aren't working",
                                   self.radio.status()["message"])
             else:
                 self._radio_bad_since = None
                 if "door_stick" in getattr(health, "problems", {}):
-                    health._clear("door_stick", title="Door and window sensors are working again")
+                    health._clear("door_stick", title="The sensors are working again")
         # Everyone just went out: is anything still open?
         presence = getattr(self.hub, "presence", None)
         if presence is not None:
@@ -628,14 +747,18 @@ class Doors:
         cfg = self.sensor_cfg(ieee) or {}
         st.update({"ieee": ieee, "name": self.name_of(ieee), "settings": cfg,
                    "role": cfg.get("role") or ("repeater" if st.get("repeater") else None)})
+        if st["role"] == "room":
+            st["room"] = self.rooms.view(ieee)
         return st
 
     def summary(self):
         with self._lock:
-            ids = sorted(set(self.settings["sensors"]) | {i for i, s in self.state.items() if s.get("repeater")},
+            ids = sorted(set(self.settings["sensors"]) | {i for i, s in self.state.items() if s.get("repeater") or s.get("kind") == "other"},
                          key=lambda i: (ROLES.index((self.sensor_cfg(i) or {}).get("role", "door"))
                                         if self.sensor_cfg(i) else 99, self.name_of(i).lower()))
             sensors = [self.sensor_view(i) for i in ids]
+            joining = [{"ieee": i, "failed": bool(s.get("failed"))} for i, s in self.state.items()
+                       if (s.get("joining") or s.get("failed")) and i not in ids]
         cams = []
         for cid, cam in (getattr(self.hub, "cameras", None) or {}).items():
             presets = [{"token": p["token"], "name": p["name"]} for p in (cam.cfg.get("ptz") or {}).get("presets", [])]
@@ -643,7 +766,8 @@ class Doors:
         settings = {k: v for k, v in self.settings.items() if k != "sensors"}
         opened = [s["name"] for s in sensors if s.get("open") and s.get("role") in ("door", "window", "gate")]
         return {"settings": settings, "radio": self.radio_status(), "sensors": sensors, "cameras": cams,
-                "open": opened}
+                "open": opened, "joining": joining, "found": self.found, "asking": self._asking,
+                "rooms": self.rooms.settings}
 
     def history(self, limit=100, before=None):
         limit = max(1, min(500, int(limit)))
@@ -687,6 +811,7 @@ class Doors:
                 self.radio.stop()
             except Exception:
                 pass
+        self.rooms.stop()
 
     def _listen(self):
         while not self._stop.is_set():
@@ -714,6 +839,7 @@ class Doors:
 
     def _loop(self):
         last_check = 0.0
+        last_scan = None
         last_tidy = 0.0
         while not self._stop.is_set():
             self.run_jobs(timeout=1)
@@ -723,6 +849,16 @@ class Doors:
                     self.check()
                 except Exception:
                     log.exception("Doors check failed")
+            if last_scan is None or time.monotonic() - last_scan >= SCAN_SECONDS:
+                last_scan = time.monotonic()
+                try:
+                    self.look_for_stick()
+                except Exception:
+                    log.exception("Looking for a Zigbee stick failed")
+            try:
+                self.rooms.tick()
+            except Exception:
+                log.exception("Saving the room temperatures failed")
             if time.monotonic() - last_tidy >= 86400:
                 last_tidy = time.monotonic()
                 with self._lock:
@@ -774,10 +910,28 @@ def add_routes(app, hub):
         d.remove_sensor(ieee)
         return {"ok": True}
 
+    @app.get("/api/rooms")
+    def get_rooms():
+        return d.rooms.summary()
+
+    @app.get("/api/rooms/history")
+    def get_room_history(sensor: str, hours: int = 24, end: int = 0):
+        try:
+            return d.rooms.history(sensor.lower(), hours, end or None)
+        except KeyError:
+            raise HTTPException(404, "No such room")
+
+    @app.put("/api/rooms/settings")
+    async def put_rooms(request: Request):
+        try:
+            return d.rooms.update_settings(await body_of(request))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
     @app.post("/api/doors/pair")
     def pair():
         try:
-            return d.pair(120)
+            return d.pair()
         except Exception as e:
             raise HTTPException(409, str(e))
 
@@ -790,8 +944,8 @@ def add_routes(app, hub):
         if not isinstance(d.radio, DemoRadio):
             raise HTTPException(409, "Only for the demo sensors")
         what = body.get("what")
-        if what not in ("contact", "motion", "battery"):
-            raise HTTPException(400, "what: contact, motion or battery")
+        if what not in ("contact", "motion", "battery", "temperature", "humidity"):
+            raise HTTPException(400, "what: contact, motion, battery, temperature or humidity")
         d.radio.fake(str(body.get("sensor", "")).lower(), what, body.get("value"))
         return {"ok": True}
 

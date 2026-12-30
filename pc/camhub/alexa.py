@@ -50,6 +50,7 @@ QUESTIONS = [
     ("", "Alexa, home security update", "A short briefing: anything to check, the garden and the doors"),
     ("who came today", "Alexa, who came today", "Visits today, and who they were"),
     ("how cold is the garden", "Alexa, how cold is the garden", "Garden temperature, today's low and high, frost"),
+    ("how warm is the house", "Alexa, how warm is the house", "Each room's temperature. Or ask about one room by name"),
     ("any parcels today", "Alexa, any parcels today", "Parcels delivered, and any still on the doorstep"),
     ("are the doors shut", "Alexa, are the doors shut", "Doors and windows open now"),
     ("what happened last night", "Alexa, what happened last night", "Last night in a few words"),
@@ -86,6 +87,7 @@ _WEATHER = re.compile(r"\b(weather|rain|raining|rainy|sunny|sunshine|snow|snowin
                       r"forecast|warnings?|storm)\b")
 _GARDEN = re.compile(r"\b(mow|mowing|lawn|grass|watering|water the (garden|plants|pots)|garden jobs?|jobs in the garden|"
                      r"cover the plants|plant (out|things out)|washing (out|line)|hang (the )?washing|grit)\b")
+_HOUSE = re.compile(r"\b(house|home|inside|indoors|rooms?|upstairs|downstairs)\b")
 _DOORS = re.compile(r"\b(doors?|windows?|gates?|letterbox)\b")
 _DOOR_NOW = re.compile(r"\b(shut|closed|open|locked|unlocked|left open)\b")
 _PAST = re.compile(r"\b(today|yesterday|tonight|last|ago|this (morning|afternoon|evening|week)|on (mon|tues|wednes|thurs|fri|satur|sun)day|"
@@ -336,6 +338,52 @@ def answer_away(hub):
     return text + "." + (f" {alerts}." if alerts else "")
 
 
+def _has_doors(summary):
+    """Room sensors come through the same stick, and say nothing about doors."""
+    return any(x.get("role") not in ("room", "repeater") and x.get("kind") != "other" for x in summary.get("sensors") or [])
+
+
+def _rooms(hub):
+    rooms = getattr(hub, "rooms", None)
+    try:
+        found = rooms.summary()["rooms"] if rooms is not None else []
+    except Exception as err:
+        log.debug("No room temperatures: %s", err)
+        found = []
+    return [r for r in found if r.get("temperature") is not None]
+
+
+def _the(name):
+    name = str(name).lower()
+    return name if re.match(r"(the|my|our)\b|\w+'s?\b", name) else "the " + name
+
+
+def answer_rooms(hub, question):
+    """How warm a room is ("how warm is the kitchen") or all of them ("how warm is the house").
+    None when the question isn't about a room with a sensor."""
+    rooms = _rooms(hub)
+    q = question.lower()
+    if not rooms or not _TEMP.search(q):
+        return None
+    named = [r for r in rooms if re.search(r"\b" + re.escape(r["name"].lower()) + r"\b", q)]
+    if named:
+        # "Bedroom 2" rather than "Bedroom" when both fit.
+        r = max(named, key=lambda x: len(x["name"]))
+        text = f"It's {_num(r['temperature'])} degrees in {_the(r['name'])}"
+        if r.get("humidity") is not None:
+            text += f", with {_num(r['humidity'], 0)} percent humidity"
+        text += "."
+        return text + (" That reading is a few hours old." if r.get("stale") else "")
+    if not _HOUSE.search(q):
+        return None
+    fresh = [r for r in rooms if not r.get("stale")]
+    if not fresh:
+        return "I haven't heard from the room sensors for a few hours."
+    said = [f"{_the(r['name'])} is {_num(r['temperature'])}" for r in fresh[:8]]
+    text = ", ".join(said[:-1]) + " and " + said[-1] if len(said) > 1 else said[0]
+    return text[0].upper() + text[1:] + " degrees."
+
+
 def answer_doors(hub):
     d = getattr(hub, "doors", None)
     try:
@@ -343,7 +391,7 @@ def answer_doors(hub):
     except Exception as err:
         log.debug("No door sensors: %s", err)
         s = None
-    if not s or not s.get("sensors"):
+    if not s or not _has_doors(s):
         return "There are no door or window sensors set up yet."
     opened = s.get("open") or []
     if not opened:
@@ -601,7 +649,7 @@ def answer_secure(hub, mono=None):
     d = getattr(hub, "doors", None)
     try:
         s = d.summary() if d is not None else None
-        if s and s.get("sensors"):
+        if s and _has_doors(s):
             out.append(answer_doors(hub))
     except Exception:
         pass
@@ -705,7 +753,10 @@ def answer(hub, question):
     """{"speech", "topic"}: the spoken answer to a question."""
     q = " ".join(str(question or "").split())[:300]
     topic = topic_of(q)
-    if topic == "briefing":
+    in_room = answer_rooms(hub, q)
+    if in_room:
+        topic, text = "rooms", in_room
+    elif topic == "briefing":
         text = answer_briefing(hub)
     elif topic == "cameras":
         text = answer_cameras(hub)

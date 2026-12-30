@@ -32,7 +32,7 @@
   // ---------- tabs: Home, Activity, People, More ----------
   const PHONE_TABS = {live: ['Home', P.home], recordings: ['Activity', P.activity], seen: ['People', P.people]};
   const TITLES = {live: 'Home', recordings: 'Activity', seen: 'People', smart: 'Smart alerts', stats: 'Stats',
-    weather: 'Weather', doors: 'Doors', ai: 'AI', perf: 'Server', settings: 'Settings'};
+    weather: 'Weather', doors: 'Sensors', ai: 'AI', perf: 'Server', settings: 'Settings'};
   const original = {};
   function labelTabs() {
     for (const [tab, [label, icon]] of Object.entries(PHONE_TABS)) {

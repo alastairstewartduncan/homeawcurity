@@ -169,9 +169,11 @@ class Hub:
         # Scrape the windscreen: a warning the evening before an icy morning (windscreen.py).
         from .windscreen import Windscreen
         self.windscreen = Windscreen(self)
-        # Door and window sensors, through a Zigbee USB stick on this PC (doors.py, zigbee.py).
+        # Room temperatures and door and window sensors, through a Zigbee USB stick on this PC
+        # (rooms.py, doors.py, zigbee.py).
         from .doors import Doors
         self.doors = Doors(self)
+        self.rooms = self.doors.rooms
         # Ring doorbell, through Ring's servers: off until you sign in (ring.py).
         from .ring import RingDoorbell
         self.ring = RingDoorbell(self)
@@ -257,7 +259,7 @@ class Hub:
 
     def save_logs(self):
         """Writes the weather logs kept in memory to disk now (before an update stops us)."""
-        for name in ("climate", "daylight", "noise"):
+        for name in ("climate", "rooms", "daylight", "noise"):
             part = getattr(self, name, None)
             if part is not None and hasattr(part, "flush"):
                 try:

@@ -221,6 +221,17 @@ html.in-app nav { padding-bottom: 6px; }
 html.in-app main { padding-bottom: calc(var(--tabbar-h, 72px) + 20px); }
 
 .cam-form { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.cam-scan { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+.cam-scan-head { display: flex; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; align-items: center; }
+.cam-scan-head > div { flex: 1 1 220px; }
+.cam-scan .small { font-size: 13px; line-height: 1.4; }
+.scan-bar { height: 6px; margin-top: 12px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.scan-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .5s; }
+.scan-list:not(:empty) { margin-top: 12px; }
+.scan-row { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.scan-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.scan-note { margin: 10px 0 0; }
+.scan-note:empty { display: none; }
 .cam-form-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .grid-form { display: grid; gap: 8px 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); margin-bottom: 10px; }
 .grid-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }

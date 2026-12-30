@@ -452,10 +452,12 @@ def create_app(hub):
         """Finds a camera's video from its IP and login, then saves and starts it.
 
         Body: {"id": optional existing id, "name", "ip", "user", "password" (empty keeps the
-        saved one), "onvif_port"}. Returns {"ok", "log": [...], "camera"}.
+        saved one), "onvif_port", "rtsp_port" (optional, from a network scan)}.
+        Returns {"ok", "log": [...], "camera"}.
         """
         import copy
         import re as _re
+        from urllib.parse import urlparse
 
         from .config import DEFAULT_CAMERA
         from .discovery import find_streams
@@ -476,9 +478,18 @@ def create_app(hub):
             onvif_port = int(body.get("onvif_port") or 8888)
         except (TypeError, ValueError):
             raise HTTPException(400, "The ONVIF port must be a number")
+        try:
+            saved = urlparse(existing.get("main_url") or "").port if existing else None
+            rtsp_port = int(body.get("rtsp_port") or saved or 554)
+            if not 0 < rtsp_port < 65536:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise HTTPException(400, "The video port must be a number")
 
         log = []
-        main_url, sub_url = await asyncio.to_thread(find_streams, ip, user, password, 554, log.append)
+        main_url, sub_url = await asyncio.to_thread(find_streams, ip, user, password, rtsp_port, log.append)
+        if not main_url and rtsp_port != 554:
+            main_url, sub_url = await asyncio.to_thread(find_streams, ip, user, password, 554, log.append)
         if not main_url:
             log.append("The camera's video wasn't found. Check the IP address, user name and password, "
                        "and that the camera is switched on.")
@@ -499,6 +510,9 @@ def create_app(hub):
         await asyncio.to_thread(hub.put_camera, cfg)
         log.append("Camera found and saved. It's starting now.")
         return {"ok": True, "log": log, "camera": camera_summary(cfg)}
+
+    from . import camscan
+    camscan.add_routes(app, hub)
 
     @app.post("/api/cameras/{cam_id}/diagnose")
     async def diagnose_camera(cam_id: str):

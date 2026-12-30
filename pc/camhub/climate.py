@@ -9,7 +9,7 @@ Frost alert ("climate" in config.json):
    "frost_switch": ""}                          a Sonoff to switch on while it's frosty (and off after)
 It goes off once when the temperature drops below frost_below, as a health alert (so it reaches the
 phones), and clears when it is back 1°C above. It also sends a "frost" event, so smart home rules
-can use it too.
+can use it too. The phones aren't told again about a frost windscreen.py warns about that evening.
 """
 import datetime
 import logging
@@ -65,6 +65,7 @@ class Climate:
         self._buffer = []          # rows not written yet
         self.latest = {}           # device id -> {"t", "temperature", "humidity", "on", "name"}
         self.frosty = set()        # device ids with a frost alert going
+        self._held = {}            # device id -> (when, °C) for a frost windscreen.py is warning about
         self._noted = set()        # device ids whose missing reading has been logged
         self._stop = threading.Event()
 
@@ -145,17 +146,36 @@ class Climate:
                 self._switch(s["frost_switch"], "on", temp)
                 sw = self._device_name(s["frost_switch"])
                 msg += f" {sw} has been switched on." if sw else ""
-            if health is not None:
+            since = datetime.datetime.fromtimestamp(self.clock())
+            if self._warned(since, temp):
+                self._held[dev["id"]] = (since, temp)
+                log.info("%s. %s Not sent to the phones: the windscreen warning covers it", title, msg)
+            elif health is not None:
                 health._raise(key, "frost", None, title, msg)
             self.hub.events.publish({"type": "frost", "device": dev["id"], "camera_name": name,
                                      "temperature": temp})
         elif dev["id"] in self.frosty and (temp >= s["frost_below"] + WARM_AGAIN or not s["frost_alert"]):
             self.frosty.discard(dev["id"])
+            self._held.pop(dev["id"], None)
             if s["frost_switch"]:
                 self._switch(s["frost_switch"], "off", temp)
             if health is not None:
                 health._clear(key, title=f"{name} is above freezing again ({temp:.1f}°C)", message="",
                               quiet=not s["frost_alert"])
+        elif dev["id"] in self._held and not self._warned(*self._held[dev["id"]]):
+            # The evening came and there was nothing to warn about after all: say it's cold now.
+            del self._held[dev["id"]]
+            if health is not None and temp < s["frost_below"]:
+                health._raise(key, "frost", None, f"Frost warning: {name} is {temp:.1f}°C",
+                              f"It has dropped below {s['frost_below']:g}°C.")
+
+    def _warned(self, since, temp):
+        ws = getattr(self.hub, "windscreen", None)
+        try:
+            return ws is not None and ws.covers(since, temp)
+        except Exception:
+            log.exception("Couldn't check the windscreen warning")
+            return False
 
     def _device_name(self, dev_id):
         links = getattr(self.hub, "home_links", None)

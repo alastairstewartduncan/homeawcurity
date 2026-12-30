@@ -1,6 +1,7 @@
 'use strict';
 // More on the Weather tab (wxinsights.py): garden jobs, the garden against the Met Office forecast and the
 // nearest weather station, the camera's rain gauge, on this day, and weather warnings spoken on Alexa.
+// Scrape the windscreen (windscreen.py) goes first.
 // weather.js calls window.wxMoreInto(top, settings) on each render with two empty holders.
 // Uses api, esc, toast from app.js. Charts are plain SVG.
 (function () {
@@ -34,6 +35,48 @@
     return h(`<div class="card wide wm-jobs"><h2>Garden jobs</h2>
       <ul>${J.map(j => { const [l, c] = STATE[j.state] || STATE.no; return `<li class="${esc(j.state)}"><div><b>${esc(j.title)}</b><p class="muted">${esc(j.text)}</p></div><span class="wm-pill ${c}">${l}</span></li>`; }).join('')}</ul>
       <p class="hint">Worked out from the garden sensor, the rain the camera saw and the Met Office forecast (Settings › Your area, with a DataHub key, makes these much better).</p></div>`);
+  }
+
+  // Scrape the windscreen: will the car be iced over, when to go out, and the few settings.
+  function screenCard(W) {
+    const s = W.settings, o = W.outlook, L = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    const full = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const when = o ? (o.tomorrow ? 'tomorrow' : 'this morning') : '', t = o ? Math.round(o.at_leave) + 0 : 0;
+    let head, sub, tone = '';
+    if (!o) {
+      head = 'Nothing to go by yet';
+      sub = W.forecast_key ? 'Waiting for the Met Office forecast.' : 'Add a free Met Office DataHub key in Settings › Your area. Without one it uses the barbecue outlook forecast, or the garden sensor once that has a few nights logged.';
+    } else if (o.icy) {
+      tone = 'icy';
+      head = o.drive ? `Go out by ${o.go_out} ${when}` : `Icy ${when}, but not a day you drive`;
+      sub = `About ${t}°C at ${o.leave_at} (${o.why}). Allow around ${o.minutes} minutes to clear the windscreen.${o.source === 'garden' ? '' : ` From ${o.source}.`}`;
+    } else {
+      head = `No scraping ${when}`;
+      sub = `About ${t}°C at ${o.leave_at}, ${o.source === 'garden' ? 'going by how the garden usually cools overnight' : `going by ${o.source}`}.`;
+    }
+    const card = h(`<div class="card wide wm-screen"><h2>Scrape the windscreen</h2>
+      <div class="wm-screen-now ${tone}"><b>${esc(head)}</b><p class="muted">${esc(sub)}</p></div>
+      <label class="check"><input type="checkbox" class="ws-on"> Warn the phones the evening before</label>
+      <div class="st-row"><label class="check">I leave at <input type="time" class="ws-leave" min="04:00" max="12:00"></label>
+        <label class="check">Warn me at <input type="time" class="ws-warn" min="15:00" max="22:00"></label></div>
+      <div class="muted small">Days you drive</div>
+      <div class="wm-days" role="group" aria-label="Days you drive">${L.map((l, i) => `<button type="button" data-d="${i}" aria-label="${full[i]}">${l}</button>`).join('')}</div>
+      <p class="hint">One warning for each frost: this replaces "Frost likely tonight", and the garden frost alert stays quiet for a frost you've already been told about. The minutes are a rule of thumb.</p></div>`);
+    const save = async (body) => {
+      try { const n = await api('/api/windscreen', {method: 'PUT', body: JSON.stringify(body)}); toast('Saved'); card.replaceWith(screenCard(n)); }
+      catch (e) { toast(e.message); card.replaceWith(screenCard(W)); }
+    };
+    const on = q('.ws-on', card), lv = q('.ws-leave', card), wa = q('.ws-warn', card);
+    on.checked = s.enabled; lv.value = s.leave_at; wa.value = s.warn_at;
+    on.addEventListener('change', () => save({enabled: on.checked}));
+    lv.addEventListener('change', () => { if (lv.value) save({leave_at: lv.value}); });
+    wa.addEventListener('change', () => { if (wa.value) save({warn_at: wa.value}); });
+    card.querySelectorAll('.wm-days button').forEach(b => {
+      const d = Number(b.dataset.d), has = s.days.includes(d);
+      b.classList.toggle('on', has); b.setAttribute('aria-pressed', has);
+      b.addEventListener('click', () => save({days: has ? s.days.filter(x => x !== d) : s.days.concat(d)}));
+    });
+    return card;
   }
 
   function lineChart(series, height) {
@@ -182,7 +225,8 @@
 
   window.wxMoreInto = async function (top, set) {
     let M;
-    try { M = await api('/api/weather/more'); } catch (e) { top.innerHTML = `<div class="card wide muted">${esc(e.message)}</div>`; return; }
+    try { top.appendChild(screenCard(await api('/api/windscreen'))); } catch (e) { /* the rest still shows */ }
+    try { M = await api('/api/weather/more'); } catch (e) { top.appendChild(h(`<div class="card wide muted">${esc(e.message)}</div>`)); return; }
     [jobsCard(M.jobs), cmpCard(M.compare), rainCard(M.rain), otdCard(M.onthisday)].forEach(c => { if (c) top.appendChild(c); });
     set.appendChild(settingsCard(M));
     wireTips(top);

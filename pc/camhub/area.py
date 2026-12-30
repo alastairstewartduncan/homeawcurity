@@ -18,7 +18,7 @@ recordings is sent: only the postcode (once, to find where it is) and that spot 
   spot, checked every hour. Gusts at or above your limit mark motion recordings "windy: could be
   plants or bins moving", and can hold their alerts back. Without a key, a Met Office wind warning
   does the same. In the late afternoon, if the forecast low tonight is below your frost temperature,
-  a "frost likely tonight" heads-up goes to the phones.
+  a "frost likely tonight" heads-up goes to the phones (or windscreen.py's warning instead, when on).
 - Sunrise, sunset, dusk and dawn: worked out on this PC from the spot (nothing is sent). Night
   pictures (nightmode.py) can switch at dusk and dawn instead of at set times.
 - Flood warnings (Environment Agency, England only, no key): flood alerts and warnings within a
@@ -362,7 +362,7 @@ MS_TO_MPH = 2.23694
 
 def parse_forecast(d, now_utc=None):
     """Met Office DataHub hourly site-specific forecast -> [{"time" (UTC iso), "temp", "low",
-    "wind", "gust", "rain_prob" (%), "rain_mm", "code" (Met Office weather code)}] for the next
+    "wind", "gust", "hum" (%), "rain_prob" (%), "rain_mm", "code" (Met Office weather code)}] for the next
     36 hours, winds in mph."""
     now_utc = now_utc or datetime.datetime.now(datetime.timezone.utc)
     try:
@@ -386,7 +386,7 @@ def parse_forecast(d, now_utc=None):
                     "low": num("minScreenAirTemp") if h.get("minScreenAirTemp") is not None else num("screenTemperature"),
                     "wind": num("windSpeed10m", MS_TO_MPH),
                     "gust": None if gust is None else round(float(gust) * MS_TO_MPH, 1),
-                    "rain_prob": num("probOfPrecipitation"), "rain_mm": num("totalPrecipAmount"),
+                    "hum": num("screenRelativeHumidity"), "rain_prob": num("probOfPrecipitation"), "rain_mm": num("totalPrecipAmount"),
                     "code": None if h.get("significantWeatherCode") is None else int(h["significantWeatherCode"])})
     return out
 
@@ -760,6 +760,9 @@ class Area:
         return {"low": low, "at": at.astimezone().strftime("%H:%M")}
 
     def check_frost_tonight(self):
+        ws = getattr(self.hub, "windscreen", None)
+        if ws is not None and ws.enabled:
+            return      # it sends this evening's one frost warning, with when to scrape the car
         now = self.now()
         if now.hour < FROST_NOTE_HOUR or self.data.get("frost_told") == now.date().isoformat():
             return

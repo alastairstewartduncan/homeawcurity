@@ -1022,7 +1022,12 @@ class WeatherMore:
                         pass
                     out.append(("warn:" + str(w.get("id")),
                                 f"Weather warning. The Met Office has a {w.get('level') or ''} warning for {w.get('what') or 'bad weather'}{when}.".replace("  ", " ")))
-            if s["frost"] and now.hour >= FROST_HOUR:
+            ws = getattr(self.hub, "windscreen", None)
+            if s["frost"] and ws is not None and ws.enabled:
+                words = ws.spoken()      # the same warning as the phones, at the same time
+                if words:
+                    out.append(("frost:" + now.date().isoformat(), words))
+            elif s["frost"] and now.hour >= FROST_HOUR:
                 try:
                     f = a.frost_tonight()
                 except Exception:

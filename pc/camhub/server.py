@@ -750,6 +750,9 @@ def create_app(hub):
     if getattr(hub, "wx_more", None) is not None:
         from .wxinsights import add_routes as add_wx_more_routes
         add_wx_more_routes(app, hub)
+    if getattr(hub, "windscreen", None) is not None:
+        from .windscreen import add_routes as add_windscreen_routes
+        add_windscreen_routes(app, hub)
     if getattr(hub, "public_weather", None) is not None:
         from .publicweather import add_routes as add_site_routes
         add_site_routes(app, hub)

@@ -55,6 +55,7 @@
       <label class="check"><input type="checkbox" class="ar-hold" ${a.hold_windy ? 'checked' : ''}> Don't alert for movement (not people) while it's windy. It's still recorded.</label>
       <label class="check"><input type="checkbox" class="ar-frost" ${a.frost_forecast ? 'checked' : ''}> "Frost likely tonight" heads-up in the late afternoon, below
         <input type="number" class="ar-frost-below" min="-10" max="5" step="0.5" value="${esc(a.frost_below)}" style="width:5em"> °C (needs the key below)</label>
+      <p class="hint">While "Scrape the windscreen" is on (Weather tab), this comes with it as one evening warning, never as a second one.</p>
       <details class="ar-key" ${a.saved.metoffice_key ? 'open' : ''}><summary><b>Met Office forecast key (optional, free)</b></summary>
         <ol class="small">
           <li>Go to <a href="${esc(a.links.datahub)}" target="_blank" rel="noopener">datahub.metoffice.gov.uk</a> and register (free).</li>

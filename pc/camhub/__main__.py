@@ -166,6 +166,9 @@ class Hub:
         # (area.py). Off until a postcode is set.
         from .area import Area
         self.area = Area(self)
+        # Scrape the windscreen: a warning the evening before an icy morning (windscreen.py).
+        from .windscreen import Windscreen
+        self.windscreen = Windscreen(self)
         # Door and window sensors, through a Zigbee USB stick on this PC (doors.py, zigbee.py).
         from .doors import Doors
         self.doors = Doors(self)
@@ -242,6 +245,7 @@ class Hub:
         self.sky_lapse.start()
         self.bbq.start()
         self.wx_more.start()
+        self.windscreen.start()
         self.area.start()
         self.night.start()
         self.doors.start()
@@ -304,6 +308,7 @@ class Hub:
         self.sky_lapse.stop()
         self.bbq.stop()
         self.wx_more.stop()
+        self.windscreen.stop()
         self.area.stop()
         self.doors.stop()
         self.ring.stop()

@@ -1020,6 +1020,7 @@ async function buildSettings() {
   if (window.aiUsageCard) { try { groups.aiusage.push(await window.aiUsageCard()); } catch (e) { /* older PC */ } }
   if (window.remoteCard) groups.away.push(await window.remoteCard());
   if (window.tvCard) groups.away.push(window.tvCard());
+  if (window.tvAppsCard) { try { groups.away.push(await window.tvAppsCard()); } catch (e) { /* older PC */ } }
   if (window.updatesCard) groups.app.push(await window.updatesCard());
   if (window.appearanceCard) groups.app.push(window.appearanceCard());
   if (window.festiveCard) { try { const c = await window.festiveCard(); if (c) groups.app.push(c); } catch (e) { /* older PC */ } }

@@ -111,6 +111,9 @@ class Hub:
         from .bins import Bins
         self.bins = Bins(self)
         self.tv = TV(self)
+        # The Samsung TV apps, and the TVs linked to this PC (tvapps.py).
+        from .tvapps import TvApps
+        self.tv_apps = TvApps(self)
         from .updater import Updater
         self.updater = Updater(config, os.path.dirname(config.path), hub=self)
         from .homelinks import HomeLinks

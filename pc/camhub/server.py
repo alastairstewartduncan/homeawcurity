@@ -72,6 +72,16 @@ def create_app(hub):
     @app.middleware("http")
     async def require_login(request: Request, call_next):
         path = request.url.path
+        # The Samsung TV apps: a linked TV's key stands in for signing in, for what a TV may see (tvapps.py).
+        from_tv = path.startswith("/tv/app/") and getattr(hub, "tv_apps", None) is not None
+        if from_tv:
+            code, inner = hub.tv_apps.resolve(request.method, path)
+            if inner is None:
+                return JSONResponse({"error": "This TV isn't linked" if code == 401 else "Not available on the TV"},
+                                    status_code=code, headers={"Access-Control-Allow-Origin": "*"})
+            path = inner
+            request.scope["path"] = inner
+            request.scope["raw_path"] = inner.encode()
         # /tv/<key>/... is for a Chromecast, which can't sign in: it checks its own key instead.
         public = (path in ("/login", "/api/login", "/favicon.svg", "/manifest.json", "/ewelink/callback",
                            "/fridge/manifest.json", "/fridge/sw.js")
@@ -79,7 +89,7 @@ def create_app(hub):
                   or path.startswith("/tv/")
                   # Ask Alexa links carry their own key (alexa.py).
                   or path.startswith("/alexa/"))
-        if not public and not authed(request):
+        if not public and not from_tv and not authed(request):
             if path.startswith("/api/"):
                 return JSONResponse({"error": "login required"}, status_code=401)
             return RedirectResponse("/login?next=/tv" if path == "/tv" else
@@ -87,6 +97,9 @@ def create_app(hub):
         t0 = time.perf_counter()
         response = await call_next(request)
         perf.note_request(path, time.perf_counter() - t0)
+        if from_tv or path.startswith("/tv/"):
+            # The TV app's page is on the TV, not here. No cookies are involved: the key is in the link.
+            response.headers["Access-Control-Allow-Origin"] = "*"
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -776,6 +789,9 @@ def create_app(hub):
     if getattr(hub, "tv", None):
         from .tv import add_routes as add_tv_routes
         add_tv_routes(app, hub)
+    if getattr(hub, "tv_apps", None):
+        from .tvapps import add_routes as add_tv_app_routes
+        add_tv_app_routes(app, hub)
 
     # ---- live events (used for phone notifications) ---------------------------
 

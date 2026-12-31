@@ -49,7 +49,8 @@ def add_ai_routes(app, hub):
                           "needs_key": v["needs_key"], "free": bool(v.get("free")),
                           "vision": v.get("vision"), "key_url": v.get("key_url", ""),
                           "blurb": v.get("blurb", ""), "limits": v.get("limits", ""),
-                          "privacy": v.get("privacy", ""), "auto": bool(v.get("prefer"))}
+                          "privacy": v.get("privacy", ""), "auto": bool(v.get("prefer")),
+                          "retired": v.get("retired", "")}
                       for k, v in ai.KINDS.items()},
             "ask_source": sec.get("ask_source", ""),
             "triggers": TRIGGERS,

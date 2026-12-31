@@ -1,0 +1,9 @@
+{
+  "pr": 121,
+  "version": "next",
+  "date": "2026-12-31",
+  "kind": "fix",
+  "title": "Pick an AI model from a list, and GitHub Models removed",
+  "text": "In the Beer Fridge app, paste an AI service's key and its models load by themselves, ready to pick from. GitHub Models has gone from the list because GitHub shut it down on 30 July 2026. If you had already added it, the app now says so and uses its backup.",
+  "where": "Beer Fridge › Settings › AI for Ask the fridge"
+}

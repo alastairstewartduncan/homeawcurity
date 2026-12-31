@@ -736,11 +736,11 @@
     const as = S.settings || {};
     const kinds = A.kinds || {};
     const srcs = A.sources || [];
-    const order = Object.keys(kinds).sort((a, b) => (kinds[b].free ? 1 : 0) - (kinds[a].free ? 1 : 0));
+    const order = Object.keys(kinds).filter(k => !kinds[k].retired).sort((a, b) => (kinds[b].free ? 1 : 0) - (kinds[a].free ? 1 : 0));
     box.innerHTML = `<h3>AI for Ask the fridge</h3>
       <label class="num wide"><span>The bartender uses</span><select id="ai-use">
         <option value="">Same as the security app's Ask AI</option>
-        ${srcs.map(s => `<option value="${esc(s.id)}" ${as.ai_source === s.id ? 'selected' : ''}>${esc(s.name || s.id)}${s.model ? ' (' + esc(s.model) + ')' : ''}</option>`).join('')}
+        ${srcs.map(s => `<option value="${esc(s.id)}" ${as.ai_source === s.id ? 'selected' : ''}>${esc(s.name || s.id)}${(kinds[s.kind] || {}).retired ? ' (shut down)' : s.model ? ' (' + esc(s.model) + ')' : ''}</option>`).join('')}
       </select></label>
       <p class="muted small">${srcs.length ? `${srcs.length} AI service${srcs.length === 1 ? '' : 's'} set up.` : 'No AI services set up yet, so the bartender answers from the numbers with plain rules.'} Keys are kept on the PC and never shown again.</p>
       <details class="addai"${srcs.length ? '' : ' open'}><summary>Add an AI service</summary>
@@ -748,13 +748,47 @@
         <p class="muted small" id="ai-blurb"></p>
         <label class="num wide" id="ai-keyrow"><span>API key</span><input id="ai-key" type="password" autocomplete="off" placeholder="Paste the key"></label>
         <label class="num wide" id="ai-urlrow"><span>Address</span><input id="ai-url" autocomplete="off"></label>
-        <label class="num wide"><span>Model</span><input id="ai-model" autocomplete="off" placeholder="Blank: picked for you"></label>
-        <div class="row"><button class="btn" id="ai-save" type="button">Test and save</button><span class="small" id="ai-msg"></span></div>
+        <label class="num wide"><span>Model</span><span id="ai-modelbox" style="display:contents"></span></label>
+        <div class="row"><button class="btn" id="ai-save" type="button">Test and save</button><button class="btn ghost" id="ai-load" type="button">Load models</button><span class="small" id="ai-msg"></span></div>
       </details>
       <a class="btn ghost" href="/#tab=ai">All AI settings in the security app</a>`;
     const kindSel = $('#ai-kind');
+    // The Model box takes any name; once the service's own list is loaded it becomes a pick list.
+    let turn = 0;       // a newer load, service or save makes an older load's answer out of date
+    const blank = () => (kinds[kindSel.value] || {}).auto ? 'Picked for you' : 'Choose a model';
+    const modelBox = models => {
+      const was = $('#ai-model') ? $('#ai-model').value.trim() : '';
+      $('#ai-modelbox').innerHTML = models
+        ? `<select id="ai-model"><option value="">${blank()}</option>${models.map(m => `<option>${esc(m)}</option>`).join('')}</select>`
+        : `<input id="ai-model" autocomplete="off" placeholder="${(kinds[kindSel.value] || {}).auto ? 'Blank: picked for you' : 'Model name'}">`;
+      if (models && models.includes(was)) $('#ai-model').value = was;
+    };
+    const typed = () => {
+      const k = kindSel.value;
+      const body = { kind: k, name: kinds[k].label.replace(/ \(.*\)$/, ''), model: $('#ai-model').value.trim() };
+      if (kinds[k].needs_key) body.api_key = $('#ai-key').value.trim();
+      else body.base_url = $('#ai-url').value.trim();
+      return body;
+    };
+    const loadModels = async () => {
+      const mine = ++turn, msg = $('#ai-msg'), body = typed();
+      if (kinds[body.kind].needs_key && !body.api_key) { msg.textContent = 'Paste the API key first.'; return; }
+      msg.textContent = 'Loading models…';
+      try {
+        const r = await post('/api/ai/sources/models', body);
+        if (mine !== turn) return;
+        if (r.models.length) modelBox(r.models);
+        msg.textContent = r.models.length ? `${r.models.length} models found. Pick one above${kinds[body.kind].auto ? ', or leave it as it is' : ''}.` : 'No models found.';
+      } catch (e) { if (mine === turn) msg.textContent = e.message; }
+    };
+    $('#ai-load').addEventListener('click', loadModels);
+    $('#ai-key').addEventListener('change', () => { if ($('#ai-key').value.trim()) loadModels(); });
     const showKind = () => {
       const k = kinds[kindSel.value] || {};
+      turn++;
+      modelBox();
+      $('#ai-msg').textContent = '';
+      $('#ai-key').value = '';
       $('#ai-blurb').innerHTML = esc(k.blurb || '') + (k.key_url ? ` <a href="${esc(k.key_url)}" target="_blank" rel="noopener">Get a key</a>` : '') + (k.limits ? `<br>${esc(k.limits)}` : '');
       $('#ai-keyrow').style.display = k.needs_key ? '' : 'none';
       $('#ai-urlrow').style.display = k.needs_key ? 'none' : '';
@@ -768,10 +802,9 @@
       catch (e) { toast(e.message); }
     });
     $('#ai-save').addEventListener('click', async () => {
-      const k = kindSel.value, msg = $('#ai-msg');
-      const body = { kind: k, name: kinds[k].label.replace(/ \(.*\)$/, ''), model: $('#ai-model').value.trim() };
-      if (kinds[k].needs_key) { body.api_key = $('#ai-key').value.trim(); if (!body.api_key) { msg.textContent = 'Paste the API key first.'; return; } }
-      else body.base_url = $('#ai-url').value.trim();
+      const msg = $('#ai-msg'), body = typed();
+      turn++;
+      if (kinds[body.kind].needs_key && !body.api_key) { msg.textContent = 'Paste the API key first.'; return; }
       msg.textContent = 'Testing…';
       try {
         await post('/api/ai/sources/test', body);

@@ -72,14 +72,12 @@ KINDS = {
                  "limits": "Free plan: about 1 million tokens and 14,400 requests a day.",
                  "privacy": "Check Cerebras's terms; the free plan is meant for trying things out.",
                  "prefer": [r"gpt-oss-120b", r"qwen-3-235b", r"llama-?3\.3-70b", r"qwen"]},
+    # Shut down by GitHub on 30 July 2026. Kept so a source someone already added still shows, says
+    # why it stopped and hands over to its backup; the apps leave "retired" kinds out of their lists.
     "github": {"label": "GitHub Models", "base_url": "https://models.github.ai/inference", "model": "",
-               "needs_key": True, "free": True, "vision": True,
-               "key_url": "https://github.com/settings/personal-access-tokens/new",
-               "blurb": "Free with your GitHub account (key = a token with 'Models' read access). GPT-4.1 mini sees pictures.",
-               "limits": "Free: roughly 150 requests a day on smaller models, 50 on bigger ones.",
-               "privacy": "GitHub says prompts aren't used to train models.",
-               "prefer": [r"^openai/gpt-4\.1-mini$", r"^openai/gpt-4o-mini$", r"gpt-4\.1-mini", r"mini"],
-               "models_url": "https://models.github.ai/catalog/models"},
+               "needs_key": True,
+               "retired": "GitHub shut down GitHub Models on 30 July 2026, so it no longer works with any "
+                          "account or key. Use another service instead, such as Google Gemini."},
     "zai": {"label": "Z.ai (GLM)", "base_url": "https://api.z.ai/api/paas/v4", "model": "", "needs_key": True,
             "free": True, "vision": True, "key_url": "https://z.ai/manage-apikey/apikey-list",
             "blurb": "Free 'Flash' GLM models. GLM-4.6V-Flash sees pictures. Company based in China.",
@@ -246,6 +244,8 @@ def _base(src):
     kind = src.get("kind")
     if kind not in KINDS:
         raise AIError(f"Unknown kind of AI source: {kind}")
+    if KINDS[kind].get("retired"):
+        raise AIError(KINDS[kind]["retired"], busy=True)    # busy: let the backup answer
     url = (src.get("base_url") or KINDS[kind]["base_url"]).strip().rstrip("/")
     if not re.match(r"^https?://", url):
         raise AIError("The address must start with http:// or https://")
@@ -274,11 +274,6 @@ def list_models(src):
         j = _get(url + "/api/tags", {})
         return [m["name"] for m in j.get("models", [])]
     auth = {"Authorization": f"Bearer {key}"} if key else {}
-    if KINDS[kind].get("models_url"):          # GitHub Models keeps its list somewhere else
-        j = _get(KINDS[kind]["models_url"], auth)
-        rows = j if isinstance(j, list) else j.get("data") or j.get("models") or []
-        return sorted(m["id"] for m in rows if isinstance(m, dict) and m.get("id")
-                      and "text" in (m.get("supported_output_modalities") or ["text"]))
     j = _get(url + "/models", auth)
     ids = sorted(m["id"] for m in j.get("data", []) if m.get("id"))
     if KINDS[kind].get("only_free"):           # OpenRouter: the free ones first

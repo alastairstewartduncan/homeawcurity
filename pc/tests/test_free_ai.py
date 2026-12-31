@@ -227,3 +227,14 @@ def test_firewall_block_is_not_blamed_on_the_key(fake, monkeypatch):
     with pytest.raises(ai.AIError) as e:
         ai.chat(dict(src, model="qwen/qwen3.8-27b"), "", "hi")
     assert "Cloudflare" in str(e.value) and "isn't your key" in str(e.value)
+
+
+def test_github_models_says_it_was_shut_down_and_the_backup_answers(fake):
+    old = {"id": "h", "name": "GitHub Models", "kind": "github", "api_key": "github_pat_x", "backup": "q"}
+    groq = {"id": "q", "name": "Groq", "kind": "groq", "base_url": fake.url, "api_key": "gsk"}
+    assert "github" not in ai.FREE_KINDS and ai.KINDS["github"]["retired"]
+    for call in (ai.list_models, ai.resolve_model, lambda s: ai.chat(s, "", "hi")):
+        with pytest.raises(ai.AIError, match="shut down GitHub Models"):
+            call(dict(old, backup=""))
+    ai.set_source_list(lambda: [old, groq])
+    assert ai.chat(old, "", "hi") == "ready"

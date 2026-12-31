@@ -385,6 +385,7 @@ function sourcesCard() {
       ${k.free && !s.paid ? '<span class="pill">free plan</span>' : ''}
       <div class="small muted">${esc(k.label)} · ${esc(modelText(s))}
       ${s.has_key ? ' · key ' + esc(s.key_hint || 'saved') : ''}${backup ? ' · backup: ' + esc(backup.name) : ''}
+      ${k.retired ? `<div class="warn-text">${esc(k.retired)}</div>` : ''}
       ${k.vision === false ? ' · <span class="warn-text">words only, can\'t look at pictures</span>' : ''}</div></div>
       <div class="ai-row-tools"><button class="edit">Edit</button></div></div>`);
     $('.edit', row).addEventListener('click', () => openSourceEditor(card, s));
@@ -437,7 +438,7 @@ function openSourceEditor(card, s, presetKind) {
   const others = aiData.sources.filter(x => x.id !== s.id);
   const f = el(`<div class="ai-editor"><h3>${isNew ? 'Add AI source' : 'Edit AI source'}</h3>
     <div class="grid-form">
-      <label>Type<select name="kind">${Object.entries(aiData.kinds).map(([k, v]) => `<option value="${k}" ${k === s.kind ? 'selected' : ''}>${esc(v.label)}${v.free ? ' (free plan)' : ''}</option>`).join('')}</select></label>
+      <label>Type<select name="kind">${Object.entries(aiData.kinds).filter(([k, v]) => !v.retired || k === s.kind).map(([k, v]) => `<option value="${k}" ${k === s.kind ? 'selected' : ''}>${esc(v.label)}${v.free ? ' (free plan)' : ''}</option>`).join('')}</select></label>
       <label>Name<input name="name" value="${esc(s.name)}" maxlength="60"></label>
       <label>Address<input name="base_url" value="${esc(s.base_url)}"></label>
       <label>API key<input name="api_key" type="password" autocomplete="new-password"></label>

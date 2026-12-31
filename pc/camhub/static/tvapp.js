@@ -1,14 +1,15 @@
-// The TV apps: Home Security and the Beer Fridge, worked with a TV remote (arrows, OK, Back, play).
-// One script for both: window.ASDTV = {app: 'home' or 'fridge', base: the PC's address ('' when
-// this PC served the page)}. It runs inside the Samsung app (tvstart.html loads it) and at
-// /tv/home and /tv/fridge in any TV's browser. See tvapps.py for linking and what a TV may ask for.
+// The three TV apps, worked with a TV remote (arrows, OK, Back, play): Home Security, whose screens
+// are here, and Weather (tvweather.js) and the Beer Fridge (tvfridge.js), which use what's shared here:
+// the remote, linking, live pictures and the player. window.ASDTV = {app: 'home', 'weather' or 'fridge',
+// base: the PC's address ('' when this PC served the page)}. It runs inside the Samsung apps
+// (tvstart.html loads it) and at /tv/home, /tv/weather and /tv/fridge in any TV's browser. See
+// tvapps.py for linking and what a TV may ask for.
 //
 // Written for TVs back to 2018, whose browser is Chrome 56: no ?. or ??, no {...spread} of objects,
 // no padStart, no AbortController, no Promise.finally.
 (function () {
   'use strict';
   const TV = window.ASDTV;
-  const FRIDGE = TV.app === 'fridge';
   const $ = (s, el) => (el || document).querySelector(s);
   const $$ = (s, el) => Array.prototype.slice.call((el || document).querySelectorAll(s));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -194,47 +195,42 @@
     home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     cams: '<path d="M3 7h11a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM15 11l7-4v10l-7-4"/>',
     recs: '<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/>',
-    fridge: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 9h14M15 5v2M15 12v4"/>',
-    bar: '<path d="M6 3h12l-1.5 17a1.5 1.5 0 0 1-1.5 1.4H9a1.5 1.5 0 0 1-1.5-1.4zM6.5 8h11"/>',
-    hist: '<path d="M3 3v18h18M7 15l4-5 3 3 5-7"/>',
-    stock: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 9h14M15 5v2M15 12v4"/>',
-    ask: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/>',
   };
-  const HOME_TABS = [['home', 'Home'], ['cams', 'Cameras'], ['recs', 'Recordings'], ['fridge', 'Beer Fridge']];
-  const FRIDGE_TABS = [['bar', 'Bar'], ['hist', 'History'], ['stock', 'Stock'], ['ask', 'Ask']];
-  const TABS = FRIDGE ? FRIDGE_TABS : HOME_TABS;
-  let tab = TABS[0][0];
+  // What makes one app differ from another. Weather and the Beer Fridge fill in their own (part()).
+  const APP = {name: 'Home Security', logo: '/favicon.svg', tabs: [['home', 'Home'], ['cams', 'Cameras'], ['recs', 'Recordings']],
+    // The line under the clock, and what to do every 15 seconds whichever page is open.
+    foot: () => home && home.climate && home.climate[0] && home.climate[0].temperature != null ? 'Garden ' + t1(home.climate[0].temperature) + '°C' : '',
+    tick: alerts};
+  let tab = null;
   let view = null;
   let timer = null;
   let status = {cameras: [], extra_cameras: []};
   let home = null;
-  let S = null;              // the fridge's summary
 
   function frame() {
     root.innerHTML = '';
     layers = [];
     const el = document.createElement('div');
-    el.innerHTML = `<div class="rail"><div class="logo"><img alt="" src="${TV.base}${FRIDGE ? '/static/fridge-icon.svg' : '/favicon.svg'}">
-        <b>${FRIDGE ? 'Beer Fridge' : 'Home Security'}</b></div>
-      ${TABS.map(t => `<div class="f" ${attrs('tab', t[0])}><svg viewBox="0 0 24 24">${ICON[t[0]]}</svg>${t[1]}</div>`).join('')}
-      <div class="foot"><b class="clock"></b><span class="muted garden"></span></div></div><div class="view"></div>`;
+    el.innerHTML = `<div class="rail"><div class="logo"><img alt="" src="${TV.base}${APP.logo}">
+        <b>${APP.name}</b></div>
+      ${APP.tabs.map(t => `<div class="f" ${attrs('tab', t[0])}><svg viewBox="0 0 24 24">${ICON[t[0]]}</svg>${t[1]}</div>`).join('')}
+      <div class="foot"><b class="clock"></b><span class="muted small"></span></div></div><div class="view"></div>`;
     push({el, back() {
       // Back goes to the menu first, then leaves the app (in a browser, the browser decides).
       if (!document.activeElement.closest('.rail')) { focusOn($('.rail .on')); return true; }
-      if (tab !== TABS[0][0]) { open(TABS[0][0]); focusOn($('.rail .on')); return true; }
+      if (tab !== APP.tabs[0][0]) { open(APP.tabs[0][0]); focusOn($('.rail .on')); return true; }
       if (TV.leave) { TV.leave(); return true; }
       return false;
     }});
     view = $('.view', el);
     clock();
-    open(tab);
+    open(APP.tabs[0][0]);
   }
   function clock() {
     const c = $('.clock'); if (!c) return;
     const d = new Date();
     c.textContent = two(d.getHours()) + ':' + two(d.getMinutes());
-    const g = home && home.climate && home.climate[0] ? home.climate[0].temperature : S && S.temps ? S.temps.garden : null;
-    $('.garden').textContent = g == null ? '' : 'Garden ' + t1(g) + '°C';
+    $('.foot span').textContent = APP.foot();
   }
 
   const SCREENS = {};
@@ -291,11 +287,11 @@
 
   SCREENS.home = function () {
     view.innerHTML = `<div class="homecols"><div class="main"><div class="livebox"></div><div class="strip"></div></div><div class="side">
-      <div class="st"></div><div class="fr"></div></div></div>`;
+      <div class="st"></div></div></div>`;
     let ids = null;
-    every(15000, () => Promise.all([loadStatus(), get('home'), FRIDGE ? null : get('fridgeapp').catch(() => null)]).then(r => {
+    every(15000, () => Promise.all([loadStatus(), get('home')]).then(r => {
       if (tab !== 'home') return;
-      home = r[1]; S = r[2];
+      home = r[1];
       const cam = status.cameras.filter(c => c.online)[0] || status.cameras[0];
       if (ids !== (cam ? cam.id : '')) {
         stopLives();
@@ -311,8 +307,6 @@
       put($('.st', view), `<div class="card status ${home.state === 'quiet' ? 'quiet' : 'check'}"><b>${esc(home.headline)}</b><span class="muted">${esc(home.checks.length ? '' : home.detail)}</span>
         ${home.checks.slice(0, 4).map(c => `<div class="f check" ${attrs('check', c.key)}>${shot(c)}
           <div><b>${esc(c.title)}</b><span class="muted small">${esc(String(c.time || '').slice(11, 16))} ${esc(c.message)}</span></div></div>`).join('')}</div>`);
-      put($('.fr', view), S && S.has && S.has.fridge ? `<div class="f fcard" ${attrs('tab', 'fridge')}><div class="t">${t1(S.temps.fridge)}°</div>
-        <div><b>Beer Fridge</b><div class="muted">${esc(S.drinkability ? S.drinkability.words + '. ' + S.drinkability.quip : S.mood.mood)}</div></div></div>` : '');
       clock(); arrive();
     }));
   };
@@ -457,10 +451,10 @@
     const show = () => {
       const c = items[i];
       mid.textContent = '';
-      $('.bar b', el).textContent = dayName(String(c.start).slice(0, 10)) + ' ' + String(c.start).slice(11, 16) + ', ' + camName(c.camera);
+      $('.bar b', el).textContent = c.title || dayName(String(c.start).slice(0, 10)) + ' ' + String(c.start).slice(11, 16) + ', ' + camName(c.camera);
       $('.bar span', el).textContent = c.text || '';
       $('.how', el).textContent = 'OK to pause, left and right to skip' + (items.length > 1 ? ', up and down for the next or previous recording' : '');
-      v.src = url('clips/' + encodeURIComponent(c.id) + '/video');
+      v.src = url(c.video || 'clips/' + encodeURIComponent(c.id) + '/video');
       go(); wake();
     };
     const step = n => { if (items[i + n]) { i += n; show(); } else wake(); };
@@ -487,151 +481,34 @@
     show();
   }
 
-  // ---------- Beer Fridge ----------
-  const COL = {fridge: '#2e9ad0', garage: '#e08a2b', garden: '#b366d6'};
-  const NAME = {fridge: 'Fridge', garage: 'Garage', garden: 'Garden'};
-  let sub = 'bar';
-  let period = 'day', back = 0;
-  // In the security app the fridge is one tab, with its pages along the top.
-  const page = () => FRIDGE ? tab : sub;
-  function fridgePage(name) {
-    if (FRIDGE) { view.innerHTML = '<div class="fp"></div>'; return $('.fp', view); }
-    view.innerHTML = `<div><div class="chips">${FRIDGE_TABS.map(t => `<div class="f chip ${t[0] === name ? 'on' : ''}" ${attrs('sub', t[0])}>${t[1]}</div>`).join('')}</div><div class="fp"></div></div>`;
-    return $('.fp', view);
-  }
-  SCREENS.fridge = () => SCREENS[sub]();
-  actions.sub = s => { sub = s; clearTimeout(timer); SCREENS[s](); waitFor('sub:' + s); };
-
-  SCREENS.bar = function () {
-    const el = fridgePage('bar');
-    every(30000, () => get('fridgeapp').then(s => {
-      if (page() !== 'bar' || !document.contains(el)) return;
-      S = s; clock();
-      const D = s.drinkability, P = s.pint, warn = {door: 'The door looks left open!', warm: 'The fridge is too warm!', cold: 'The fridge is freezing!'};
-      const on = Object.keys(warn).filter(k => s.state && s.state[k]);
-      if (!s.has.fridge) { put(el, '<div class="empty">No fridge sensor yet. Add one in the security app, under Weather, Extra readings.</div>'); return; }
-      const cell = w => `<div class="card"><h3>${NAME[w]}</h3><div class="big" style="font-size:4.6rem;color:${COL[w]}">${t1(s.temps[w])}<small>°C</small></div>
-        <div class="muted small">${s.range24[w] ? 'Low ' + t1(s.range24[w].low) + '°, high ' + t1(s.range24[w].high) + '° in 24 hours' : 'No readings'}</div></div>`;
-      put(el, (on.length ? `<div class="warn">${on.map(k => warn[k]).join(' ')}</div>` : '')
-        + `<div class="bar3"><div class="card"><h3>Fridge now</h3><div class="big" style="color:var(--ice)">${t1(s.temps.fridge)}<small>°C</small></div>
-            <div class="word">${esc(s.mood.emoji)} ${esc(s.mood.mood)}</div><div class="muted">${esc(s.mood.line)}</div></div>
-          <div class="card"><h3>Drinkability</h3><div class="big" style="color:var(--gold)">${D ? D.score : '–'}<small>/100</small></div>
-            <div class="meter"><i style="width:${D ? D.score : 0}%"></i></div><div class="word">${D ? esc(D.words) : 'Unknown'}</div><div class="muted">${D ? esc(D.quip) : ''}</div></div>
-          <div class="card"><h3>Pint of the day</h3>${P ? `<div class="word" style="font-size:2.7rem;margin-top:0">${esc(P.name || P.style_name)}</div>
-            <div class="muted">${esc(P.why)}</div><div style="margin-top:.8rem">Serve in ${esc(P.glass)}.</div>` : '<div class="muted">Nothing picked yet.</div>'}</div></div>
-        <div class="bar3"><div class="card" style="flex:1.35"><h3>Best from the fridge now</h3>${(s.recommend || []).slice(0, 4).map(d => `<div class="drink"><div class="e">${esc(d.emoji)}</div><b>${esc(d.beers && d.beers.length ? d.beers[0] : d.name)}</b><span>${esc(d.words)}</span></div>`).join('')}</div>
-          ${s.has.garage ? cell('garage') : ''}${s.has.garden ? cell('garden') : ''}</div>
-        <div class="card nums"><div><b>${s.doors ? s.doors.today : '–'}</b><span class="muted small">door openings today</span></div>
-          <div><b>${s.stock_total}</b><span class="muted small">drinks in stock</span></div>
-          <div><b>${s.in_range_pct == null ? '–' : s.in_range_pct + '%'}</b><span class="muted small">of the time just right</span></div>
-          <div><b>${s.index.score}</b><span class="muted small">Lancashire Fridge Index</span></div></div>`);
-    }));
-  };
-
-  SCREENS.hist = function () {
-    const el = fridgePage('hist');
-    el.innerHTML = '<div class="chips ps"></div><div class="card chart"></div><div class="card nums" style="margin-top:1.6rem"></div>';
-    every(60000, () => get(`fridgeapp/history?period=${period}&offset=${back}`).then(h => {
-      if (page() !== 'hist' || !document.contains(el)) return;
-      put($('.ps', el), ['day', 'week', 'month', 'year'].map(p => `<div class="f chip ${p === period ? 'on' : ''}" ${attrs('period', p)}>${p[0].toUpperCase() + p.slice(1)}</div>`).join('')
-        + `<div class="f chip ${h.has_older ? '' : 'off'}" ${attrs('shift', '-1')}>Earlier</div><div class="f chip ${back ? '' : 'off'}" ${attrs('shift', '1')}>Later</div>`);
-      put($('.chart', el), `<div class="row" style="justify-content:space-between;margin-bottom:1rem"><b>${esc(h.label)}</b><div>${['fridge', 'garage', 'garden'].filter(w => h.series[w].length).map(w =>
-        `<span class="key"><i style="background:${COL[w]}"></i>${NAME[w]}</span>`).join('')}</div></div>${chart(h)}`);
-      const f = h.stats.fridge;
-      put($('.nums', el), `<div><b>${f ? t1(f.avg) + '°' : '–'}</b><span class="muted small">fridge on average</span></div>
-        <div><b>${f ? t1(f.low) + '° to ' + t1(f.high) + '°' : '–'}</b><span class="muted small">fridge low and high</span></div>
-        <div><b>${h.doors_total}</b><span class="muted small">door openings</span></div>
-        <div><b>${h.compressor && h.compressor.runs != null ? h.compressor.runs : '–'}</b><span class="muted small">compressor runs</span></div>
-        <div><b>${h.drunk}</b><span class="muted small">drinks taken out</span></div>`);
-      arrive();
-      if (el.tvWait) { const k = el.tvWait; el.tvWait = null; waitFor(k); }
-    }));
-  };
-  function chart(h) {
-    const m = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    // Drawn at its real size, so the writing isn't stretched.
-    const W = Math.round($('.chart', view).clientWidth - 3.7 * m), H = Math.round((FRIDGE ? 40 : 34) * m), L = 4.4 * m, B = 2.6 * m, names = ['garden', 'garage', 'fridge'];
+  // ---------- graphs ----------
+  const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+  // Lines against time, drawn at the box's real size so the writing isn't stretched. g: {from, to, height
+  // (rem), marks: [[time, text, 'start' or 'middle']], lines: [{points: [[time, value]], colour, width, gap}],
+  // unit, and under: a line to shade under}. A longer wait than gap seconds is a gap in the line.
+  function graph(box, g) {
+    const m = rem(), W = Math.round(box.clientWidth - 3.7 * m), H = Math.round(g.height * m), L = 4.6 * m, B = 2.6 * m;
     let lo = 1e9, hi = -1e9;
-    names.forEach(w => h.series[w].forEach(p => { if (p.avg != null) { lo = Math.min(lo, p.avg); hi = Math.max(hi, p.avg); } }));
+    g.lines.forEach(l => l.points.forEach(p => { if (p[1] != null) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } }));
     if (lo > hi) return '<div class="empty">No readings for this time.</div>';
-    const gap = [1, 2, 5, 10, 20].filter(g => (hi - lo) / g <= 7)[0] || 20;
+    const gap = [1, 2, 5, 10, 20].filter(x => (hi - lo) / x <= 7)[0] || 20;
     lo = Math.floor(lo / gap) * gap; hi = Math.ceil(hi / gap) * gap; if (hi === lo) hi += gap;
-    const x = t => L + (W - L - 10) * (t - h.from) / (h.to - h.from), y = v => 10 + (H - B - 10) * (hi - v) / (hi - lo);
+    const x = t => L + (W - L - 10) * (t - g.from) / (g.to - g.from), y = v => 10 + (H - B - 10) * (hi - v) / (hi - lo);
     let s = '';
-    for (let v = lo; v <= hi; v += gap) s += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#2a3854"/><text x="${L - 10}" y="${y(v) + .45 * m}" text-anchor="end">${v}°</text>`;
-    const n = {day: 8, week: 7, month: 8, year: 12}[h.period];
-    for (let i = 0; i < n; i++) {
-      const t = h.from + (h.to - h.from) * (i + (h.period === 'year' || h.period === 'week' ? .5 : 0)) / n, d = new Date(t * 1000);
-      const text = h.period === 'day' ? hm(t) : h.period === 'week' ? DAY[d.getDay()].slice(0, 3) : h.period === 'month' ? d.getDate() + ' ' + MONTH[d.getMonth()].slice(0, 3) : MONTH[d.getMonth()].slice(0, 3);
-      s += `<text x="${x(t)}" y="${H - .4 * m}" text-anchor="${i || h.period === 'year' || h.period === 'week' ? 'middle' : 'start'}">${text}</text>`;
-    }
-    const step = h.step === 'day' ? 86400 : h.step;
-    names.forEach(w => {
+    for (let v = lo; v <= hi; v += gap) s += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#fff" stroke-opacity=".12"/><text x="${L - 10}" y="${y(v) + .45 * m}" text-anchor="end">${v}${g.unit || '°'}</text>`;
+    g.marks.forEach(k => { s += `<text x="${x(k[0])}" y="${H - .4 * m}" text-anchor="${k[2] || 'middle'}">${esc(k[1])}</text>`; });
+    g.lines.forEach(l => {
       let d = '', last = null;
-      // A gap in the readings is a gap in the line.
-      h.series[w].forEach(p => { if (p.avg == null) return; d += (last != null && p.t - last < step * 3.5 ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p.avg).toFixed(1); last = p.t; });
-      if (d) s += `<path d="${d}" fill="none" stroke="${COL[w]}" stroke-width="${w === 'fridge' ? 4 : 2.5}" stroke-linejoin="round" stroke-linecap="round"/>`;
+      l.points.forEach(p => { if (p[1] == null) return; d += (last != null && p[0] - last < l.gap ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1); last = p[0]; });
+      if (d) s += `<path d="${d}" fill="none" stroke="${l.colour}" stroke-width="${l.width}" stroke-linejoin="round" stroke-linecap="round"/>`;
     });
-    return `<svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
+    return `<svg style="height:${g.height}rem" viewBox="0 0 ${W} ${H}">${s}</svg>`;
   }
-  const redraw = () => { const k = document.activeElement.getAttribute('data-k'); clearTimeout(timer); SCREENS.hist(); $('.fp', view).tvWait = k; };
-  actions.period = p => { period = p; back = 0; redraw(); };
-  actions.shift = (n, el) => { if (el.classList.contains('off')) return; back = Math.min(0, back + (+n)); redraw(); };
-
-  SCREENS.stock = function () {
-    const el = fridgePage('stock');
-    every(30000, () => get('fridgeapp').then(s => {
-      if (page() !== 'stock' || !document.contains(el)) return;
-      S = s; clock();
-      if (!$('.scroll', el)) el.innerHTML = `<h2></h2><div class="scroll" style="top:${FRIDGE ? 8 : 13.5}rem"><div class="beers"></div></div>`;
-      put($('h2', el), s.stock.length ? `${s.stock_total} drinks in the fridge` : '');
-      // Each can be picked only so the remote can scroll a long list.
-      put($('.beers', el), s.stock.map(b => `<div class="f beer" ${attrs('none', b.id)}><div class="n">${b.count}</div><div><b>${esc(b.name)}</b><span class="muted small">${esc(b.style_name)}${b.abv ? ', ' + b.abv + '%' : ''}</span></div></div>`).join('')
-        || '<div class="empty" style="width:100%">Nothing in stock. Add your drinks in the Beer Fridge app on your phone.</div>');
-      arrive();
-    }));
-  };
-
-  let answer = null;         // {q, text}
-  SCREENS.ask = function () {
-    const el = fridgePage('ask');
-    get('fridgeapp/ask').then(a => {
-      if (page() !== 'ask' || !document.contains(el)) return;
-      // Saying you're having one takes it off the stock, which is too easy to press by mistake here.
-      const qs = a.suggestions.filter(q => !/^I'm having/.test(q)).slice(0, 9);
-      el.innerHTML = `<h2>Ask ${esc(a.bartender)}</h2><div class="askcols"><div class="qs">${qs.map(q => `<div class="f q" ${attrs('ask', q)}>${esc(q)}</div>`).join('')}</div><div class="card an"></div></div>`;
-      el.tvName = a.bartender;
-      showAnswer();
-      arrive();
-    }).catch(e => { if (document.contains(el)) put(el, `<div class="empty">${esc(e.message)}</div>`); });
-  };
-  function showAnswer() {
-    const a = $('.an', view); if (!a) return;
-    const who = $('.fp', view).tvName || 'the bartender';
-    put(a, answer ? `<h3>${esc(answer.q)}</h3>${esc(answer.text)}` : `<span class="muted">Pick a question and ${esc(who)} will answer.</span>`);
-  }
-  actions.none = () => {};
-  actions.ask = q => {
-    const mine = answer = {q, text: 'Thinking…'};
-    showAnswer();
-    const tell = t => { if (mine === answer) { mine.text = t; showAnswer(); } };
-    get('fridgeapp/ask', {method: 'POST', body: JSON.stringify({q})}).then(j => {
-      let tries = 0;
-      (function look() {
-        if (mine !== answer) return;
-        get('fridgeapp/ask/' + j.id).then(r => {
-          if (r.done) { tell(r.answer || r.error || 'No answer this time. Ask again.'); return; }
-          if (r.steps.length) tell(r.steps[r.steps.length - 1].text);
-          setTimeout(look, 1000);
-        }, e => { if (++tries > 5) tell(e.message); else setTimeout(look, 2000); });
-      })();
-    }).catch(e => tell(e.message));
-  };
 
   // ---------- alerts that pop up while the TV app is on ----------
   let known = null;
   function alerts() {
-    if (!key || FRIDGE || document.hidden) return;
+    if (!key || document.hidden) return;
     get('home').then(h => {
       home = h; clock();
       const keys = h.checks.map(c => c.key);
@@ -682,7 +559,7 @@
   actions.relink = link;
 
   // ---------- starting ----------
-  function begin() { lost = 0; frame(); alerts(); }
+  function begin() { lost = 0; frame(); APP.tick(); }
   document.addEventListener('visibilitychange', () => {
     if (!key || !layers.length) return;
     if (document.hidden) {
@@ -692,16 +569,29 @@
       // Only what's on top is showing: a camera on the whole screen, or the page.
       const box = top().el;
       lives.forEach(l => { if (box.contains(l.img)) l.start(); });
-      alerts();
+      APP.tick();
     }
   });
   TV.start = function () {
     root = document.createElement('div');
-    root.className = 'tv' + (FRIDGE ? ' fridge' : '');
+    root.className = 'tv ' + TV.app;
     document.body.appendChild(root);
     setInterval(clock, 5000);
-    setInterval(alerts, 15000);
-    if (key) begin(); else link();
+    setInterval(() => { if (key && layers.length) APP.tick(); }, 15000);
+    if (TV.app === 'home') ready(); else fetchPart();
   };
+  // The other two apps' own screens.
+  function fetchPart() {
+    const s = document.createElement('script');
+    s.src = TV.base + '/static/tv' + TV.app + '.js?t=' + Date.now();
+    s.onload = () => { TV.part(KIT); ready(); };
+    s.onerror = () => { s.remove(); setTimeout(fetchPart, 5000); };
+    document.head.appendChild(s);
+  }
+  const ready = () => { if (key) begin(); else link(); };
+  const KIT = {APP, ICON, SCREENS, actions, $, $$, esc, two, t1, hm, secs, dayName, DAY, MONTH, get, url, put, attrs, every, arrive, waitFor,
+    graph, push, pop, play, clock, screenSaver, root: () => root, view: () => view, tab: () => tab, layers: () => layers.length,
+    // Draws the open page afresh, with the remote back on the button that was pressed.
+    redraw() { const k = document.activeElement.getAttribute('data-k'); clearTimeout(timer); SCREENS[tab](); waitFor(k); }};
   if (!TV.holdStart) TV.start();
 })();

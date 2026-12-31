@@ -213,7 +213,7 @@
       <p><b>Chromecast or Google TV:</b> in the A.S.D Home Security phone app, press <b>TV</b> at the top of the screen and pick your TV.</p>
       <p><b>Smart TV with a web browser</b> (Samsung, LG, Fire TV and others): open the TV's browser, go to
         <code class="u"></code> and sign in once. Every camera shows full screen; use the remote's arrows and OK to pick one.
-        For recordings, alerts and the Beer Fridge too, see <b>TV app</b> in Settings.</p>
+        For recordings, alerts, the weather and the Beer Fridge too, see <b>TV app</b> in Settings.</p>
       <p><b>From this computer:</b> open <a class="tvlink" href="/tv" target="_blank">the TV page</a> in Google Chrome,
         then Chrome's menu (⋮) &gt; <b>Cast…</b> &gt; your TV.</p>
       <div class="toolbar"><button class="primary">Close</button></div></div></div>`);

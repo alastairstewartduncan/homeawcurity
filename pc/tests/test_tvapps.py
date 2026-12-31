@@ -93,7 +93,25 @@ def test_a_tv_can_only_look(hub):
         assert r.status_code in (401, 403, 404, 405), (method, path, r.status_code)
         assert "Front" not in r.text
     assert tvapps.allowed("GET", "clips/front_20261126_030000/video") and tvapps.allowed("HEAD", "days")
+    assert tvapps.allowed("GET", "weather/full") and tvapps.allowed("GET", "skylapse/2026-12-30/video")
+    assert not tvapps.allowed("DELETE", "skylapse/2026-12-30") and not tvapps.allowed("GET", "skylapse/settings/video")
+    assert not tvapps.allowed("GET", "weather/ask")
     assert not tvapps.allowed("POST", "days") and not tvapps.allowed("GET", "smart/pics/../../config.json")
+
+
+def test_the_weather_app_gets_the_station(hub):
+    from camhub.publicweather import PublicWeather
+    from test_public_weather import FakeWeather
+    hub.weather = FakeWeather()
+    hub.public_weather = PublicWeather(hub)
+    me, tv = signed_in(hub), TestClient(create_app(hub))
+    key, info = link(hub, tv, me, app="weather")
+    assert info["name"] == "A.S.D Weather"
+    w = tv.get(f"/tv/app/{key}/weather/full").json()
+    assert w["temperature"]["now"]["temperature"] == 3.2 and w["daylight"]["now"]["words"] == "Sunny"
+    # What tvweather.js reads without checking it's there first.
+    assert {"insights", "forecast", "warnings", "days", "skies", "pub", "bbq", "badges", "more", "review"} <= set(w)
+    assert tv.get(f"/tv/app/{key}/weather").status_code == 403
 
 
 def test_linking_needs_signing_in_and_a_fresh_code(hub):
@@ -146,13 +164,13 @@ def test_app_files(hub, monkeypatch):
         page = z.read("index.html").decode()
         assert '"address": "http://192.168.0.20:8080"' in page and f'"app": "{app}"' in page
         assert "/*SETTINGS*/" not in page and z.read("icon.png")[:4] == b"\x89PNG"
-    assert len(ids) == 2
+    assert len(ids) == 3
     assert me.get("/api/tvapps/other.wgt").status_code == 404
 
 
 def test_tv_pages_open_without_signing_in(hub):
     tv = TestClient(create_app(hub))
-    for page, app in (("/tv/home", "home"), ("/tv/fridge", "fridge")):
+    for page, app in (("/tv/home", "home"), ("/tv/weather", "weather"), ("/tv/fridge", "fridge")):
         r = tv.get(page)
         assert r.status_code == 200 and f"app: '{app}'" in r.text and "/static/tvapp.js?v=" in r.text
     assert tv.get("/tv/hello").json() == {"asd": "home-security"}

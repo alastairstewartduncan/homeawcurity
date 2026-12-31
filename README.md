@@ -255,9 +255,10 @@ setting to keep costs down, or run a local model with Ollama for free.
   - **Smart TV with a web browser** (Samsung, LG, Fire TV and others): open
     `http://<PC address>:8080/tv` in the TV's browser and sign in once. Every camera shows full
     screen; use the remote's arrows and OK to enlarge one, and Back to return.
-  - **TV app** (Samsung and others): Home Security and the Beer Fridge made for a TV remote, with live
-    cameras, recordings, alerts that pop up, and the fridge's temperature, history, stock and bartender.
-    Open `http://<PC address>:8080/tv/home` or `/tv/fridge` in the TV's browser, or install them as
+  - **TV app** (Samsung and others): three apps made for a TV remote. **Home Security** has live cameras, recordings
+    and alerts that pop up. **Weather** has the garden's readings, forecast, history, sky films, garden jobs and badges.
+    **Beer Fridge** is the fridge's own opinion of itself, with its real readings, newspaper, league, portraits and bartender.
+    Open `http://<PC address>:8080/tv/home`, `/tv/weather` or `/tv/fridge` in the TV's browser, or install them as
     Samsung apps with the steps in **Settings > Away from home and TV > TV app**. The TV shows a six-figure code
     to type there, once, instead of a password. For TVs from 2018 on.
   - **From the PC**: open the TV page in Google Chrome, then Chrome's menu > **Cast…**.

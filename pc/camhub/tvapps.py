@@ -1,9 +1,9 @@
-"""The Samsung TV apps: Home Security and the Beer Fridge, made for a TV remote.
+"""The three Samsung TV apps: Home Security, Weather and the Beer Fridge, made for a TV remote.
 
-- The app itself (static/tvapp.js and tvapp.css) lives on this PC. A Samsung app file (.wgt) holds
+- The apps themselves (static/tvapp.js, with tvweather.js and tvfridge.js) live on this PC. A Samsung app file (.wgt) holds
   only a small start page that loads it from here, so the TV apps update along with the PC and the
-  file only needs installing once. Any TV's web browser can use the same thing at /tv/home and
-  /tv/fridge.
+  file only needs installing once. Any TV's web browser can use the same thing at /tv/home,
+  /tv/weather and /tv/fridge.
 - Linking a TV: the TV shows a six-figure code, and someone signed in types it into Settings >
   Away from home and TV. The TV then gets a key of its own, which can be taken away again there. Only a
   fingerprint of the key is kept (guard/tvs.json), tied to the sign-in secret, so changing the
@@ -41,12 +41,15 @@ APPS = {
     # as another app.
     "home": {"name": "A.S.D Home Security", "file": "HomeSecurityTV.wgt", "package": "AsdHomeSec",
              "title": "HomeSecurity", "icon": "tv-icon-home.png",
-             "text": "Your cameras, recordings and Beer Fridge on the TV."},
+             "text": "Your cameras, recordings and alerts on the TV."},
+    "weather": {"name": "A.S.D Weather", "file": "WeatherTV.wgt", "package": "AsdWeather",
+                "title": "Weather", "icon": "tv-icon-weather.png",
+                "text": "The garden's own weather station on the TV."},
     "fridge": {"name": "A.S.D Beer Fridge", "file": "BeerFridgeTV.wgt", "package": "AsdBeerFrg",
                "title": "BeerFridge", "icon": "tv-icon-fridge.png",
-               "text": "The most sophisticated fridge in Lancashire, on the TV."},
+               "text": "The most sophisticated fridge in Lancashire. Ask him."},
 }
-WGT_VERSION = "1.0.0"        # raise when the start page or config.xml below changes
+WGT_VERSION = "1.0.1"        # raise when the start page or config.xml below changes
 
 _ID = r"[A-Za-z0-9_\-]+"
 _PIC = r"[A-Za-z0-9_\-]+(\.[A-Za-z0-9]+)?"
@@ -55,6 +58,7 @@ ALLOWED = [(m, re.compile(p)) for m, p in [
     ("GET", rf"cameras/{_ID}/(live\.mjpg|snapshot\.jpg)"),
     ("GET", rf"clips/{_ID}/(video|thumb)"),
     ("GET", rf"(smart|ring|doors|wildlife)/pics/{_PIC}"),
+    ("GET", r"weather/full"), ("GET", r"skylapse/\d{4}-\d\d-\d\d/(video|picture\.jpg)"),
     ("GET", r"fridgeapp"), ("GET", r"fridgeapp/history"), ("GET", r"fridgeapp/ask"),
     ("POST", r"fridgeapp/ask"), ("GET", rf"fridgeapp/ask/{_ID}"),
 ]]
@@ -268,6 +272,10 @@ def add_routes(app, hub):
     @app.get("/tv/home")
     def tv_home(request: Request):
         return fastweb.page_response(request, os.path.join(STATIC, "tvhome.html"), STATIC)
+
+    @app.get("/tv/weather")
+    def tv_weather(request: Request):
+        return fastweb.page_response(request, os.path.join(STATIC, "tvweather.html"), STATIC)
 
     @app.get("/tv/fridge")
     def tv_fridge(request: Request):

@@ -163,7 +163,9 @@ class FakeIMAP:
     def __init__(self, host, port, timeout=None):
         self.host = host
         self.msgs = {b"7": mail('"Amazon.co.uk" <shipment-tracking@amazon.co.uk>', 'Arriving today: "Bird feeder"',
-                                "Arriving today 7am - 9pm\nOrder # 202-7654321-7654321").as_bytes(),
+                                "Arriving today 7am - 9pm\nOrder # 202-7654321-7654321",
+                                # sent now: check() forgets orders over KEEP_DAYS old, by the real clock
+                                when=datetime.datetime.now(datetime.timezone.utc)).as_bytes(),
                      b"8": mail("Friend <a@b.com>", "Dinner", "Tonight?").as_bytes()}
 
     def login(self, user, pw):

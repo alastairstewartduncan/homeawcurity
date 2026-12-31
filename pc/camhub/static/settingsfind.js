@@ -37,6 +37,7 @@
     'Ask Alexa': 'alexa echo voice monkey speak question answer who came garden temperature',
     'Show on TV': 'tv television cast chromecast',
     'Watch on TV': 'tv television cast chromecast',
+    'TV app': 'tv television samsung frame tizen link code beer fridge',
     'Release notes': "what's new whats changes changelog new features version history",
   };
 

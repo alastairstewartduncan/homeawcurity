@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<!-- The start page inside the Samsung TV app files (tvapps.py puts in the settings). It finds the
+     PC, then loads the real app (tvapp.js) from it. Kept to what a 2018 TV's browser understands. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, user-scalable=no">
+<title>A.S.D</title>
+<style>
+  html { font-size: calc(100vw / 120); }
+  body { margin: 0; height: 100vh; background: #0b1020; color: #e9eef7; overflow: hidden;
+    font: 1.75rem/1.4 "Samsung One", "SamsungOne", "Segoe UI", Roboto, sans-serif; }
+  #start { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; }
+  #start img { width: 20rem; border-radius: 1.5rem; margin-bottom: 2.5rem; }
+  #start h1 { font-size: 3rem; margin: 0 0 .6rem; }
+  #start p { margin: 0 0 2rem; color: #a9b5cb; max-width: 64rem; min-height: 2.5rem; }
+  #choices { display: none; }
+  #choices.on { display: block; }
+  #choices button, #choices input { display: block; width: 40rem; margin: 0 auto 1rem; padding: 1.1rem 1.6rem; font: inherit;
+    color: inherit; text-align: center; background: #1a2438; border: .2rem solid #26324a; border-radius: 1rem; box-sizing: border-box; }
+  #choices button:focus, #choices input:focus { outline: none; border-color: #fff; background: #2b62c4; }
+</style>
+<script src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+<div id="start">
+  <img src="icon.png" alt="">
+  <h1 id="name"></h1>
+  <p id="say">Starting…</p>
+  <div id="choices">
+    <button id="again">Try again</button>
+    <button id="find">Look for the PC</button>
+    <input id="addr" type="text" autocomplete="off" spellcheck="false" aria-label="The PC's address">
+    <button id="use">Use this address</button>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+  var SET = /*SETTINGS*/{};
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'asd-tv-pc';
+  function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  // The address typed or found on this TV wins over the one the app file was made with.
+  var address = saved() || SET.address || '';
+  var trying = 0;
+  $('name').textContent = SET.name || 'A.S.D';
+
+  // The remote's play, pause and skip buttons only reach apps that ask for them.
+  try {
+    ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward',
+      'ChannelUp', 'ChannelDown'].forEach(function (k) {
+      try { window.tizen.tvinputdevice.registerKey(k); } catch (e) { /* not on this remote */ }
+    });
+  } catch (e) { /* not a Samsung TV */ }
+
+  function leave() { try { window.tizen.application.getCurrentApplication().exit(); } catch (e) { /* not a Samsung TV */ } }
+  function say(t) { $('say').textContent = t; }
+  function choices(t) {
+    say(t);
+    $('addr').value = address || 'http://192.168.0.';
+    $('choices').className = 'on';
+    $('again').focus();
+  }
+
+  function load() {
+    var mine = ++trying;
+    $('choices').className = '';
+    if (!address) { choices('Where is the PC that runs A.S.D Home Security? Its address is in Settings, under Away from home and TV.'); return; }
+    say('Connecting to the PC…');
+    var fresh = '?t=' + Date.now();
+    var s = document.createElement('script');
+    var slow = setTimeout(function () { failed(); }, 15000);
+    function failed() {
+      if (mine !== trying) return;
+      trying++;
+      clearTimeout(slow);
+      s.onload = s.onerror = null;
+      if (s.parentNode) s.parentNode.removeChild(s);
+      choices("Can't reach the PC at " + address + '. Is it switched on, and on the same network as the TV?');
+    }
+    window.ASDTV = {app: SET.app, base: address, holdStart: true, leave: leave, reconnect: function () { location.reload(); }};
+    s.onerror = failed;
+    s.onload = function () {
+      if (mine !== trying) return;
+      clearTimeout(slow);
+      if (!window.ASDTV.start) { failed(); return; }
+      var c = document.createElement('link');
+      c.rel = 'stylesheet'; c.href = address + '/static/tvapp.css' + fresh;
+      c.onload = c.onerror = function () {
+        document.removeEventListener('keydown', keys);
+        document.body.removeChild($('start'));
+        window.ASDTV.start();
+      };
+      document.head.appendChild(c);
+    };
+    s.src = address + '/static/tvapp.js' + fresh;
+    document.head.appendChild(s);
+  }
+
+  // If the router gave the PC a new address, ask each address on the same network for it.
+  function find() {
+    var m = /^(https?):\/\/(\d+\.\d+\.\d+)\.\d+(:\d+)?/.exec(address || $('addr').value) || [0, 'http', '192.168.0', ':8080'];
+    var next = 1, busy = 0, found = false;
+    $('choices').className = '';
+    say('Looking for the PC…');
+    function done(addr) {
+      if (found) return;
+      found = true;
+      // Shown first rather than used straight away, so a stranger's PC is never picked by itself.
+      if (addr) { address = addr; choices('Found a PC running A.S.D Home Security at ' + addr + '. Press Use this address if that looks right.'); $('use').focus(); }
+      else choices("Couldn't find the PC. Check it's switched on, then try again or type its address.");
+    }
+    function more() {
+      while (!found && busy < 24 && next < 255) probe(m[1] + '://' + m[2] + '.' + (next++) + (m[3] || ''));
+      if (!found && !busy && next >= 255) done(null);
+    }
+    function probe(addr) {
+      busy++;
+      var x = new XMLHttpRequest(), over = false;
+      function end() { if (over) return; over = true; busy--; more(); }
+      x.open('GET', addr + '/tv/hello', true);
+      x.timeout = 2500;
+      x.onload = function () { if (x.status === 200 && x.responseText.indexOf('home-security') >= 0) done(addr); end(); };
+      x.onerror = x.ontimeout = end;
+      try { x.send(); } catch (e) { end(); }
+    }
+    more();
+  }
+
+  function use() {
+    var a = $('addr').value.replace(/\s+/g, '').replace(/\/+$/, '');
+    if (a && !/^https?:\/\//.test(a)) a = 'http://' + a;
+    if (/^http:\/\/[^:\/]+$/.test(a)) a += ':8080';
+    if (!/^https?:\/\/[A-Za-z0-9.\-]+(:\d+)?$/.test(a)) { say("That doesn't look like an address. It should be like http://192.168.0.20:8080"); return; }
+    address = a;
+    try { localStorage.setItem(KEY, a); } catch (e) { /* asked again next time */ }
+    load();
+  }
+  $('again').onclick = load;
+  $('find').onclick = find;
+  $('use').onclick = use;
+
+  function keys(ev) {
+    var list = ['again', 'find', 'addr', 'use'], i = list.indexOf(document.activeElement && document.activeElement.id);
+    if (ev.keyCode === 10009) { ev.preventDefault(); leave(); return; }
+    if ($('choices').className !== 'on') return;
+    if (ev.keyCode === 40 || ev.keyCode === 38) {
+      ev.preventDefault();
+      $(list[Math.max(0, Math.min(3, i + (ev.keyCode === 40 ? 1 : -1)))]).focus();
+    }
+    // Done on the TV's keyboard.
+    if (ev.keyCode === 65376) $('use').focus();
+  }
+  document.addEventListener('keydown', keys);
+  load();
+})();
+</script>
+</body>
+</html>

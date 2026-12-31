@@ -1,0 +1,140 @@
+/* The TV apps (tvapp.js). Sized in rem, which is 16px on a 1920-wide screen and grows with it.
+   For TVs back to 2018 (Chrome 56): no flex gap, inset, clamp or aspect-ratio. */
+html { font-size: calc(100vw / 120); }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; overflow: hidden; background: #0b1020; color: #e9eef7;
+  font: 1.6rem/1.35 "Samsung One", "SamsungOne", "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+.tv { --bg: #0b1020; --panel: #141d30; --panel2: #1d2942; --line: #2a3854; --text: #e9eef7; --muted: #a3b0c7;
+  --accent: #3b82f6; --good: #34d399; --warn: #fbbf24; --bad: #ff6b78; --gold: #ffcf4a; --ice: #7fd3ff;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; color: var(--text);
+  background: radial-gradient(circle at 10% -10%, #16264a 0%, rgba(11, 16, 32, 0) 55%), var(--bg); }
+.tv.fridge { --bg: #071019; --panel: #0f1c2b; --panel2: #16293c; --line: #21384e; --accent: #2e9ad0;
+  background: radial-gradient(circle at 90% -10%, #12405f 0%, rgba(7, 16, 25, 0) 55%), radial-gradient(circle at 0 110%, #33230c 0%, rgba(7, 16, 25, 0) 45%), var(--bg); }
+.muted { color: var(--muted); }
+.small { font-size: 1.35rem; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 2.1rem; font-weight: 600; margin-bottom: 1rem; }
+h3 { font-size: 1.35rem; font-weight: 600; color: var(--muted); margin-bottom: .6rem; }
+
+.f { outline: none; cursor: pointer; border: .25rem solid transparent; border-radius: 1.1rem; transition: border-color .12s, background .12s; }
+.f:focus { border-color: #fff; box-shadow: 0 0 0 .3rem var(--accent); }
+
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 19rem; padding: 2.4rem 1.4rem; background: rgba(0, 0, 0, .28); }
+.rail .logo { display: flex; align-items: center; padding: 0 .8rem 2.4rem; }
+.rail .logo svg, .rail .logo img { width: 3.8rem; height: 3.8rem; margin-right: 1rem; border-radius: .9rem; flex: none; }
+.rail .logo b { font-size: 1.5rem; line-height: 1.15; }
+.rail .f { display: flex; align-items: center; padding: 1rem 1.1rem; margin-bottom: .6rem; color: var(--muted); font-weight: 600; }
+.rail .f svg { width: 2.3rem; height: 2.3rem; margin-right: 1.1rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rail .f.on { color: #fff; background: var(--panel2); }
+.rail .f:focus { color: #fff; background: var(--accent); }
+.rail .foot { position: absolute; left: 2.4rem; bottom: 2.4rem; }
+.rail .foot b { display: block; font-size: 3.2rem; line-height: 1.1; font-weight: 600; }
+
+.view { position: absolute; left: 19rem; top: 0; right: 0; bottom: 0; padding: 2.8rem 3.4rem 2.8rem 2.6rem; overflow: hidden; }
+.scroll { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; padding: .6rem 3.4rem 2.8rem 2.6rem; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 1.4rem; padding: 1.6rem 1.8rem; }
+.row { display: flex; }
+.chips { display: flex; margin-bottom: 1.6rem; }
+.chip { padding: .7rem 1.6rem; margin-right: .9rem; background: var(--panel); border-radius: 99rem; font-weight: 600; white-space: nowrap; }
+.chip.on { background: #e9eef7; color: #0b1020; }
+.chip.off { opacity: .35; }
+.chip small { font-weight: 400; opacity: .75; margin-left: .5rem; }
+
+/* pictures */
+.pic { position: relative; overflow: hidden; background: #05080f; }
+.pic > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.pic.fit > img { object-fit: contain; }
+.wide::before { content: ""; display: block; padding-top: 56.25%; }
+.tag { position: absolute; left: 1rem; top: 1rem; padding: .35rem 1.1rem; border-radius: 99rem; background: rgba(0, 0, 0, .65); font-weight: 600; font-size: 1.45rem; }
+.tag i { display: none; width: .8rem; height: .8rem; margin-right: .7rem; border-radius: 50%; background: #ff4d5e; vertical-align: .1rem; }
+.rec .tag i { display: inline-block; }
+.offmsg { display: none; position: absolute; left: 0; right: 0; top: 50%; text-align: center; margin-top: -1rem; color: var(--muted); }
+.off .offmsg { display: block; }
+.off > img { opacity: .2; }
+
+/* home */
+.homecols { display: flex; height: 100%; }
+.homecols .main { width: 66rem; flex: none; margin-right: 2rem; }
+.homecols .side { flex: 1; min-width: 0; }
+.homecols .side .card { margin-bottom: 1.4rem; }
+.status b { display: block; font-size: 2.6rem; line-height: 1.15; margin-bottom: .4rem; }
+.status.quiet { border-left: .6rem solid var(--good); }
+.status.check { border-left: .6rem solid var(--warn); }
+.check { display: flex; align-items: center; padding: .7rem; margin: .8rem -.7rem -.4rem; background: var(--panel2); }
+.check .pic { width: 9rem; height: 5.1rem; border-radius: .7rem; flex: none; margin-right: 1.1rem; }
+.check b { display: block; line-height: 1.2; }
+.strip { display: flex; margin-top: 1.6rem; }
+.strip .clip { width: 15.75rem; margin-right: 1rem; flex: none; }
+.strip .clip:last-child { margin-right: 0; }
+.fcard { display: flex; align-items: center; background: var(--panel); padding: 1.3rem 1.6rem; margin-bottom: 1.4rem; }
+.fcard .t { font-size: 3.6rem; font-weight: 600; line-height: 1; margin-right: 1.6rem; color: var(--ice); white-space: nowrap; }
+
+/* recordings */
+.clips { display: flex; flex-wrap: wrap; margin-right: -1.4rem; }
+.clip { background: var(--panel); padding: 0; overflow: hidden; }
+.clips .clip { width: 22.6rem; margin: 0 1.4rem 1.4rem 0; }
+.clip .txt { padding: .8rem 1rem 1rem; height: 6.8rem; overflow: hidden; }
+.clip .txt b { font-size: 1.5rem; }
+.clip .txt div { font-size: 1.3rem; line-height: 1.25; color: var(--muted); max-height: 3.4rem; overflow: hidden; }
+.dot { display: inline-block; width: .9rem; height: .9rem; border-radius: 50%; margin-right: .6rem; background: #94a3b8; }
+.dot.person { background: #60a5fa; } .dot.vehicle { background: #fbbf24; } .dot.parcel { background: #c084fc; }
+.dot.animal { background: #34d399; } .dot.door { background: #f472b6; } .dot.alert { background: #ff6b78; }
+.len { position: absolute; right: .7rem; bottom: .7rem; padding: .1rem .7rem; border-radius: .5rem; background: rgba(0, 0, 0, .7); font-size: 1.25rem; }
+.empty { padding: 8rem 0; text-align: center; color: var(--muted); font-size: 2rem; }
+
+/* cameras */
+.cams { position: absolute; left: 2.6rem; right: 3.4rem; top: 2.8rem; bottom: 2.8rem; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; }
+.cams .pic { margin: .5rem; }
+
+/* whole screen: a camera or a recording */
+.full { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; z-index: 5; }
+.full .pic, .full video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.full .bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 7rem 4rem 3rem; transition: opacity .4s;
+  background: linear-gradient(to top, rgba(0, 0, 0, .85), rgba(0, 0, 0, 0)); }
+.full.idle .bar { opacity: 0; }
+.full .bar b { font-size: 2.2rem; }
+.full .line { height: .7rem; margin: 1.2rem 0; border-radius: 1rem; background: rgba(255, 255, 255, .25); overflow: hidden; }
+.full .line i { display: block; height: 100%; width: 0; background: var(--accent); }
+.full .mid { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font-size: 2.4rem; }
+
+/* fridge */
+.bar3 { display: flex; margin-bottom: 1.6rem; }
+.bar3 > .card { flex: 1; min-width: 0; margin-right: 1.6rem; }
+.bar3 > .card:last-child { margin-right: 0; }
+.big { font-size: 7rem; line-height: 1; font-weight: 600; letter-spacing: -.1rem; }
+.big small { font-size: 2.6rem; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.word { font-size: 2.1rem; font-weight: 600; margin: .5rem 0 .2rem; }
+.meter { height: .9rem; border-radius: 1rem; background: var(--panel2); overflow: hidden; margin: 1.1rem 0 .4rem; }
+.meter i { display: block; height: 100%; border-radius: 1rem; background: linear-gradient(to right, #e0901c, #ffcf4a); }
+.warn { background: #6b2417; border-radius: 1.1rem; padding: 1rem 1.6rem; margin-bottom: 1.6rem; font-weight: 600; }
+.drink { display: flex; align-items: center; padding: .55rem 0; }
+.drink .e { width: 3.4rem; font-size: 2.1rem; }
+.drink b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drink span { color: var(--gold); font-weight: 600; margin-left: 1rem; }
+.nums { display: flex; }
+.nums div { flex: 1; }
+.nums b { display: block; font-size: 2.8rem; line-height: 1.15; }
+.chart svg { display: block; width: 100%; height: 34rem; }
+.fridge .chart svg { height: 40rem; }
+.chart text { fill: var(--muted); font-size: 1.35rem; }
+.key { display: inline-block; margin-right: 2.4rem; font-weight: 600; }
+.key i { display: inline-block; width: 1.8rem; height: .6rem; border-radius: 1rem; margin-right: .7rem; vertical-align: .35rem; }
+.beers { display: flex; flex-wrap: wrap; margin-right: -1.4rem; }
+.beer { width: 30.4rem; margin: 0 1.4rem 1.4rem 0; display: flex; align-items: center; background: var(--panel); padding: 1.3rem 1.5rem; }
+.beer .n { font-size: 3.6rem; font-weight: 600; width: 6rem; flex: none; color: var(--gold); }
+.beer b { display: block; line-height: 1.2; }
+.askcols { display: flex; }
+.askcols .qs { width: 40rem; flex: none; margin-right: 2rem; }
+.q { background: var(--panel); padding: .8rem 1.4rem; margin-bottom: .7rem; }
+.askcols .card { flex: 1; min-width: 0; min-height: 40rem; font-size: 1.9rem; line-height: 1.45; white-space: pre-line; }
+
+/* linking, being offline, and alerts that pop up */
+.centre { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.centre h1 { font-size: 3.4rem; margin-bottom: 1rem; }
+.centre p { max-width: 74rem; margin-bottom: 1.2rem; font-size: 1.9rem; }
+.code { font-size: 9rem; line-height: 1; font-weight: 700; letter-spacing: .9rem; margin: 2.4rem 0 2.8rem .9rem; color: var(--gold); }
+.lost { position: absolute; left: 50%; top: 1.6rem; width: 52rem; margin-left: -26rem; padding: .9rem 1.6rem; text-align: center; border-radius: 1.1rem; background: #6b2417; z-index: 9; }
+.pop { position: absolute; right: 2.6rem; top: 2.6rem; width: 42rem; display: flex; align-items: center; padding: 1.2rem; border-radius: 1.4rem; background: #1d2942; border: 1px solid #40557d; box-shadow: 0 1rem 4rem rgba(0, 0, 0, .6); z-index: 8; }
+.pop .pic { width: 15rem; height: 8.5rem; flex: none; margin-right: 1.4rem; border-radius: .9rem; }
+.pop b { display: block; font-size: 1.8rem; line-height: 1.2; }
+.btn { display: inline-block; background: var(--panel2); padding: .9rem 2.4rem; font-weight: 600; }

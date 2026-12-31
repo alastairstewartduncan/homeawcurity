@@ -1,6 +1,6 @@
 {
   "pr": 121,
-  "version": "next",
+  "version": "1.0.308",
   "date": "2026-12-31",
   "kind": "fix",
   "title": "Pick an AI model from a list, and GitHub Models removed",

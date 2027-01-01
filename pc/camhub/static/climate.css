@@ -1,0 +1,99 @@
+/* The Room Climate app. Loaded after fridgeapp.css, which has the cards, tabs, tiles and charts both apps use. */
+:root {
+  --bg: #0b1514; --bg2: #101d1b; --card: #14211f; --card2: #182926; --line: #264039; --text: #eaf4f1;
+  --muted: #93aca5; --ice: #7fdcc8; --blue: #1f8f7c; --gold: #7fdcc8;
+}
+html { background: #0b1514; }
+body::before {
+  background: radial-gradient(1100px 560px at 85% -10%, #17463e 0%, transparent 60%),
+              radial-gradient(800px 460px at -10% 110%, #33200f 0%, transparent 60%);
+}
+.brand img { box-shadow: 0 4px 18px rgba(31, 143, 124, .35); }
+.brand small { color: var(--muted); font-style: normal; }
+nav.tabs button.on { background: var(--blue); color: #fff; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+.card { box-shadow: none; background: var(--card); }
+.btn { background: var(--ice); color: #06231d; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.danger { background: none; border: 1px solid rgba(224, 96, 58, .6); color: #ffb39d; font-weight: 500; }
+.chart .grid { stroke: #223833; }
+input, select { background: #0c1816; }
+
+.exbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; border: 1px dashed #d28e05; background: rgba(210, 142, 5, .12); border-radius: 14px; padding: 10px 14px; margin-top: 12px; }
+
+/* the house now */
+.house { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; margin-top: 12px; }
+.house .ht { font-size: 52px; font-weight: 800; line-height: 1; letter-spacing: -1px; }
+.house .ht small { font-size: 20px; color: var(--muted); font-weight: 500; }
+.house .hw b { display: block; font-size: 19px; }
+.house .hw { flex: 1; min-width: 200px; }
+.notes { display: grid; gap: 8px; margin-bottom: 14px; }
+.note { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-left: 4px solid var(--c); background: var(--card); border-radius: 12px; padding: 10px 14px; }
+.note svg { width: 22px; height: 22px; flex: none; fill: none; stroke: var(--c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
+.note p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; }
+.note.bad { --c: #e0603a; }
+.note.warn { --c: #d28e05; }
+.note.tip { --c: #7fdcc8; position: static; opacity: 1; max-width: none; box-shadow: none; font-size: inherit; pointer-events: auto; }
+
+.rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.room { text-align: left; color: inherit; font: inherit; cursor: pointer; margin: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; --c: var(--muted); }
+.room:hover { border-color: var(--ice); }
+.room.cold { --c: #6aabf1; } .room.cool { --c: #84b9f3; } .room.comfortable { --c: #49c28a; }
+.room.warm { --c: #e7a03c; } .room.hot { --c: #eb6263; } .room.damp { --c: #9887ef; }
+.room.old { opacity: .65; }
+.rh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rh b { font-size: 16px; overflow-wrap: anywhere; }
+.feel { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); white-space: nowrap; }
+.feel i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.rn { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.rn .t { font-size: 42px; font-weight: 800; letter-spacing: -1px; line-height: 1.05; }
+.rn .t small { font-size: 18px; color: var(--muted); font-weight: 500; }
+.rn .h { font-size: 20px; font-weight: 700; white-space: nowrap; }
+.rn .h small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; text-align: right; }
+.rf { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 12.5px; color: var(--muted); }
+.room .spark { margin: 2px 0; height: 40px; }
+
+/* graphs */
+.picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.pick { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--card); color: var(--muted); border-radius: 999px; padding: 8px 14px; cursor: pointer; min-height: 38px; }
+.pick i { width: 12px; height: 12px; border-radius: 3px; background: none; box-shadow: inset 0 0 0 2px var(--c); }
+.pick.on { color: var(--text); border-color: var(--muted); }
+.pick.on i { background: var(--c); }
+
+/* insights */
+.scroll { overflow-x: auto; }
+table.ins { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ins th { text-align: right; color: var(--muted); font-weight: 600; font-size: 12.5px; padding: 6px 10px; white-space: nowrap; }
+.ins td { text-align: right; padding: 9px 10px; border-top: 1px solid var(--line); white-space: nowrap; }
+.ins th:first-child, .ins td:first-child { text-align: left; padding-left: 0; font-weight: 600; }
+.ins small { display: block; color: var(--muted); font-size: 11.5px; }
+#i-heat .heat { min-width: 0; grid-template-columns: minmax(84px, max-content) repeat(24, minmax(6px, 1fr)); }
+.scale { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+.scale i { width: 120px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, rgb(34, 51, 47), rgb(255, 154, 92)); }
+
+/* sensors */
+.srow { display: grid; grid-template-columns: minmax(150px, 1.4fr) auto 1fr auto; gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.srow:first-of-type { border-top: 0; }
+.srow input[type=text] { width: 100%; }
+.sets { display: grid; gap: 14px; }
+.sets .ln2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sets input[type=number] { width: 78px; }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.steps { padding-left: 20px; margin: 8px 0; display: grid; gap: 6px; }
+.sw i { background: #33504a; }
+.sw:focus-within i { outline: 2px solid var(--ice); outline-offset: 2px; }
+.sw input { display: block; position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sw { position: relative; }
+
+@media (max-width: 760px) {
+  #i-heat .heat { gap: 2px 1px; }
+  .rooms { grid-template-columns: minmax(0, 1fr); }
+  .srow { grid-template-columns: 1fr auto; }
+  .house .ht { font-size: 44px; }
+  nav.tabs { background: rgba(11, 21, 20, .96); }
+  nav.tabs button { min-width: 72px; }
+  nav.tabs button.on { background: none; color: var(--ice); }
+  .histbar .seg { width: 100%; }
+  .histbar .seg button { flex: 1; padding: 8px 6px; }
+  .hnav { width: 100%; justify-content: space-between; }
+}

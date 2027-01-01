@@ -84,7 +84,7 @@ def create_app(hub):
             request.scope["raw_path"] = inner.encode()
         # /tv/<key>/... is for a Chromecast, which can't sign in: it checks its own key instead.
         public = (path in ("/login", "/api/login", "/favicon.svg", "/manifest.json", "/ewelink/callback",
-                           "/fridge/manifest.json", "/fridge/sw.js")
+                           "/fridge/manifest.json", "/fridge/sw.js", "/climate/manifest.json", "/climate/sw.js")
                   or path.startswith("/static/")
                   or path.startswith("/tv/")
                   # Ask Alexa links carry their own key (alexa.py).
@@ -93,7 +93,7 @@ def create_app(hub):
             if path.startswith("/api/"):
                 return JSONResponse({"error": "login required"}, status_code=401)
             return RedirectResponse("/login?next=/tv" if path == "/tv" else
-                                    "/login?next=/fridge" if path.rstrip("/") == "/fridge" else "/login")
+                                    "/login?next=" + path.rstrip("/") if path.rstrip("/") in ("/fridge", "/climate") else "/login")
         t0 = time.perf_counter()
         response = await call_next(request)
         perf.note_request(path, time.perf_counter() - t0)
@@ -127,14 +127,37 @@ def create_app(hub):
                       {"src": "/static/fridge-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"}]},
             media_type="application/manifest+json")
 
-    @app.get("/fridge/sw.js")
-    def fridge_sw():
+    def app_sw(scope):
         # Only so phones and PCs offer to install the page as an app; it keeps nothing offline.
         return Response("self.addEventListener('install',e=>self.skipWaiting());"
                         "self.addEventListener('activate',e=>self.clients.claim());"
                         "self.addEventListener('fetch',()=>{});",
                         media_type="text/javascript", headers={"Cache-Control": "no-cache",
-                                                               "Service-Worker-Allowed": "/fridge/"})
+                                                               "Service-Worker-Allowed": scope})
+
+    @app.get("/fridge/sw.js")
+    def fridge_sw():
+        return app_sw("/fridge/")
+
+    # The Room Climate app: temperature and humidity around the house (climateapp.py).
+    @app.get("/climate")
+    @app.get("/climate/")
+    def climate_page(request: Request):
+        return fastweb.page_response(request, os.path.join(STATIC, "climate.html"), STATIC)
+
+    @app.get("/climate/manifest.json")
+    def climate_manifest():
+        return JSONResponse({
+            "name": "A.S.D Room Climate", "short_name": "Room Climate", "id": "/climate/",
+            "description": "Temperature and humidity in every room", "start_url": "/climate/",
+            "scope": "/climate/", "display": "standalone", "background_color": "#0b1514", "theme_color": "#0b1514",
+            "icons": [{"src": "/static/climate-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+                      {"src": "/static/climate-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable"}]},
+            media_type="application/manifest+json")
+
+    @app.get("/climate/sw.js")
+    def climate_sw():
+        return app_sw("/climate/")
 
     @app.get("/login")
     def login_page(request: Request):
@@ -748,6 +771,9 @@ def create_app(hub):
         from .fridgebar import add_routes as add_bar_routes
         add_fridge_app_routes(app, hub)
         add_bar_routes(app, hub)
+    if getattr(hub, "climate_app", None) is not None:
+        from .climateapp import add_routes as add_climate_app_routes
+        add_climate_app_routes(app, hub)
     if getattr(hub, "sky_lapse", None) is not None:
         from .skylapse import add_routes as add_skylapse_routes
         add_skylapse_routes(app, hub)

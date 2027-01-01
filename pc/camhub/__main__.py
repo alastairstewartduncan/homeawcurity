@@ -146,6 +146,9 @@ class Hub:
         from .fridgebar import Bartender
         self.fridge_app = FridgeApp(self)
         self.fridge_bar = Bartender(self)
+        # The Room Climate app (/climate): temperature and humidity in every room (climateapp.py).
+        from .climateapp import ClimateApp
+        self.climate_app = ClimateApp(self)
         # The public weather website, on its own port (publicweather.py).
         from .publicweather import PublicWeather
         self.public_weather = PublicWeather(self)

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b5a50"/><stop offset="1" stop-color="#0b1514"/></linearGradient></defs>
+  <rect x="18" y="18" width="72" height="72" rx="16" fill="url(#bg)"/>
+  <!-- a house with a thermometer and a drop of water -->
+  <path d="M54,25L26,49a3,3 0,0 0,2 5.3h3v24a4,4 0,0 0,4 4h38a4,4 0,0 0,4 -4v-24h3a3,3 0,0 0,2 -5.3z" fill="#e8f3ef"/>
+  <path d="M42.5,62.5v-13a4.5,4.5 0,0 1,9 0v13a8,8 0,1 1,-9 0z" fill="#17423b"/>
+  <path d="M45.5,64.5v-9a1.5,1.5 0,0 1,3 0v9a5,5 0,1 1,-3 0z" fill="#ff8a4c"/>
+  <path d="M64,52c3.6,5 6.4,8.6 6.4,12.2a6.4,6.4 0,0 1,-12.8 0c0,-3.6 2.8,-7.2 6.4,-12.2z" fill="#338ced"/>
+</svg>

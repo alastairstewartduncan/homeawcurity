@@ -58,7 +58,7 @@ import org.json.JSONObject
  */
 open class MainActivity : AppCompatActivity() {
 
-    /** The page the app opens on. The Beer Fridge app (FridgeActivity) opens on its own page. */
+    /** The page the app opens on. The Beer Fridge and Room Climate apps open on their own pages. */
     protected open val homePath = "/"
 
 
@@ -644,6 +644,7 @@ open class MainActivity : AppCompatActivity() {
      * Stats tab, or (for "smart=questions") the "Is this ...?" questions in the Smart tab. */
     private fun pageFor(target: String) =
         if (target == "fridge" || target.startsWith("fridge:")) "${prefs.serverUrl}/fridge/#${target.removePrefix("fridge").removePrefix(":")}"
+        else if (target == "climate") "${prefs.serverUrl}/climate/"
         else if (target.startsWith("summary=") || target == "stats" || target.startsWith("smart=") ||
             target.startsWith("report=") || target.startsWith("presence=") ||
             target.startsWith("tab=")) "${prefs.serverUrl}/#$target"

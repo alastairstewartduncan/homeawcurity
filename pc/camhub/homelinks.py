@@ -11,6 +11,7 @@ Devices (config.json, "home_links" > "devices"), each {"id", "name", "kind", ...
   mqtt            host, port, username, password, topic
   sonoff          host, port, deviceid, mode, device_key, username
                                            a Sonoff switch on the home network (sonoff.py), no cloud
+  tapo            camera                   a Tapo camera's spotlight or siren (tapo.py); camera is its id
 
 Rules ("home_links" > "rules"), each:
   {"id", "name", "enabled",
@@ -76,6 +77,7 @@ KINDS = {
     "webhook": {"name": "Web address (webhook)", "secret": None, "actions": ["run"]},
     "mqtt": {"name": "MQTT", "secret": "password", "actions": ["send", "on", "off"]},
     "sonoff": {"name": "Sonoff switch", "secret": "device_key", "actions": ["on", "off", "flash"]},
+    "tapo": {"name": "Tapo camera light and siren", "secret": None, "actions": ["on", "off"]},
 }
 FIELDS = {
     "home_assistant": ["url", "token"],
@@ -84,6 +86,7 @@ FIELDS = {
     "webhook": ["url", "method", "body"],
     "mqtt": ["host", "port", "username", "password", "topic"],
     "sonoff": ["host", "port", "deviceid", "mode", "device_key", "username"],
+    "tapo": ["camera"],
 }
 SONOFF_MODES = ("lan", "diy", "tasmota")
 
@@ -499,6 +502,9 @@ def list_targets(dev):
         return ha_targets(dev)
     if dev.get("kind") == "hue":
         return hue_targets(dev)
+    if dev.get("kind") == "tapo":
+        from .tapo import TARGETS
+        return TARGETS
     return []
 
 
@@ -782,6 +788,16 @@ class HomeLinks:
                 self._schedule_off(a, rule)
         return results
 
+    def _run(self, runner, dev, do, target, e, minutes=0):
+        if dev.get("kind") != "tapo":
+            return runner(dev, do, target, e)
+        from . import tapo          # goes through the camera's own connection, so it needs the hub
+
+        try:
+            return tapo.link_action(self.hub, dev, do, target, minutes)
+        except tapo.TapoError as err:
+            raise ActionError(str(err))
+
     def _do(self, a, e, rule_name):
         dev = self.device(a.get("device"))
         rec = {"time": datetime.datetime.now().isoformat(timespec="seconds"), "rule": rule_name,
@@ -790,7 +806,7 @@ class HomeLinks:
         try:
             if dev is None:
                 raise ActionError("That device has been removed.")
-            rec["message"] = self.runner(dev, a.get("do"), a.get("target"), e)
+            rec["message"] = self._run(self.runner, dev, a.get("do"), a.get("target"), e, a.get("for_minutes"))
             rec["ok"] = True
             log.info("Smart home: %s -> %s %s (%s)", rule_name, rec["device"], a.get("do"), rec["message"])
         except ActionError as err:
@@ -832,7 +848,7 @@ class HomeLinks:
                "device": dev.get("name") or KINDS.get(dev.get("kind"), {}).get("name", ""), "do": do,
                "event": "Test", "ok": False}
         try:
-            rec["message"] = run_action(dev, do, target, {"type": "test", "camera_name": "Test"})
+            rec["message"] = self._run(run_action, dev, do, target, {"type": "test", "camera_name": "Test"})
             rec["ok"] = True
             log.info("Smart home: tried %s %s (%s)", rec["device"], do, rec["message"])
         except ActionError as err:

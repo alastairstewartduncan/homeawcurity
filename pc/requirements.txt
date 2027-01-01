@@ -14,3 +14,6 @@ onnxruntime>=1.17
 bellows==1.3.0
 zigpy==2.5.1
 zigpy-znp==1.2.0
+# Tapo cameras: spotlight, siren, privacy mode and talk, straight to the camera over the home network.
+# Pinned, as each version changes how it signs in.
+pytapo==3.4.46

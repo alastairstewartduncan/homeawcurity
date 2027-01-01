@@ -755,3 +755,25 @@ img.zoomable { cursor: zoom-in; }
   .al-link { grid-column: 1 / -1; grid-row: 2; }
 }
 .al-card .al-sub { margin: -4px 0 8px 26px; }
+
+/* A Tapo camera's spotlight, siren and privacy buttons under its live picture (tapo.js). */
+.tapo-row { display: flex; gap: 8px; padding: 10px 14px; }
+.tapo-row.hidden { display: none; }
+.tp-btn { flex: 1 1 0; min-width: 0; max-width: 220px; min-height: 52px; display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; text-align: left; border-radius: 12px; }
+.tp-btn svg.i { flex: none; width: 22px; height: 22px; }
+.tp-btn span { display: grid; min-width: 0; line-height: 1.25; }
+.tp-btn small { color: var(--muted); font-size: 12px; }
+.tp-btn.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.tp-btn.tp-siren.on { background: var(--rec); border-color: var(--rec); color: #fff; }
+.tp-btn.on small { color: inherit; }
+.tp-login { margin: 10px 0; }
+.tp-login summary { cursor: pointer; padding: 6px 0; }
+@media (max-width: 480px) {
+  .tapo-row { padding: 10px 12px; gap: 6px; }
+  .tp-btn { flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 10px; }
+}
+.tapo-card .field { flex-wrap: wrap; }
+.tapo-card .field select, .tapo-card .field input[type="password"] { min-width: 0; max-width: 100%; }
+.tapo-card .field input[type="password"] { padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; color: var(--text); }

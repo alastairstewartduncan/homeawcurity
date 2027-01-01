@@ -425,7 +425,7 @@ def create_app(hub):
         data = await request.body()
         if len(data) > 64000:
             raise HTTPException(413, "Too much sound in one go")
-        if cam.talker.supported is False:
+        if cam.talker.supported is False and not cam.talker.available:
             raise HTTPException(409, cam.talker.problem or "This camera can't play sound from A.S.D Home Security.")
         try:
             await asyncio.to_thread(cam.talker.put, data)
@@ -543,12 +543,16 @@ def create_app(hub):
         cfg["name"] = name
         cfg["main_url"], cfg["sub_url"] = main_url, sub_url
         cfg["onvif"] = {"host": ip, "port": onvif_port, "username": user, "password": password}
+        if isinstance(cfg.get("tapo"), dict):
+            cfg["tapo"]["blocked"] = False      # a new login or address: worth trying again (tapo.py)
         await asyncio.to_thread(hub.put_camera, cfg)
         log.append("Camera found and saved. It's starting now.")
         return {"ok": True, "log": log, "camera": camera_summary(cfg)}
 
     from . import camscan
     camscan.add_routes(app, hub)
+    from . import tapo
+    tapo.add_routes(app, hub)
 
     @app.post("/api/cameras/{cam_id}/diagnose")
     async def diagnose_camera(cam_id: str):

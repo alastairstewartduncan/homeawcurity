@@ -309,9 +309,14 @@ class Talker:
         self._url_fn = url_fn
         self.supported = None       # None until the camera has been asked
         self.problem = None
+        self.tapo = None            # tapo.TapoControl: Tapo cameras only take sound their own way
         self._session = None
         self._lock = threading.Lock()
         self._stop = threading.Event()
+
+    @property
+    def available(self):
+        return bool(self.supported or (self.tapo is not None and self.tapo.can_talk))
 
     def start(self):
         threading.Thread(target=self._loop, name=f"talk-{self.cam_id}", daemon=True).start()
@@ -349,7 +354,11 @@ class Talker:
 
     def put(self, pcm_bytes):
         with self._lock:
-            if self._session is None or self._session.closed:
+            if (self._session is None or self._session.closed) and not self.supported \
+                    and self.tapo is not None and self.tapo.can_talk:
+                self._session = self.tapo.open_talk()
+                log.info("[%s] Talking through the Tapo camera", self.cam_id)
+            elif self._session is None or self._session.closed:
                 url = self._url_fn()
                 if not url:
                     raise RtspError("No camera address saved yet.")

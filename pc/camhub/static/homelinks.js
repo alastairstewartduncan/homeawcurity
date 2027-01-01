@@ -20,6 +20,8 @@
       You can put {camera}, {event} and {time} in the address or message.`,
     mqtt: `Sends a message to an MQTT broker (for example Mosquitto, used by Home Assistant, Node-RED or
       Zigbee2MQTT). "Send a message" sends the details as JSON; "Turn on" and "Turn off" send ON or OFF.`,
+    tapo: `Switches a Tapo camera's own <b>spotlight</b> or <b>siren</b>. Connect the camera's Tapo features first, in
+      <b>Settings › Cameras</b>. The siren stops by itself after 30 seconds.`,
     sonoff: `Controls a Sonoff switch directly over your home network, without the eWeLink cloud. Press
       <b>Find</b> to look for it. Normal eWeLink switches need <b>LAN control</b> turned on in the eWeLink app and
       the switch's <b>device key</b>. Switches in DIY mode or flashed with Tasmota need no key.`,
@@ -32,6 +34,7 @@
       ['body', 'Message (optional)', 'Leave empty to send the details as JSON']],
     mqtt: [['host', 'Broker address', '192.168.0.20'], ['port', 'Port', '1883'], ['username', 'User name', ''],
       ['password', 'Password', '', 'secret'], ['topic', 'Topic', 'homecamera/alert']],
+    tapo: [['camera', 'Camera', '', 'tapo-camera']],
     sonoff: [['mode', 'Firmware', '', 'mode'], ['host', 'Address', '192.168.0.50'],
       ['deviceid', 'Device ID', '1000abcdef', 'not-tasmota'], ['device_key', 'Device key', '', 'secret-lan'],
       ['username', 'Tasmota user name (if set)', '', 'tasmota'], ['device_key', 'Tasmota password (if set)', '', 'secret-tasmota']],
@@ -46,7 +49,8 @@
 
   const devById = (id) => M.devices.find(d => d.id === id);
   const kindActions = (dev) => (dev && M.kinds[dev.kind] ? M.kinds[dev.kind].actions : []);
-  const needsTarget = (dev) => dev && (dev.kind === 'home_assistant' || dev.kind === 'hue');
+  const needsTarget = (dev) => dev && ['home_assistant', 'hue', 'tapo'].includes(dev.kind);
+  const tapoCams = () => (status.cameras || []).filter(c => c.tapo);
   const canTurnOff = (dev) => kindActions(dev).includes('off');
 
   async function loadTargets(dev, force) {
@@ -62,7 +66,7 @@
   function deviceRow(d) {
     const open = editing === d.id;
     const t = targets[d.id];
-    const state = d.kind === 'sonoff' ? sonoffBadge(d) : !needsTarget(d) ? '' : (t && t.error ? `<span class="warn-text" title="${esc(t.error)}">⚠ Can't connect (press Edit)</span>`
+    const state = d.kind === 'tapo' ? '' : d.kind === 'sonoff' ? sonoffBadge(d) : !needsTarget(d) ? '' : (t && t.error ? `<span class="warn-text" title="${esc(t.error)}">⚠ Can't connect (press Edit)</span>`
       : Array.isArray(t) ? `<span class="ok-text">✓ Connected, ${t.length} found</span>` : '');
     let html = `<div class="hl-dev" data-id="${esc(d.id)}"><div class="hl-dev-head">
       <b>${esc(d.name)}</b> <span class="muted">${esc(M.kinds[d.kind].name)}</span> ${state}
@@ -76,7 +80,11 @@
       for (const [f, label, ph, type] of FIELD_INFO[d.kind]) {
         if ((type === 'not-tasmota' && mode === 'tasmota') || (type === 'tasmota' && mode !== 'tasmota')
           || (type === 'secret-lan' && mode !== 'lan') || (type === 'secret-tasmota' && mode !== 'tasmota')) continue;
-        if (type === 'mode') {
+        if (type === 'tapo-camera') {
+          html += `<div class="field"><label>${label}</label><select data-f="camera">${tapoCams().map(c =>
+            `<option value="${esc(c.id)}" ${c.id === d.camera ? 'selected' : ''}>${esc(c.name)}</option>`).join('')
+            || '<option value="">No Tapo camera set up yet</option>'}</select></div>`;
+        } else if (type === 'mode') {
           html += `<div class="field"><label>${label}</label><select data-f="mode">${Object.entries(SONOFF_MODES).map(([k, v]) =>
             `<option value="${k}" ${k === mode ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`;
         } else if (type === 'method') {
@@ -101,8 +109,8 @@
         html += `<div class="toolbar"><button class="hl-find">Find</button><button class="hl-pair">Pair</button>
           <span class="muted">${d.has_username || d.username ? '✓ Paired' : 'Not paired yet'}</span></div>`;
       }
-      if (d.kind !== 'sonoff') html += `<div class="toolbar">${needsTarget(d) ? '<button class="hl-check">Check connection</button>'
-        : `<button class="hl-try">Try it now</button>`}<span class="hl-try-result" role="status"></span></div>`;
+      if (d.kind !== 'sonoff') html += `<div class="toolbar">${needsTarget(d) && d.kind !== 'tapo' ? '<button class="hl-check">Check connection</button>'
+        : `<button class="hl-try">${d.kind === 'tapo' ? 'Try the spotlight' : 'Try it now'}</button>`}<span class="hl-try-result" role="status"></span></div>`;
     }
     return html + '</div>';
   }
@@ -306,6 +314,7 @@
     let target = '';
     if (needsTarget(dev)) {
       if (Array.isArray(t)) {
+        if (dev.kind === 'tapo' && !a.target) a.target = 'light';
         const known = t.some(x => x.id === a.target);
         target = `<select class="a-target"><option value="">Choose…</option>${t.map(x =>
           `<option value="${esc(x.id)}" ${x.id === a.target ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}
@@ -318,7 +327,7 @@
     } else if (dev && dev.kind === 'mqtt') {
       target = `<input type="text" class="a-target" value="${esc(a.target || '')}" placeholder="Topic: ${esc(dev.topic || 'homecamera/alert')}">`;
     }
-    const timed = canTurnOff(dev) && (a.do === 'on' || a.do === 'flash');
+    const timed = !(dev && dev.kind === 'tapo' && a.target === 'siren') && canTurnOff(dev) && (a.do === 'on' || a.do === 'flash');
     return `<div class="hl-action" data-i="${i}">
       <select class="a-dev">${M.devices.map(d =>
         `<option value="${esc(d.id)}" ${d.id === a.device ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
@@ -445,7 +454,10 @@
       });
       $('.a-do', row).addEventListener('change', e => { a.do = e.target.value; draw(); });
       const tg = $('.a-target', row);
-      if (tg) tg.addEventListener(tg.tagName === 'SELECT' ? 'change' : 'input', e => { a.target = e.target.value; });
+      if (tg) tg.addEventListener(tg.tagName === 'SELECT' ? 'change' : 'input', e => {
+        a.target = e.target.value;
+        if (devById(a.device).kind === 'tapo') { if (a.target === 'siren') a.for_minutes = 0; draw(); }
+      });
       const mins = $('.a-mins', row);
       if (mins) mins.addEventListener('input', e => { a.for_minutes = Number(e.target.value) || 0; });
       $('.a-rm', row).addEventListener('click', () => { r.actions.splice(Number(row.dataset.i), 1); draw(); });
@@ -492,6 +504,7 @@
       if (kind === 'webhook') d.method = 'POST';
       if (kind === 'mqtt') { d.port = 1883; d.topic = 'homecamera/alert'; }
       if (kind === 'sonoff') { d.port = 8081; d.mode = 'lan'; }
+      if (kind === 'tapo') { d.camera = (tapoCams()[0] || {}).id || ''; loadTargets(d).then(draw); }
       M.devices.push(d); editing = d.id; draw();
     });
     $('.hl-add-rule', card).addEventListener('click', () => {

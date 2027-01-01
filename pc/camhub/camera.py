@@ -336,6 +336,11 @@ class Camera:
         self.audio = AudioRelay(self.id, lambda: self.cfg.get("sub_url") or self.cfg.get("main_url"))
         from .talk import Talker
         self.talker = Talker(self.id, lambda: self.cfg.get("main_url"))
+        # A Tapo camera's spotlight, siren, privacy mode and so on (tapo.py). Idle on other makes.
+        from .tapo import TapoControl
+        self.tapo = TapoControl(self.id, cfg)
+        self.tapo.on_change = lambda: self.ptz_moved(manual=False, seconds=3)
+        self.talker.tapo = self.tapo
 
         self._lock = threading.RLock()
         self._stop = threading.Event()
@@ -409,6 +414,7 @@ class Camera:
         threading.Thread(target=self._stream_loop, name=f"stream-{self.id}", daemon=True).start()
         threading.Thread(target=self._analyze_loop, name=f"analyze-{self.id}", daemon=True).start()
         self.talker.start()
+        self.tapo.start()
         if self.ptz is not None:
             threading.Thread(target=self._ptz_loop, name=f"ptz-{self.id}", daemon=True).start()
             threading.Thread(target=self._patrol_loop, name=f"patrol-{self.id}", daemon=True).start()
@@ -563,6 +569,8 @@ class Camera:
         self._stop.set()
         self.audio.stop()
         self.talker.stop()
+        # In the background: a camera that isn't answering mustn't hold up the rest.
+        threading.Thread(target=self.tapo.stop, name=f"tapo-stop-{self.id}", daemon=True).start()
         proc = getattr(self, "_proc", None)
         if proc and proc.poll() is None:
             proc.kill()
@@ -601,7 +609,8 @@ class Camera:
                 "ptz": bool(self.ptz and self.ptz.available),
                 "ptz_error": self.ptz.error if self.ptz else "Not configured",
                 "ptz_zoom": bool(self.ptz and self.ptz.available and self.ptz.zoom),
-                "talk": bool(self.talker.supported),
+                "talk": self.talker.available,
+                "tapo": self.tapo.brief(),
                 "presets": [{"name": p.get("name"), "token": p.get("token")} for p in self.ptz_cfg.get("presets", [])],
                 "patrol": bool((self.ptz_cfg.get("patrol") or {}).get("enabled")),
                 "patrol_seconds": int((self.ptz_cfg.get("patrol") or {}).get("dwell_seconds") or 30),
@@ -615,6 +624,8 @@ class Camera:
         """A short reason the camera is offline, or None."""
         if self.stream_online and self.analyzer_online:
             return None
+        if self.tapo.privacy:
+            return "Privacy mode is on, so the camera isn't sending a picture."
         if not self.cfg.get("main_url"):
             return "No video address saved yet. Open Settings > Cameras and press Find and save."
         parts = []
@@ -1020,7 +1031,7 @@ class Camera:
             return
         now = time.monotonic()
         try:
-            if now < self._quiet_until or self.follower.state != "idle" or self.view.active:
+            if now < self._quiet_until or self.follower.state != "idle" or self.view.active or self.tapo.privacy:
                 change = self.tamper.pause(now)     # this PC is turning or zooming the camera
             else:
                 change = self.tamper.feed(frame, now)

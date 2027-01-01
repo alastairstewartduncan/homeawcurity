@@ -214,6 +214,7 @@ class Hub:
                        on.get("password", ""), on_port_found=save_port) if on.get("host") else None
         cam = Camera(c, self.storage, self.events, self.detector, ptz)
         cam.follower.on_save = self.config.save
+        cam.tapo.save = self.config.save
         self.health.attach(cam)
         if getattr(self, "smart", None) is not None:
             cam.smart = self.smart.watcher(cam)

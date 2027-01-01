@@ -291,6 +291,13 @@ jobs:
               "Models: faces $($smart.models.faces), plates $($smart.models.plates)"
               if ($smart.models.faces -ne "ArcFace") { throw "the ArcFace face model did not load in camhub.exe" }
               if (-not "$($smart.models.plates)".StartsWith("YOLOv9")) { throw "the number plate finder did not load in camhub.exe" }
+              # The Tapo library made it into camhub.exe: this camera isn't a Tapo, so a try to connect
+              # must end in "didn't answer". A missing part of the library would say something else.
+              $said = "connected"
+              try { Invoke-RestMethod "http://localhost:8080/api/cameras/$($cam.id)/tapo" -Method Put -Headers $h -ContentType application/json -Body '{"enabled": true}' -TimeoutSec 120 | Out-Null }
+              catch { $said = "$($_.ErrorDetails.Message)" }
+              "Tapo library: $said"
+              if ($said -notmatch "answer") { throw "the Tapo library did not load in camhub.exe" }
               # The search model made it into camhub.exe and runs (a search loads it).
               $found = Invoke-RestMethod "http://localhost:8080/api/search?q=a%20red%20car" -Headers $h -TimeoutSec 120
               "Search by description ready: $($found.indexed) recordings indexed"

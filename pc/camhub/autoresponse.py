@@ -55,7 +55,7 @@ WINDOW = 180          # seconds of alerts added together
 NIGHT_BONUS = 0.15
 EVIDENCE_WAIT = 15 * 60
 KEEP_PACKS = 30
-LIGHT_KINDS = ("sonoff", "hue", "home_assistant")
+LIGHT_KINDS = ("sonoff", "hue", "home_assistant", "tapo")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 

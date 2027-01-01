@@ -164,8 +164,9 @@ function updateLive() {
     const el = $(`#live .cam[data-cam="${c.id}"]`);
     if (!el) { buildLive(); return; }
     const pill = $('.state', el);
-    pill.className = 'pill state ' + (c.recording ? 'rec' : c.online ? 'ok' : 'off');
-    pill.textContent = c.recording ? '● Recording' : c.online ? 'Watching' : 'Offline';
+    const hidden = !!(c.tapo && c.tapo.privacy);      // a Tapo camera's privacy mode: no picture on purpose
+    pill.className = 'pill state ' + (hidden ? 'off' : c.recording ? 'rec' : c.online ? 'ok' : 'off');
+    pill.textContent = hidden ? 'Privacy on' : c.recording ? '● Recording' : c.online ? 'Watching' : 'Offline';
     const why = $('.why', el);
     why.textContent = c.online ? '' : (c.problem || '');
     why.classList.toggle('hidden', c.online || !c.problem);
@@ -178,6 +179,7 @@ function updateLive() {
     $('.talk', el).classList.toggle('hidden', !c.talk);
     $('.positions', el).classList.toggle('hidden', !c.ptz);
     if (c.ptz && el.renderPositions) el.renderPositions(c);
+    if (window.tapoRow) window.tapoRow(el, c);
   }
 }
 
@@ -999,6 +1001,7 @@ async function buildSettings() {
   for (const c of status.cameras) {
     const s = await api(`/api/cameras/${c.id}/settings`);
     groups.cameras.push(settingsCard(c, s.motion));
+    if (window.tapoCard) { const tc = await window.tapoCard(c); if (tc) groups.cameras.push(tc); }
     if (window.nightCard) { const nc = await window.nightCard(c); if (nc) groups.cameras.push(nc); }
     if (window.privacyCard) groups.privacy.push(await window.privacyCard(c));
   }

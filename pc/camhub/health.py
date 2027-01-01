@@ -279,6 +279,12 @@ class HealthMonitor:
         for cam_id, cam in cams.items():
             st = cam.status()
             key = f"offline:{cam_id}"
+            if getattr(getattr(cam, "tapo", None), "privacy", False):
+                # Switched off on purpose: no picture is what was asked for.
+                self._offline_since.pop(cam_id, None)
+                self._clear(key, quiet=True)
+                self._clear(f"stalled:{cam_id}", quiet=True)
+                continue
             if st.get("online"):
                 self._offline_since.pop(cam_id, None)
                 self._clear(key, title=f"{st['name']} is back online",

@@ -65,7 +65,8 @@ window.nightCard = async function (c) {
       ${day && day.MaxExposureTime ? `<p class="hint">Camera's own settings (put back by day): slowest shutter
         ${esc(shutterText(day.MaxExposureTime))}, ${esc(String(day.Priority || 'auto').replace('LowNoise', 'low noise first').replace('FrameRate', 'frame rate first'))}.</p>` : ''}
       <p class="hint">Trying it in daylight shows no difference, because the camera already uses a fast shutter by day.
-        The camera's white spotlight can't be switched by other programs, so it stays under the camera's own control.</p>`;
+        ${c.tapo ? 'The spotlight and night vision mode are under "Tapo features" above.'
+          : 'The camera\'s white spotlight can\'t be switched by other programs, so it stays under the camera\'s own control.'}</p>`;
     $('.nt-sh', card).value = String(n.shutter);
     $('.nt-when', card).value = n.when;
     if ($('.nt-ct', card)) $('.nt-ct', card).value = String(n.contrast ?? 75);

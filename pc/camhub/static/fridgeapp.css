@@ -1,4 +1,4 @@
-/* The Beer Fridge app: frosty navy, ice blue and beer gold. */
+/* The Beer Fridge app: frosty navy, ice blue and beer gold. The Room Climate app uses it too, with climate.css on top. */
 :root {
   --bg: #071019; --bg2: #0b1824; --card: #0f1c2b; --card2: #132436; --line: #1f3347; --text: #e8f1f8;
   --muted: #8aa1b4; --ice: #7fd3ff; --blue: #2e9ad0; --gold: #ffcf4a; --amber: #c97a22; --purple: #b366d6;

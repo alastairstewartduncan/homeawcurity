@@ -340,7 +340,7 @@ class MonitorService : Service() {
             .setCategory(if (problem) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
             .setPriority(if (problem) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .setSilent(!problem)
-            .setContentIntent(openApp(this, null))
+            .setContentIntent(openApp(this, if (e.optString("kind").startsWith("room_")) "climate" else null))
         // Tamper alerts come with a before and after picture.
         val path = e.optString("picture")
         val picture = if (problem && path.startsWith("/")) fetchPicture(Prefs(this), path) else null
@@ -705,7 +705,11 @@ class MonitorService : Service() {
         }
 
         fun openApp(context: Context, clip: String?): PendingIntent {
-            val cls = if (clip == "fridge" || clip?.startsWith("fridge:") == true) FridgeActivity::class.java else MainActivity::class.java
+            val cls = when {
+                clip == "fridge" || clip?.startsWith("fridge:") == true -> FridgeActivity::class.java
+                clip == "climate" -> ClimateActivity::class.java
+                else -> MainActivity::class.java
+            }
             val i = Intent(context, cls)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (!clip.isNullOrEmpty()) i.putExtra(EXTRA_CLIP, clip)

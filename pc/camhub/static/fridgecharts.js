@@ -1,4 +1,4 @@
-/* Charts for the Beer Fridge app: plain SVG, a shared tooltip, nothing from outside.
+/* Charts for the Beer Fridge and Room Climate apps: plain SVG, a shared tooltip, nothing from outside.
    FC.line(el, opts)    lines (and low-high bands) over time, crosshair tooltip
    FC.bars(el, opts)    bars with a hover tooltip per bar
    FC.heat(el, opts)    a grid of cells (door openings by weekday and hour, the drink matrix)
@@ -42,7 +42,7 @@
   }
 
   /* opts: {series:[{name, color, points:[[t,v]], band:[[t,lo,hi]], dash}], x0, x1, fmtX(t), fmtTip(t),
-     unit, h, zero, marks:[[t0,t1]] (shaded spans), refBand:[lo,hi,label], yMin, yMax} */
+     unit, dp (decimals in the tooltip, 1), h, zero, marks:[[t0,t1]] (shaded spans), refBand:[lo,hi,label], yMin, yMax} */
   function line(el, o) {
     const { w, h } = size(el, o.h);
     const pad = { l: 38, r: 12, t: 12, b: 26 };
@@ -122,7 +122,7 @@
         if (!near) return;
         if (!best || Math.abs(near[0] - t) < Math.abs(best - t)) best = near[0];
         const bp = (s.band || []).find(b => b[0] === near[0]);
-        rows += `<div><i style="background:${s.color}"></i>${esc(s.name)} <b>${near[1].toFixed(1)}${o.unit || ''}</b>` +
+        rows += `<div><i style="background:${s.color}"></i>${esc(s.name)} <b>${near[1].toFixed(o.dp == null ? 1 : o.dp)}${o.unit || ''}</b>` +
           (bp && bp[1] != null ? ` <span class="muted">${bp[1].toFixed(1)} to ${bp[2].toFixed(1)}</span>` : '') + '</div>';
       });
       if (best == null) return;

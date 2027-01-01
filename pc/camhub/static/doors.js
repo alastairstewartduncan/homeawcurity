@@ -243,7 +243,7 @@
 
   // ---------- rooms ----------
   function roomsCard() {
-    const card = h('<div class="card wide"><h2>Rooms</h2><div class="dr-grid rm-grid"></div></div>');
+    const card = h('<div class="card wide"><h2>Rooms</h2><p class="muted small">Comparisons, damp and mould tips are in the <a href="/climate/">Room Climate app</a>.</p><div class="dr-grid rm-grid"></div></div>');
     const grid = card.querySelector('.rm-grid');
     rooms().sort((a, b) => a.name.localeCompare(b.name)).forEach(s => grid.append(
       editing === s.ieee ? editRoom(s) : (s.settings || {}).name ? roomTile(s) : nameRoom(s)));

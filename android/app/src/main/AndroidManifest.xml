@@ -63,6 +63,21 @@
             </intent-filter>
         </activity>
 
+        <!-- The Room Climate app: temperature and humidity in every room (ClimateActivity). -->
+        <activity
+            android:name=".ClimateActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
+            android:exported="true"
+            android:icon="@mipmap/ic_climate"
+            android:label="@string/climate_app_name"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.homecamera.app.climate">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".MonitorService"
             android:exported="false"

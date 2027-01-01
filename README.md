@@ -352,6 +352,20 @@ hub, app, account or internet: the stick runs its own little network and the rec
 - **On phones:** the strip at the top of the Live tab says what's open, another shows the rooms, and both open the Sensors tab.
 - **Smart home rules** can use "a door opens", "left open", "post comes" and "someone coming up the path".
 
+### The Room Climate app
+
+Temperature and humidity as an app of its own: the **Room Climate** icon on the phone, Start menu > Room Climate
+on the PC, or `/climate`. It shows the room sensors next to the garden switch and any Extra reading in °C that
+isn't a fridge (the garage), with:
+
+- **Rooms:** each place now, which way it's going, mould risk, and tips such as when opening a window would dry a
+  room. Mould risk is an estimate, from the last day's readings and how cold the walls are likely to be.
+- **Graphs:** every place together, or just the ones you pick, by day, week, month or year.
+- **Insights:** how comfortable and damp each room has been, what it loses overnight, and its usual day.
+- **Sensors:** add, name and remove room sensors, and choose the cold and damp alerts.
+
+Without sensors yet, **See an example** shows it with a made-up house.
+
 ## Who's been (people and number plate log)
 
 The **Who's been** tab keeps a log of everyone and every vehicle seen on your property, with the

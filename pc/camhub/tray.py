@@ -197,7 +197,7 @@ def run_tray(port, open_now=False):
     TPM_RIGHTBUTTON, TPM_RETURNCMD, TPM_NONOTIFY = 0x2, 0x100, 0x80
     IMAGE_ICON, LR_LOADFROMFILE, SM_CXSMICON, SM_CYSMICON = 1, 0x10, 49, 50
     IDI_APPLICATION = 32512
-    ID_OPEN, ID_RESTART, ID_QUIT, ID_STATUS, ID_FRIDGE = 1, 2, 3, 4, 5
+    ID_OPEN, ID_RESTART, ID_QUIT, ID_STATUS, ID_FRIDGE, ID_CLIMATE = 1, 2, 3, 4, 5, 6
     TIMER_ADD = 1
 
     hinst = kernel32.GetModuleHandleW(None)
@@ -242,6 +242,7 @@ def run_tray(port, open_now=False):
         menu = user32.CreatePopupMenu()
         user32.AppendMenuW(menu, MF_STRING, ID_OPEN, "Open " + APP_NAME)
         user32.AppendMenuW(menu, MF_STRING, ID_FRIDGE, "Open the Beer Fridge")
+        user32.AppendMenuW(menu, MF_STRING, ID_CLIMATE, "Open Room Climate")
         user32.AppendMenuW(menu, MF_STRING | MF_GRAYED, ID_STATUS, status_text(state["running"]))
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, ID_RESTART, "Restart recorder")
@@ -256,6 +257,8 @@ def run_tray(port, open_now=False):
         user32.DestroyMenu(menu)
         if cmd == ID_FRIDGE:
             safe_open("/fridge/")
+        elif cmd == ID_CLIMATE:
+            safe_open("/climate/")
         elif cmd == ID_OPEN:
             safe_open()
         elif cmd == ID_RESTART:
@@ -338,6 +341,9 @@ def run_tray(port, open_now=False):
     log("tray closed")
 
 
+APPS = {"--fridge": "/fridge/", "--climate": "/climate/"}
+
+
 def already_running():
     """Takes the one-per-user lock; False if another tray icon already holds it."""
     import ctypes
@@ -349,14 +355,14 @@ def already_running():
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    # --fridge opens the Beer Fridge app (its own Start menu shortcut) instead of the viewer.
-    fridge = "--fridge" in argv
-    open_now = "--open" in argv or fridge
+    # --fridge and --climate open those apps (their own Start menu shortcuts) instead of the viewer.
+    app = next((page for flag, page in APPS.items() if flag in argv), None)
+    open_now = "--open" in argv or app is not None
     port = read_port()
-    if already_running() or fridge:
-        # The icon is already in the tray (or this is only the fridge): just open the window.
+    if already_running() or app:
+        # The icon is already in the tray (or this is only one of the apps): just open the window.
         if open_now:
-            open_viewer(port, "/fridge/" if fridge else "/")
+            open_viewer(port, app or "/")
         return 0
     log(f"starting (port {port})")
     try:

@@ -144,6 +144,16 @@ h3 { font-size: 1.35rem; font-weight: 600; color: var(--muted); margin-bottom: .
 .btn { display: inline-block; background: var(--panel2); padding: .9rem 2.4rem; font-weight: 600; }
 
 /* weather */
+.weather .chips { margin-bottom: 1.4rem; } .weather .chip { padding: .6rem 1.35rem; margin-right: .6rem; }
+.weather .nums div { padding-right: 1rem; }
+.weather .chart b { font-size: 1.7rem; }
+.tiles { display: flex; flex-wrap: wrap; margin-right: -1.2rem; }
+.tile { width: 22.8rem; min-height: 10.6rem; margin: 0 1.2rem 1.2rem 0; padding: 1.1rem 1.4rem; background: var(--panel); }
+.tile b { display: block; font-size: 2.7rem; line-height: 1.2; } .tile span { display: block; line-height: 1.25; }
+.tbl { width: 100%; } .tr { display: flex; padding: .45rem 1rem; border-radius: .7rem; } .tr > * { flex: 1; text-align: right; } .tr > :first-child { flex: 1.5; text-align: left; font-weight: 600; }
+.tr.hd { color: var(--muted); font-size: 1.35rem; padding: 0 3.6rem .5rem 3.85rem; } .tbl .f.tr { background: var(--panel); margin-bottom: .4rem; padding: .6rem 1.2rem; }
+.rung { display: flex; padding: .32rem .9rem; border-radius: .7rem; } .rung b { width: 14rem; flex: none; } .rung.on { background: #c4a1ff; color: #1b1030; } .rung.on .muted { color: #1b1030; }
+.pts { margin: .8rem 0 0; padding-left: 2.4rem; }
 .wx { width: 17rem; height: 17rem; flex: none; margin-right: 2.4rem; }
 .hero { display: flex; align-items: center; }
 .weather .rays { transform-origin: 50px 50px; animation: turn 60s linear infinite; }

@@ -110,7 +110,10 @@ def test_the_weather_app_gets_the_station(hub):
     w = tv.get(f"/tv/app/{key}/weather/full").json()
     assert w["temperature"]["now"]["temperature"] == 3.2 and w["daylight"]["now"]["words"] == "Sunny"
     # What tvweather.js reads without checking it's there first.
-    assert {"insights", "forecast", "warnings", "days", "skies", "pub", "bbq", "badges", "more", "review"} <= set(w)
+    assert {"insights", "forecast", "warnings", "days", "skies", "pub", "bbq", "badges", "more", "review",
+            "today", "noise", "extras", "sensors", "pint"} <= set(w)
+    assert {"now", "today", "records", "trend", "months", "h48", "hourly"} <= set(w["temperature"])
+    assert {"now", "sun_today", "stats", "today"} <= set(w["daylight"])
     assert tv.get(f"/tv/app/{key}/weather").status_code == 403
 
 

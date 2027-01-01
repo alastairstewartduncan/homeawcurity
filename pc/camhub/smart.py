@@ -2886,7 +2886,7 @@ class SmartHub:
         if links is None:
             return []
         return [{"id": d.get("id"), "name": d.get("name") or d.get("kind"), "kind": d.get("kind")}
-                for d in links.data.get("devices") or [] if d.get("kind") in ("sonoff", "hue", "home_assistant")]
+                for d in links.data.get("devices") or [] if d.get("kind") in ("sonoff", "hue", "home_assistant", "tapo")]
 
     def _ai_sources(self):
         runner = getattr(self.hub, "agents", None)

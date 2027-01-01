@@ -7,7 +7,7 @@ takes the full 5MP picture in that light.
 
 The light can be:
 - "camera": the camera's own light output, switched over ONVIF (a relay output; on cameras
-  with a white light this is often what drives it), or
+  with a white light this is often what drives it), or a Tapo camera's spotlight (tapo.py), or
 - "link": a light from Smart home (a Sonoff, Hue or Home Assistant light), switched on for
   the set time and then off again.
 
@@ -102,6 +102,9 @@ class Spotlight:
             log.warning("Spotlight at %s didn't work: %s", cam.id, e)
 
     def _camera(self, cam, seconds):
+        tapo = getattr(cam, "tapo", None)
+        if tapo is not None and tapo.suits:
+            return tapo.light_for(seconds)        # a Tapo's spotlight, switched its own way (tapo.py)
         ptz = getattr(cam, "ptz", None)
         if ptz is None or not hasattr(ptz, "set_relay"):
             raise RuntimeError("This camera can't be controlled over ONVIF")

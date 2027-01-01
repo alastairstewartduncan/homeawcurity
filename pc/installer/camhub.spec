@@ -18,6 +18,9 @@ for pkg in ("bellows", "zigpy", "zigpy_znp", "serialx"):
         datas += collect_data_files(pkg)
     except Exception:
         pass
+# Tapo cameras' spotlight, siren and talk (tapo.py): imported only when one is connected.
+tapo_imports = collect_submodules("kasa") + ["Crypto.Cipher.AES", "Crypto.Util.Padding"] + [
+    m for m in collect_submodules("pytapo") if not m.endswith("webrtc")]      # that one needs more libraries
 
 a = Analysis(
     [os.path.join(pc, "installer", "camhub_entry.py")],
@@ -25,7 +28,7 @@ a = Analysis(
     datas=datas,
     # ONNX Runtime runs the search model; make sure its DLLs come along.
     binaries=collect_dynamic_libs("onnxruntime"),
-    hiddenimports=collect_submodules("uvicorn") + collect_submodules("camhub") + ["onnxruntime"] + zigbee_imports,
+    hiddenimports=collect_submodules("uvicorn") + collect_submodules("camhub") + ["onnxruntime"] + zigbee_imports + tapo_imports,
     excludes=["tkinter", "matplotlib", "PyQt5", "PySide6", "IPython", "pytest"],
 )
 pyz = PYZ(a.pure)

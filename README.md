@@ -256,7 +256,8 @@ setting to keep costs down, or run a local model with Ollama for free.
     `http://<PC address>:8080/tv` in the TV's browser and sign in once. Every camera shows full
     screen; use the remote's arrows and OK to enlarge one, and Back to return.
   - **TV app** (Samsung and others): three apps made for a TV remote. **Home Security** has live cameras, recordings
-    and alerts that pop up. **Weather** has the garden's readings, forecast, history, sky films, garden jobs and badges.
+    and alerts that pop up. **Weather** shows every statistic on the weather website: garden noise in decibels,
+    temperature, sun and rain, records, the forecast and how often it's right, sky films, garden jobs and badges.
     **Beer Fridge** is the fridge's own opinion of itself, with its real readings, newspaper, league, portraits and bartender.
     Open `http://<PC address>:8080/tv/home`, `/tv/weather` or `/tv/fridge` in the TV's browser, or install them as
     Samsung apps with the steps in **Settings > Away from home and TV > TV app**. The TV shows a six-figure code

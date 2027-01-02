@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from camhub import fullbackup as fb  # noqa: E402
-from camhub import mailorders, ring  # noqa: E402
+from camhub import mailorders, platforms, ring  # noqa: E402
 from camhub.config import Config  # noqa: E402
 from camhub.events import EventBus  # noqa: E402
 
@@ -112,6 +112,8 @@ def test_passwords_locked_to_windows_open_elsewhere(tmp_path, monkeypatch):
     locked = "dpapi:" + base64.b64encode(b"LOCKED" + b"mail secret").decode()
     monkeypatch.setattr(mailorders, "_dpapi", lambda data, protect: data[6:])
     monkeypatch.setattr(ring, "_dpapi", lambda data, protect: data[6:])
+    # The old computer is a Windows one, where its own folders are left as they are.
+    monkeypatch.setattr(platforms, "fix_paths", lambda data: [])
     a, old = machine(tmp_path, "old", mail_orders={"password": locked}, storage={"path": "C:/CameraRecordings"},
                      doors={"enabled": True, "port": "COM3"}, ffmpeg_path="C:/x/ffmpeg.exe",
                      backup={"enabled": True, "folder": "C:/Users/me/OneDrive"}, other=[locked])

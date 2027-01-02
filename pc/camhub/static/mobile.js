@@ -1,6 +1,6 @@
 'use strict';
-// The phone app's layout: four tabs (Home, Activity, People, More), a Home screen with the live
-// picture and one-tap buttons, one box to search or ask on Activity, and a recording page with
+// The phone app's layout: five tabs (Home, Today, Activity, People, More), a Home screen with
+// just the cameras (cams.js), one-tap buttons on Today, one box to search or ask on Activity, and a recording page with
 // what happened and what you can do under the video. PCs keep their own layout.
 (function () {
   const mq = matchMedia('(max-width: 760px)');
@@ -13,11 +13,7 @@
     people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19.5c.7-3.4 3.1-5.5 6-5.5s5.3 2.1 6 5.5"/><path d="M15.5 5.6a3.2 3.2 0 0 1 0 6M17.5 14.3c1.8.7 3 2.6 3.5 5.2"/>',
     away: '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     athome: '<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/><path d="M10 19v-4h4v4"/>',
-    snap: '<rect x="3" y="6" width="18" height="14" rx="2.5"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6l1.5-2.5h4L15.5 6"/>',
-    talk: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
-    listen: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
     light: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
-    full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
     star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
     share: '<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>',
     photo: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/>',
@@ -31,7 +27,7 @@
 
   // ---------- tabs: Home, Activity, People, More ----------
   const PHONE_TABS = {live: ['Home', P.home], recordings: ['Activity', P.activity], seen: ['People', P.people]};
-  const TITLES = {live: 'Home', recordings: 'Activity', seen: 'People', smart: 'Smart alerts', stats: 'Stats',
+  const TITLES = {live: 'Cameras', today: 'Today', recordings: 'Activity', seen: 'People', smart: 'Smart alerts', stats: 'Stats',
     weather: 'Weather', doors: 'Sensors', ai: 'AI', perf: 'Server', settings: 'Settings'};
   const original = {};
   function labelTabs() {
@@ -60,65 +56,42 @@
     if (typeof closeQuickPresence === 'function') closeQuickPresence();
     setTitle();
     document.body.dataset.tab = name;
-    if (name === 'live') refreshQuick();
+    if (name === 'today') refreshQuick();
   };
   document.body.dataset.tab = currentTab();
   labelTabs();
   mq.addEventListener('change', labelTabs);
 
-  // ---------- Home: one-tap buttons under the live picture ----------
+  // ---------- Today: one-tap buttons for Home/Away and the light ----------
+  // (Snapshot, Listen, Talk and Full screen are in each camera's own drop-down: cams.js.)
   const live = document.getElementById('live');
+  const todayTab = document.getElementById('tab-today');
   const quick = document.createElement('div');
   quick.className = 'quick-actions phone-only-block';
   quick.setAttribute('role', 'toolbar');
   quick.setAttribute('aria-label', 'Quick buttons');
-  if (live) live.after(quick);
-  // On phones the buttons sit straight under the first camera's picture (above its timeline).
-  function placeQuick() {
-    const cam = firstCam();
-    // (mobile.css orders the camera's parts so the buttons come straight after the picture.)
-    if (phone() && cam) { if (quick.parentElement !== cam) cam.appendChild(quick); }
-    else if (live && quick.previousElementSibling !== live) live.after(quick);
-  }
-  mq.addEventListener('change', placeQuick);
+  if (todayTab) todayTab.prepend(quick);
   let light = null;   // {dev, on} the first light or switch in Smart home
 
-  const firstCam = () => document.querySelector('#live > .cam[data-cam]');
   function tile(key, icon, label, sub, cls) {
     return `<button class="qa qa-${key}${cls ? ' ' + cls : ''}" data-q="${key}">${SVG(icon, 'i')}<b>${e(label)}</b>${sub ? `<small>${e(sub)}</small>` : ''}</button>`;
   }
   function drawQuick() {
-    const cam = firstCam();
     const pill = document.getElementById('presence-pill');
     const pillText = pill && !pill.classList.contains('hidden') ? pill.textContent : '';
     const home = pill && pill.classList.contains('home');
     const [where, alerts] = pillText ? pillText.split(' · ') : ['', ''];
-    const canTalk = cam && !cam.querySelector('.talk').classList.contains('hidden');
-    const listening = cam && cam.querySelector('.listen').getAttribute('aria-pressed') === 'true';
     let html = '';
     if (pillText) html += tile('presence', home ? P.athome : P.away, where, alerts, home ? 'is-home' : 'is-away');
-    if (cam) {
-      html += tile('snap', P.snap, 'Snapshot', 'Save a picture');
-      html += canTalk ? tile('talk', P.talk, 'Talk', 'Hold to speak')
-        : tile('listen', P.listen, listening ? 'Listening' : 'Listen', listening ? 'Tap to stop' : 'Hear the garden', listening ? 'on' : '');
-    }
     if (light) html += tile('light', P.light, light.dev.name || 'Light', light.on == null ? 'Tap to switch' : light.on ? 'On' : 'Off', light.on ? 'on' : '');
-    else if (cam) html += tile('full', P.full, 'Full screen', 'Swipe cameras');
     quick.innerHTML = html;
     quick.classList.toggle('hidden', !html);
-    const talk = quick.querySelector('.qa-talk');
-    if (talk && cam) holdButton(talk, () => { haptic(); cam.talkStart && cam.talkStart(); }, () => cam.talkStop && cam.talkStop());
   }
   quick.addEventListener('click', async (ev) => {
     const b = ev.target.closest('.qa'); if (!b) return;
-    const cam = firstCam();
     const q = b.dataset.q;
-    if (q === 'talk') return;
     haptic();
     if (q === 'presence') document.getElementById('presence-pill').click();
-    else if (q === 'snap' && cam) { cam.querySelector('.snap').click(); toast('Picture saved'); }
-    else if (q === 'listen' && cam) { cam.querySelector('.listen').click(); setTimeout(drawQuick, 50); }
-    else if (q === 'full' && cam) cam.querySelector('.full').click();
     else if (q === 'light' && light) {
       const want = light.on ? 'off' : 'on';
       b.disabled = true;
@@ -152,12 +125,10 @@
     quickBusy = false;
     drawQuick();
   }
-  // Redraw when the cameras are built and when Home/Away changes.
-  if (live) new MutationObserver(() => { placeQuick(); drawQuick(); }).observe(live, {childList: true});
-  placeQuick();
+  // Redraw when Home/Away changes.
   const pill = document.getElementById('presence-pill');
   if (pill) new MutationObserver(() => drawQuick()).observe(pill, {childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class']});
-  refreshQuick();
+  drawQuick();
 
   // ---------- a camera that can't be reached: a short note with a way to fix it ----------
   function camProblems() {
@@ -171,7 +142,7 @@
         chip.className = 'cam-chip';
         chip.innerHTML = `${SVG(P.warn, 'i')}<span>Can't reach the camera</span><button class="cc-fix">Fix</button><button class="cc-why">Why?</button>`;
         cam.querySelector('.video-wrap').appendChild(chip);
-        chip.querySelector('.cc-fix').addEventListener('click', (ev) => { ev.stopPropagation(); showTab('settings'); });
+        chip.querySelector('.cc-fix').addEventListener('click', (ev) => { ev.stopPropagation(); if (cam.openSettings) cam.openSettings('address'); else showTab('settings'); });
         chip.querySelector('.cc-why').addEventListener('click', (ev) => { ev.stopPropagation(); toast(cam.querySelector('.why').textContent); });
       }
     });

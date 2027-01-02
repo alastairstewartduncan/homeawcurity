@@ -34,6 +34,7 @@
 <link rel="stylesheet" href="/static/phone.css">
 <link rel="stylesheet" href="/static/switches.css">
 <link rel="stylesheet" href="/static/mobile.css">
+<link rel="stylesheet" href="/static/cams.css">
 <script src="/static/timeline.js" defer></script>
 <script src="/static/privacy.js" defer></script>
 </head>
@@ -45,6 +46,7 @@
   </a>
   <nav>
     <button data-tab="live" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 8v8l-5-2.5"/></svg><span>Live</span></button>
+    <button data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span>Today</span></button>
     <button data-tab="recordings"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M10 9v6l5-3z"/></svg><span>Recordings</span></button>
     <button data-tab="smart"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/></svg><span>Smart</span></button>
     <button data-tab="seen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Who's been</span></button>
@@ -64,13 +66,16 @@
 <main>
   <section id="tab-live">
     <div class="health-banner hidden" id="health-banner"></div>
-    <div class="glance hidden" id="glance" role="group" aria-label="Today at a glance"></div>
     <div class="live-layout">
       <div class="grid-live" id="live"></div>
-      <aside class="card live-events hidden" id="live-events" aria-label="Latest recordings">
-        <div class="le-head"><h2>Latest</h2><button class="link le-all">All recordings</button></div>
-        <div class="le-list"></div>
-      </aside>
+    </div>
+  </section>
+
+  <section id="tab-today" class="hidden">
+    <div class="glance hidden" id="glance" role="group" aria-label="Today at a glance"></div>
+    <div class="card live-events hidden" id="live-events" aria-label="Latest recordings">
+      <div class="le-head"><h2>Latest</h2><button class="link le-all">All recordings</button></div>
+      <div class="le-list"></div>
     </div>
   </section>
 
@@ -211,6 +216,8 @@
         <button class="full" aria-label="Full screen" title="Full screen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
       </div>
     </div>
+    <button class="cam-drop" type="button" aria-expanded="false"><span>Controls and settings</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="cam-panel hidden">
     <div class="tapo-row hidden" role="toolbar" aria-label="Camera light and siren"></div>
     <div class="cam-tools hidden">
       <div class="ptz hidden" title="Hold an arrow to turn the camera">
@@ -245,10 +252,12 @@
         </label>
       </div>
     </div>
+    </div>
   </div>
 </template>
 
 <script src="/static/zoom.js"></script>
+<script src="/static/cams.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/camscan.js"></script>
 <script src="/static/phone.js"></script>

@@ -210,7 +210,7 @@ def create_app(hub):
     def status():
         return {
             "person_detection": hub.detector.available,
-            "cameras": [c.status() for c in hub.cameras.values()],
+            "cameras": config.in_order([c.status() for c in hub.cameras.values()], lambda c: c["id"]),
             "version": {"version": __version__, "commit": COMMIT, "built": BUILT},
             "storage": hub.storage.usage(),
             "retention_days": config.storage.get("retention_days"),
@@ -219,6 +219,8 @@ def create_app(hub):
             "health": hub.health.status() if getattr(hub, "health", None) else [],
             # Ring doorbells: not live cameras, but their recordings and alerts have names.
             "extra_cameras": hub.ring.camera_list() if getattr(hub, "ring", None) else [],
+            # The order picked on the Live screen, doorbells included.
+            "camera_order": config.data.get("camera_order") or [],
             # Garden temperature (Sonoff sensors), shown on the phone's home screen widget.
             "climate": _climate_now(),
         }
@@ -481,7 +483,21 @@ def create_app(hub):
 
     @app.get("/api/cameras")
     def list_cameras():
-        return [camera_summary(c) for c in config.cameras]
+        return [camera_summary(c) for c in config.in_order(config.cameras, lambda c: c["id"])]
+
+    @app.put("/api/cameras/order")
+    async def put_camera_order(request: Request):
+        """Body: {"order": [camera ids, first one first]}. Ring doorbells' ids can be in it too."""
+        body = await request.json()
+        order = body.get("order") if isinstance(body, dict) else None
+        if not isinstance(order, list) or not all(isinstance(x, str) for x in order):
+            raise HTTPException(400, "Send the cameras' ids in order")
+        known = {c["id"] for c in config.cameras}
+        if getattr(hub, "ring", None):
+            known |= {c["id"] for c in hub.ring.camera_list()}
+        config.data["camera_order"] = [x for x in dict.fromkeys(order) if x in known]
+        config.save()
+        return {"order": config.data["camera_order"]}
 
     @app.post("/api/cameras/setup")
     async def setup_camera(request: Request):

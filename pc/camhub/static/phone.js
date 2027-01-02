@@ -5,7 +5,7 @@
   const ICON = (p) => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 
   // ---------- More ----------
-  // Phones show Home, Activity, People and More (mobile.js names them). More opens a sheet with the rest.
+  // Phones show Home, Today, Activity, People and More (mobile.js names them). More opens a sheet with the rest.
   const MORE = [
     {tab: 'smart', label: 'Smart alerts', text: 'Faces, cars, parcels and lines'},
     {tab: 'stats', label: 'Stats', text: 'Busiest times, visitors and reports'},

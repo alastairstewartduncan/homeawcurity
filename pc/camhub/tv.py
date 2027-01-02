@@ -221,8 +221,13 @@ class TV:
 
     # ---- streams ----------------------------------------------------------------------
 
+    def _cams(self):
+        cams = list(self.hub.cameras.values())
+        config = getattr(self.hub, "config", None)
+        return config.in_order(cams, lambda c: c.id) if config is not None else cams
+
     def sources(self):
-        cams = [{"id": c.id, "name": c.cfg.get("name") or c.id} for c in self.hub.cameras.values()]
+        cams = [{"id": c.id, "name": c.cfg.get("name") or c.id} for c in self._cams()]
         return ([{"id": "all", "name": "All cameras"}] if len(cams) > 1 else []) + cams
 
     def stream(self, source):
@@ -249,7 +254,7 @@ class TV:
         if source != "all":
             cam = self.hub.cameras.get(source)
             return place(frame_of(cam), WIDTH, HEIGHT, cam.cfg.get("name") if cam else source, False)
-        cams = list(self.hub.cameras.values())
+        cams = self._cams()
         out = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
         if not cams:
             return out

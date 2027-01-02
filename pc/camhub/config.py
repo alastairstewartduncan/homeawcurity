@@ -96,6 +96,15 @@ class Config:
                 return c
         return None
 
+    def in_order(self, items, key):
+        """Cameras in the order picked on the Live screen; any not in it follow, as they were.
+
+        Only for showing: the saved list of cameras keeps its own order, because "the first
+        camera" is the default for things like the weather and door photos.
+        """
+        place = {cam_id: i for i, cam_id in enumerate(self.data.get("camera_order") or [])}
+        return sorted(items, key=lambda c: place.get(key(c), len(place)))
+
     def save(self):
         with self._lock:
             tmp = self.path + ".tmp"

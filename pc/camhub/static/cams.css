@@ -1,0 +1,76 @@
+/* The Live tab: just the cameras, each with a drop-down of its controls and settings (cams.js). */
+.cam-drop { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px;
+  padding: 10px 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none;
+  color: var(--muted); font-weight: 600; font-size: 14px; }
+.cam-drop svg.i { width: 20px; height: 20px; transition: transform .2s; }
+.cam-drop[aria-expanded="true"] { color: var(--text); }
+.cam-drop[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+.cam-panel { border-top: 1px solid var(--line); }
+.grid-live { align-items: start; }
+
+.cam-quick { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; padding: 12px 14px 4px; }
+.cam-quick button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  min-height: 62px; padding: 8px 4px; border-radius: 14px; font-size: 12.5px; font-weight: 600; line-height: 1.15;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.cam-quick svg.i { width: 22px; height: 22px; color: var(--accent); }
+.cam-quick button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.cam-quick button[aria-pressed="true"] svg.i { color: inherit; }
+.cam-quick button.held { background: var(--rec); border-color: var(--rec); color: #fff; }
+.cam-quick button.held svg.i { color: inherit; }
+.cam-panel .tl { border-top: 0; }
+.cam-panel .cam-tools { border-top: 1px solid var(--line); }
+
+.cam-set { border-top: 1px solid var(--line); }
+.cam-set > summary { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 12px 14px; cursor: pointer;
+  font-weight: 600; list-style: none; }
+.cam-set > summary::-webkit-details-marker { display: none; }
+.cam-set > summary::after { content: ''; width: 8px; height: 8px; margin-left: auto; margin-right: 4px; flex: none;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; }
+.cam-set[open] > summary::after { transform: rotate(-135deg); }
+.cam-set .cs-body { padding: 0 14px 14px; }
+/* The card is already under its own heading here. */
+.cam-set .cs-body > .card { padding: 0; border: 0; border-radius: 0; box-shadow: none; background: none; }
+.cam-set .cs-body > .card > h2 { display: none; }
+.cam-set .cam-form { margin: 0; }
+.cam-more { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 10px 14px; border-top: 1px solid var(--line); }
+
+/* Changing the order */
+.cam-order { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; }
+.co-back { position: absolute; inset: 0; background: rgba(5, 8, 18, .6); }
+.co-panel { position: relative; width: min(420px, 100%); max-height: 85vh; overflow-y: auto; padding: 18px; border-radius: 20px;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 24px 60px -16px rgba(0,0,0,.6); }
+.co-panel h2 { margin: 0 0 4px; font-size: 18px; }
+.co-panel p { margin: 0 0 12px; }
+.co-panel ol { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.co-panel li { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-radius: 14px;
+  background: var(--panel-2); border: 1px solid var(--line); }
+.co-panel li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.co-panel li button { width: 46px; height: 46px; display: grid; place-items: center; padding: 0; }
+.co-panel li button:disabled { opacity: .3; }
+.co-done { width: 100%; min-height: 48px; }
+.cam-order-btn { margin: 0 0 12px; }
+
+/* How many things need checking, on the Today button */
+nav button[data-tab="today"] { position: relative; }
+nav button[data-tab="today"][data-count]::after { content: attr(data-count); position: absolute; top: 0; right: 0; min-width: 18px; height: 18px;
+  padding: 0 5px; border-radius: 99px; background: var(--warn); color: #0b1020; font-size: 11px; font-weight: 700; line-height: 18px;
+  text-align: center; box-sizing: border-box; }
+
+#tab-today .live-events .le-list { max-height: none; }
+
+@media (max-width: 760px) {
+  nav button[data-tab="today"][data-count]::after { top: 2px; right: calc(50% - 26px); }
+  /* The picture, with its drop-down joined on underneath. */
+  #tab-live #live { gap: 16px; }
+  #tab-live #live > .cam { margin: 0; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+  #live > .cam > .video-wrap { border-radius: 0; }
+  .cam-drop { border-top: 0; }
+  /* Only full screen stays on the picture; the rest is in the drop-down, or there while it's in use. */
+  #live > .cam:not(.panel-open) .overlay-tools > :not(.full):not([aria-pressed="true"]) { display: none; }
+  #live > .cam.panel-open .overlay-tools > :is(.snap, .talk, .listen) { display: none; }
+  .cam-panel .cam-tools { grid-template-columns: auto minmax(0, 1fr); }
+  .ring-tile .cam-tools { display: flex; }
+  .presence { max-width: 44vw; }
+  #tab-today .live-events { margin: 0; border: 1px solid var(--line); }
+  #tab-today > .home-status .hs-detail { white-space: normal; }
+}

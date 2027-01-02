@@ -69,7 +69,7 @@ function showTab(name) {
   });
   if (name !== 'live') $$('#live .cam').forEach(c => c.stopListening && c.stopListening());
   if (name === 'recordings') loadDays();
-  if (name === 'live') { loadGlance(); if (window.loadHome) window.loadHome(); }
+  if (name === 'live' || name === 'today') { loadGlance(); if (window.loadHome) window.loadHome(); }
   if (name === 'settings') loadSettings();
   if (name === 'ai' && window.loadAi) window.loadAi();
   if (name === 'smart' && window.loadSmart) window.loadSmart();
@@ -154,6 +154,7 @@ function buildLive() {
     setupTalk(el, c.id);
     setupPositions(el, c.id);
     wrap.appendChild(el);
+    if (window.setupCamPanel) window.setupCamPanel(el, c.id);
   }
   if (window.ringLiveTiles) window.ringLiveTiles(wrap);
   updateLive();
@@ -180,7 +181,9 @@ function updateLive() {
     $('.positions', el).classList.toggle('hidden', !c.ptz);
     if (c.ptz && el.renderPositions) el.renderPositions(c);
     if (window.tapoRow) window.tapoRow(el, c);
+    if (window.updateCamPanel) window.updateCamPanel(el, c);
   }
+  if (window.orderLive) window.orderLive();
 }
 
 function setupPtz(el, camId) {
@@ -686,7 +689,13 @@ $('#sel-delete').addEventListener('click', async () => {
   updateSelBar();
 });
 // Cameras plus Ring doorbells (which have recordings and alerts, but no live stream here).
-function allCams() { return status.cameras.concat(status.extra_cameras || []); }
+// In the order picked on the Live tab (cams.js).
+function allCams() { return sortCams(status.cameras.concat(status.extra_cameras || [])); }
+function sortCams(list) {
+  const order = status.camera_order || [];
+  const at = (c) => { const i = order.indexOf(c.id); return i < 0 ? order.length : i; };
+  return list.slice().sort((a, b) => at(a) - at(b));
+}
 function camName(id) { const c = allCams().find(x => x.id === id); return c ? c.name : id; }
 
 // A clip id is "<camera>_<YYYYMMDD>_<HHMMSS>": the camera and when it started.
@@ -996,6 +1005,8 @@ async function loadSettings() {
 }
 
 async function buildSettings() {
+  // The same cards can be open under a camera on the Live tab: only one copy at a time.
+  if (window.closeCamSettings) window.closeCamSettings();
   const groups = Object.fromEntries(SETTINGS_SECTIONS.map(([k]) => [k, []]));
   groups.cameras.push(await camerasCard());
   for (const c of status.cameras) {
@@ -1192,6 +1203,11 @@ async function camerasCard() {
       $('[name=password]', f).focus({preventScroll: true});
     }));
   }
+  if (allCams().length > 1 && window.openCamOrder) {
+    const o = document.createElement('button'); o.className = 'cam-order-btn'; o.textContent = 'Change camera order';
+    o.addEventListener('click', () => window.openCamOrder());
+    card.appendChild(o);
+  }
   for (const c of cams) card.appendChild(cameraForm(c));
   const add = document.createElement('button'); add.textContent = '+ Add a camera';
   add.addEventListener('click', () => { card.insertBefore(cameraForm(null), add); add.remove(); });
@@ -1232,7 +1248,7 @@ function cameraForm(c, found = null) {
       if (r.ok) {
         toast('Camera saved');
         await refreshStatus(); buildLive();
-        setTimeout(() => loadSettings(), 1500);
+        setTimeout(() => { if (!$('#tab-settings').classList.contains('hidden')) loadSettings(); }, 1500);
       }
     } catch (e) { log.textContent = e.message; }
     btn.disabled = false; btn.textContent = 'Find and save';
@@ -1254,7 +1270,8 @@ function cameraForm(c, found = null) {
   if (rm) rm.addEventListener('click', async () => {
     if (!confirm(`Remove ${c.name}? Its recordings are kept.`)) return;
     await api('/api/cameras/' + c.id, {method: 'DELETE'});
-    await refreshStatus(); buildLive(); loadSettings();
+    await refreshStatus(); buildLive();
+    if (!$('#tab-settings').classList.contains('hidden')) loadSettings();
   });
   return f;
 }
@@ -1501,7 +1518,7 @@ window.openTarget = function (target) {
   return true;
 };
 
-// ---------- today at a glance (top of the Live tab) ----------
+// ---------- today at a glance (top of the Today tab) ----------
 const GLANCE = [
   ['person', 'people', 'People', 'Recordings today with people in them',
     '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/>'],
@@ -1699,7 +1716,7 @@ function listen() {
   setInterval(() => { if (!document.hidden) refreshStatus(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) statusSoon(); });
   setInterval(() => { if (pcOffline) renderOffline(); }, 30000);
-  setInterval(() => { if (!$('#tab-live').classList.contains('hidden')) loadGlance(); }, 300000);
+  setInterval(() => { if (!$('#tab-today').classList.contains('hidden')) loadGlance(); }, 300000);
   const m = location.hash.match(/clip=([\w-]+)/);
   if (m) await goToClipFromLive(m[1]);
   else if (/tab=\w+/.test(location.hash)) openFromHash();

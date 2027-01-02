@@ -96,6 +96,8 @@
     fields.forEach(f => d.appendChild(f));
   }
 
+  window.tuckMotion = tuckMotion;
+
   // ---------- searching ----------
   function words(card) {
     if (!card.dataset.findWords) {

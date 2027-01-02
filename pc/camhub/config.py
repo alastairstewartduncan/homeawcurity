@@ -5,6 +5,8 @@ import os
 import secrets
 import threading
 
+from . import platforms
+
 DEFAULT_MOTION = {
     # 1 (least sensitive) to 10 (most sensitive): how different a pixel must be to count as moving.
     "sensitivity": 6,
@@ -30,7 +32,7 @@ DEFAULT_CONFIG = {
         "https_key": "",
     },
     "storage": {
-        "path": "C:/CameraRecordings",
+        "path": platforms.recordings_dir(),
         "retention_days": 30,
         "min_free_gb": 20,
     },
@@ -74,8 +76,12 @@ class Config:
         ids = [c["id"] for c in self.data["cameras"]]
         if len(ids) != len(set(ids)):
             raise ValueError("Each camera needs its own id in config.json")
-        if not self.data["server"]["secret"]:
+        # Settings brought over from the other system (Windows to Linux): its folders don't exist here.
+        self.moved = platforms.fix_paths(self.data)
+        new_secret = not self.data["server"]["secret"]
+        if new_secret:
             self.data["server"]["secret"] = secrets.token_hex(32)
+        if new_secret or self.moved:
             self.save()
 
     @property

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Room Climate
+Comment=Temperature and humidity in every room
+Exec=asd-home-security climate
+Icon=asd-room-climate
+Terminal=false
+Categories=Utility;
+

@@ -1,0 +1,29 @@
+[Unit]
+Description=A.S.D Home Security recorder
+Wants=network-online.target asd-home-security-awake.service
+After=network-online.target
+
+[Service]
+# Its own user, not root. /var/lib/homecamera holds the settings, including camera passwords.
+User=homecamera
+Group=homecamera
+SupplementaryGroups=dialout
+UMask=0077
+WorkingDirectory=/var/lib/homecamera
+RuntimeDirectory=asd-home-security
+ExecStart=/opt/asd-home-security/camhub --config /var/lib/homecamera/config.json run
+Restart=always
+RestartSec=5
+TimeoutStopSec=40
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+# The recorder's own log is in /var/lib/homecamera/logs.
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

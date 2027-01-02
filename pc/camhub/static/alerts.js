@@ -334,7 +334,7 @@ async function healthCard() {
         reconnects to it by itself too.</div></div>
     <div class="field"><label for="restart-alerts">The recorder or PC restarted</label>
       <input type="checkbox" id="restart-alerts" ${s.restart_alerts ? 'checked' : ''}>
-      <div class="hint">After a crash, power cut or Windows Update restart, with how long nothing was
+      <div class="hint">After a crash, power cut or automatic update restart, with how long nothing was
         recorded. Restarts you ask for (Restart shortcut, updates) don't count.</div></div>
     <div class="field"><label for="pc-alerts">The PC is overloaded, too hot or out of memory</label>
       <input type="checkbox" id="pc-alerts" ${s.pc_alerts ? 'checked' : ''}>

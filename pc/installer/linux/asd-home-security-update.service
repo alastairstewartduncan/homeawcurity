@@ -1,0 +1,11 @@
+[Unit]
+Description=Installs a downloaded A.S.D Home Security update
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/asd-home-security/update-helper
+# Whatever happened, make sure the cameras are being recorded again.
+ExecStopPost=/usr/bin/systemctl --no-block start asd-home-security.service
+TimeoutStartSec=1800

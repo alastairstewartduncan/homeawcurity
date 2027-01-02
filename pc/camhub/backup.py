@@ -52,7 +52,8 @@ def cloud_folders(users_root=None, drives=None):
     """
     found = []
     if users_root is None:
-        users_root = os.path.join(os.environ.get("SystemDrive", "C:") + os.sep, "Users")
+        users_root = (os.path.join(os.environ.get("SystemDrive", "C:") + os.sep, "Users")
+                      if os.name == "nt" else "/home")
     skip = {"public", "default", "default user", "all users"}
     try:
         users = sorted(os.listdir(users_root))
@@ -122,7 +123,8 @@ class Backup:
         if not folder:
             return "Choose a folder to back up to."
         if not os.path.isabs(folder):
-            return "Enter the full path of the folder, for example C:\\Users\\you\\OneDrive."
+            return ("Enter the full path of the folder, for example "
+                    + ("C:\\Users\\you\\OneDrive." if os.name == "nt" else "/mnt/backup."))
         if not os.path.isdir(folder):
             return ("That folder doesn't exist on this PC. If it's Google Drive, open Google Drive's "
                     "settings and choose \"Mirror files\" so it has a normal folder.")

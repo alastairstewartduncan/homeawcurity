@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl disable --quiet --now asd-home-security.service asd-home-security-update.path || true
+  systemctl stop asd-home-security-awake.service || true
+fi

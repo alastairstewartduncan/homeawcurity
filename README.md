@@ -99,6 +99,35 @@ PowerShell**. It installs Python and FFmpeg, asks for a password and the camera,
 `pc\scripts\restart.ps1`.
 </details>
 
+### Or on a Linux computer
+
+An older PC that can't run Windows 11 does well with **Linux Mint** (22 or newer; Ubuntu 24.04 or newer
+works too, all 64-bit).
+
+1. Download **HomeSecurity-Linux.deb** from **Releases**, open it and press **Install**. (Or in a
+   terminal: `sudo apt install ./HomeSecurity-Linux.deb`.)
+2. Open **A.S.D Home Security** from the menu and choose a password. This only works on the computer
+   itself, so nobody else on your network can choose one first.
+3. Moving from a Windows PC? Make a full backup there, turn that PC off, then restore the backup here.
+   Afterwards the password is the one from the old PC.
+4. In the phone app, use **Change PC address** on the sign-in page. `asd-home-security address` in a
+   terminal shows what to type. Reserve that address for the computer in your router.
+
+It starts by itself with the computer, keeps the computer from going to sleep, and updates itself.
+It runs as its own user (`homecamera`), not as root, and only a small update service may install
+programs, after checking the download against GitHub for itself.
+
+- Settings and logs: `/var/lib/homecamera`. Recordings: `/var/lib/homecamera-recordings`. To use another
+  folder, give it to the recorder first (`sudo chown homecamera /mnt/disk/cameras`), then change
+  `storage.path` in `config.json` and restart.
+- `asd-home-security` in a terminal also has `status`, `logs`, `restart` and `password`.
+- If the computer's firewall (`ufw`) is on, port 8080 is opened when installing. Open the
+  away-from-home and weather website ports yourself if you use them.
+- Uninstalling keeps your settings and recordings. To delete them too:
+  `sudo rm -r /var/lib/homecamera /var/lib/homecamera-recordings`.
+- There is no tray icon. Google Drive and OneDrive have no Linux app of their own, so the off-site
+  backup needs a folder that something else copies away, such as a network drive.
+
 ### Camera tips
 
 - In the Hiseeu app, give the camera a fixed IP address (or reserve one in your router) so the
@@ -107,6 +136,17 @@ PowerShell**. It installs Python and FFmpeg, asks for a password and the camera,
   your PC lacks the free **HEVC Video Extensions** (Microsoft Store). Alternatively set the camera
   to H.264 in its app.
 - Keep the camera's own SD card recording on. It's a second copy if the PC is ever off.
+
+### Back up everything, and move to another computer
+
+**Settings > Back up and restore** makes one encrypted file with all the settings, sign-ins, paired sensors,
+known faces and cars, and the whole history (temperatures, weather, noise, doors, visitors). Camera videos aren't
+in it. Choose a backup password, and where to save it (OneDrive, Google Drive, a USB drive or this computer); it's
+then made every night. Keep the password safe: without it the file can't be opened.
+
+To move or reinstall: install A.S.D Home Security, skip the camera, open **Settings > Back up and restore**, choose
+the backup and type its password. The app restarts as it was on the old computer, and you sign in with the old
+password. A backup made on Windows also works on Linux.
 
 ### Off-site backup (OneDrive or Google Drive)
 

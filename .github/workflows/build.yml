@@ -105,7 +105,7 @@ jobs:
           whatsnew=$(cd pc && python3 -m camhub.releasenotes markdown "$APP_VERSION" || true)
           [ -n "$whatsnew" ] && whatsnew="### What's new in $APP_VERSION"$'\n\n'"$whatsnew"$'\n\n'
           notes="Newest version: **$APP_VERSION**, built $(date -u '+%d %b %Y %H:%M UTC')."$'\n\n'"$whatsnew"
-          notes+=$'- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.\n- **HomeCamera.apk**: open on your Android phone.\n\nThe version in use is shown in A.S.D Home Security under Settings > About.'
+          notes+=$'- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.\n- **HomeSecurity-Linux.deb**: open on a Linux computer (Linux Mint 22 or Ubuntu 24.04, or newer).\n- **HomeCamera.apk**: open on your Android phone.\n\nThe version in use is shown in A.S.D Home Security under Settings > About.'
           gh release edit latest --title "A.S.D Home Security $APP_VERSION" --notes "$notes"
 
   windows-installer:
@@ -346,6 +346,34 @@ jobs:
           Get-Content "$env:ProgramData\HomeCamera\logs\camhub.log" -ErrorAction SilentlyContinue
           if (-not $ok -or $r.StatusCode -ne 200) { throw "installed A.S.D Home Security is not working" }
 
+          # Back up, change something, restore: the installed app restarts itself into the backup, and
+          # the sign-ins Windows locks to a PC come through it.
+          $h = @{ Authorization = "Bearer $(($r.Content | ConvertFrom-Json).token)" }
+          $api = "http://localhost:8080/api/fullbackup"
+          function Settle { foreach ($i in 1..60) { Start-Sleep 2; $d = Invoke-RestMethod $api -Headers $h; if (-not $d.busy) { if ($d.error) { throw "backup: $($d.error)" }; return $d } }; throw "the backup never finished" }
+          $data = "$env:ProgramData\HomeCamera"
+          New-Item -ItemType Directory -Force "$data\ring" | Out-Null
+          Set-Content "$data\ring\token.bin" ("PLAIN1:" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"refresh_token": "ci-ring"}'))) -NoNewline
+          Invoke-RestMethod $api -Method Put -Headers $h -ContentType application/json -Body '{"password": "ci-backup-123"}' | Out-Null
+          Invoke-RestMethod "$api/run" -Method Post -Headers $h | Out-Null
+          $d = Settle
+          Invoke-RestMethod http://localhost:8080/api/storage -Method Put -Headers $h -ContentType application/json -Body '{"retention_days": 7}' | Out-Null
+          Invoke-RestMethod "$api/check" -Method Post -Headers $h -ContentType application/json -Body (@{ id = $d.files[0].id; password = "ci-backup-123" } | ConvertTo-Json) | Out-Null
+          Settle | Out-Null
+          $go = Invoke-RestMethod "$api/restore" -Method Post -Headers $h -ContentType application/json -Body '{}'
+          if (-not $go.restarting) { Get-Content "$data\logs\camhub.log" -Tail 40; throw "the app couldn't restart itself for the restore" }
+          $back = $null
+          foreach ($i in 1..40) {
+            Start-Sleep 3
+            try { $back = (Invoke-RestMethod $api -Headers $h -TimeoutSec 5).restored; if ($back) { break } } catch {}
+          }
+          Get-Content "$data\logs\camhub.log" -Tail 15
+          if (-not $back.ok) { throw "the restore didn't work: $($back.error)" }
+          $days = (Invoke-RestMethod http://localhost:8080/api/status -Headers $h).retention_days
+          if ($days -ne 30) { throw "the restored settings aren't the backed up ones (keeps $days days)" }
+          if (-not (Get-Content "$data\ring\token.bin" -Raw).StartsWith("DPAPI1:")) { throw "the Ring sign-in wasn't locked to this PC again" }
+          Write-Host "Backup restored, and A.S.D Home Security restarted itself into it."
+
           # Automatic update: the same way camhub.exe starts an installer it downloaded
           # (a one-off task, so it survives camhub.exe being stopped), install over the top.
           python -c "import sys; sys.path.insert(0, '.'); from camhub.updater import launch_installer; launch_installer(sys.argv[1], sys.argv[2])" $setup "$PWD\update.log"
@@ -413,8 +441,104 @@ jobs:
           $env:PYTHONIOENCODING = "utf-8"
           $whatsnew = (python -m camhub.releasenotes markdown $env:APP_VERSION) -join "`n"
           if ($whatsnew) { $whatsnew = "### What's new in $env:APP_VERSION`n`n$whatsnew`n`n" }
-          $notes = "Newest version: **$env:APP_VERSION**, built $built.`n`n$whatsnew- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.`n- **HomeCamera.apk**: open on your Android phone.`n`nThe version in use is shown in A.S.D Home Security under Settings > About."
+          $notes = "Newest version: **$env:APP_VERSION**, built $built.`n`n$whatsnew- **HomeCameraSetup.exe**: run on the Windows PC. Installing over an older version keeps your settings and recordings.`n- **HomeSecurity-Linux.deb**: open on a Linux computer (Linux Mint 22 or Ubuntu 24.04, or newer).`n- **HomeCamera.apk**: open on your Android phone.`n`nThe version in use is shown in A.S.D Home Security under Settings > About."
           gh release edit latest --title "A.S.D Home Security $env:APP_VERSION" --notes $notes
+
+  # The Linux package: a .deb for Linux Mint 22 / Ubuntu 24.04 or newer, tried on a real (systemd) system.
+  linux-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: pc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+
+      - uses: actions/cache@v4
+        with:
+          path: pc/models
+          key: linux-models-v1
+      - name: Download the models (the same ones as the Windows build)
+        run: |
+          mkdir -p models/clip && cd models
+          get() { [ -s "$1" ] || curl -fsSL --retry 5 --retry-all-errors -o "$1" "$2"; }
+          zoo=https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models
+          ssd=https://raw.githubusercontent.com/chuanqi305/MobileNet-SSD/master
+          hf=https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main
+          get deploy.prototxt $ssd/deploy.prototxt
+          get mobilenet_iter_73000.caffemodel $ssd/mobilenet_iter_73000.caffemodel
+          get face_detection_yunet_2023mar.onnx $zoo/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          get face_recognition_sface_2021dec.onnx $zoo/face_recognition_sface/face_recognition_sface_2021dec.onnx
+          get person_reid_youtu_2021nov_int8bq.onnx $zoo/person_reid_youtureid/person_reid_youtu_2021nov_int8bq.onnx
+          get text_detection_en_ppocrv3_2023may.onnx $zoo/text_detection_ppocr/text_detection_en_ppocrv3_2023may.onnx
+          get text_recognition_CRNN_EN_2022oct_int8.onnx $zoo/text_recognition_crnn/text_recognition_CRNN_EN_2022oct_int8.onnx
+          get object_detection_yolox_2022nov.onnx $zoo/object_detection_yolox/object_detection_yolox_2022nov.onnx
+          get yolo-v9-t-640-license-plates-end2end.onnx https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx
+          get cct_s_v2_global.onnx https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/cct_s_v2_global.onnx
+          for f in onnx/vision_model_quantized.onnx onnx/text_model_quantized.onnx tokenizer.json; do get "clip/$(basename $f)" "$hf/$f"; done
+          if [ ! -s w600k_r50.onnx ]; then
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/buffalo_l.zip" https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip
+            unzip -q -j "$RUNNER_TEMP/buffalo_l.zip" '*w600k_r50.onnx' -d .
+          fi
+          echo "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43  w600k_r50.onnx" | sha256sum -c
+          ls -lR .
+
+      - name: Stamp the version
+        run: |
+          printf 'VERSION = "%s"\nCOMMIT = "%s"\nBUILT = "%s"\n' "$APP_VERSION" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > camhub/_build.py
+          python -m camhub.releasenotes check
+          python -m camhub.releasenotes stamp "$APP_VERSION"
+
+      - name: Build the package
+        run: |
+          pyinstaller --noconfirm --log-level WARN installer/camhub.spec
+          test "$(dist/camhub/camhub --version)" = "A.S.D Home Security $APP_VERSION"
+          installer/linux/build-deb.sh "$APP_VERSION" HomeSecurity-Linux.deb
+          ls -l HomeSecurity-Linux.deb
+
+      - name: Install it, and choose a password as a person would
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y ./HomeSecurity-Linux.deb
+          installer/linux/ci-check.sh first-run
+
+      - name: Check it shows a camera, finds its models and restarts quickly
+        run: installer/linux/ci-check.sh camera
+
+      - name: Check a backup made on Windows restores onto it
+        run: installer/linux/ci-check.sh restore
+
+      - name: Check it updates itself
+        run: PASSWORD=windows-password installer/linux/ci-check.sh update
+
+      - name: Check uninstalling keeps the settings
+        run: installer/linux/ci-check.sh remove
+
+      - name: Logs
+        if: failure()
+        run: |
+          sudo journalctl --no-pager -n 80 -u 'asd-home-security*' || true
+          sudo tail -n 120 /var/lib/homecamera/logs/camhub.log || true
+
+      - name: Publish the package to the "latest" release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "A.S.D Home Security (latest build)" --notes "Newest build."
+          # Never replace a newer published package with this older build.
+          pub=$(gh release download latest -p linux.json -O - 2>/dev/null | python3 -c 'import json,sys; print(int(json.load(sys.stdin)["version"].split(".")[-1]))' 2>/dev/null || echo 0)
+          if [ "${pub:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then echo "A newer package (build $pub) is already published."; exit 0; fi
+          gh release upload latest HomeSecurity-Linux.deb --clobber
+          printf '{"version": "%s", "sha256": "%s", "size": %s}' "$APP_VERSION" \
+            "$(sha256sum HomeSecurity-Linux.deb | cut -d' ' -f1)" "$(stat -c%s HomeSecurity-Linux.deb)" > linux.json
+          gh release upload latest linux.json --clobber
 
   # Release notes still saying "next" came out in this build: write its number into them on main,
   # so later builds keep showing the version each change first came out in.

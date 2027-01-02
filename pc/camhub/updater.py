@@ -2,11 +2,14 @@
 
 Every few hours the PC looks at the "latest" download page on GitHub. Each build puts two small
 files there next to the downloads: windows.json and android.json, holding the version number and
-a checksum of HomeCameraSetup.exe and HomeCamera.apk.
+a checksum of HomeCameraSetup.exe and HomeCamera.apk. On Linux the PC's pair is linux.json and
+HomeSecurity-Linux.deb.
 
 - PC: a newer HomeCameraSetup.exe is downloaded, checked against its checksum, and installed
   quietly (at night by default, and never while a camera is recording). Installing over the
   top keeps the settings and recordings, then starts A.S.D Home Security again.
+  On Linux the recorder isn't allowed to install programs. It leaves a request, and a small
+  system service (installer/linux/update-helper) checks the download for itself and installs it.
 - Phone: a newer HomeCamera.apk is downloaded and kept here. The phone app asks the PC for it
   (it already signs in to the PC), so only the PC needs to reach GitHub.
 
@@ -29,7 +32,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import __version__
+from . import __version__, platforms
 
 log = logging.getLogger("camhub.updater")
 
@@ -37,6 +40,12 @@ REPO = "alastairstewartduncan/homeawcurity"
 TAG = "latest"
 API = "https://api.github.com"
 TASK = "Home Camera Update"
+
+# The PC app's download on each system: (its details, the file).
+DOWNLOADS = {"windows": ("windows.json", "HomeCameraSetup.exe"),
+             "linux": ("linux.json", "HomeSecurity-Linux.deb")}
+# Left in the updates folder on Linux to ask for the downloaded update to be installed.
+REQUEST = "install-now"
 
 DEFAULT_UPDATES = {"auto_install": True, "token": "", "night_start": 2, "night_end": 5}
 
@@ -109,15 +118,18 @@ class Updater:
     RETRY_SECONDS = 24 * 3600    # after an install that didn't take, wait before trying again
 
     def __init__(self, config, data_dir, hub=None, current=None, get=http_get, can_install=None,
-                 launcher=None, clock=time.time, local_hour=None):
+                 launcher=None, clock=time.time, local_hour=None, system=None):
         self.config = config
         self.dir = os.path.join(data_dir, "updates")
         self.hub = hub
         self.current = current or __version__
         self.get = get
-        self.can_install = (sys.platform == "win32" and getattr(sys, "frozen", False)) \
+        # Run from source on Linux (development), it only says what's new, as it always has.
+        self.system = system or ("linux" if platforms.packaged_linux() else "windows")
+        self.manifest_name, self.installer_name = DOWNLOADS[self.system]
+        self.can_install = (platforms.packaged() and (sys.platform == "win32" or self.system == "linux")) \
             if can_install is None else can_install
-        self.launcher = launcher or launch_installer
+        self.launcher = launcher or (request_install if self.system == "linux" else launch_installer)
         self.clock = clock
         self.local_hour = local_hour or (lambda: time.localtime().tm_hour)
         cur = config.data.get("updates") or {}
@@ -162,7 +174,7 @@ class Updater:
         info = self._read_json(os.path.join(self.dir, "android.json"))
         if info and os.path.isfile(self.apk_path()):
             self.phone = info
-        info = self._read_json(os.path.join(self.dir, "windows.json"))
+        info = self._read_json(os.path.join(self.dir, self.manifest_name))
         if info and newer(info.get("version"), self.current) and os.path.isfile(self.exe_path()):
             self.pc = info
 
@@ -185,7 +197,7 @@ class Updater:
             json.dump(data, f)
 
     def exe_path(self):
-        return os.path.join(self.dir, "HomeCameraSetup.exe")
+        return os.path.join(self.dir, self.installer_name)
 
     def apk_path(self):
         return os.path.join(self.dir, "HomeCamera.apk")
@@ -220,7 +232,8 @@ class Updater:
             return {
                 "key_note": getattr(self, "_key_note", ""),
                 "last_failed": (f"Installing version {self.attempt['to']} didn't finish. It will be tried "
-                                "again tomorrow. Details are in the updates folder (install.log)."
+                                "again tomorrow. " + ("" if self.system == "linux" else
+                                 "Details are in the updates folder (install.log).")
                                 if stuck else ""),
                 "current": self.current,
                 "state": "checking" if self._busy else self.state["state"],
@@ -230,6 +243,7 @@ class Updater:
                 "pc_ready": self.pc["version"] if self.pc else None,
                 "phone_version": self.phone["version"] if self.phone else None,
                 "can_install": self.can_install,
+                "system": self.system,
                 "auto_install": s["auto_install"],
                 "night_start": s["night_start"],
                 "night_end": s["night_end"],
@@ -286,21 +300,21 @@ class Updater:
                     return None
                 return json.loads(self.get(a["url"], token, accept="application/octet-stream"))
 
-            win, android = manifest("windows.json"), manifest("android.json")
+            win, android = manifest(self.manifest_name), manifest("android.json")
             latest = (win or {}).get("version")
             msg = ""
             if win and newer(win.get("version"), self.current):
                 if not self.can_install:
-                    msg = f"Version {win['version']} is out. Install it by running the newest HomeCameraSetup.exe."
+                    msg = f"Version {win['version']} is out. Install it by running the newest {self.installer_name}."
                 elif not (self.pc and self.pc.get("version") == win["version"]):
-                    self._download(assets, "HomeCameraSetup.exe", win, self.exe_path())
-                    self._write_json("windows.json", win)
+                    self._download(assets, self.installer_name, win, self.exe_path())
+                    self._write_json(self.manifest_name, win)
                     self.pc = win
                 if self.pc:
                     msg = f"Version {win['version']} is downloaded and ready to install."
             else:
                 self.pc = None
-                for leftover in (self.exe_path(), os.path.join(self.dir, "windows.json")):
+                for leftover in (self.exe_path(), os.path.join(self.dir, self.manifest_name)):
                     if os.path.exists(leftover):
                         os.remove(leftover)
                 msg = "A.S.D Home Security is up to date." if win else "No PC update information on GitHub yet."
@@ -349,7 +363,7 @@ class Updater:
         """Starts the downloaded installer. A.S.D Home Security stops a moment later and comes back updated."""
         with self._lock:
             if not self.can_install:
-                raise RuntimeError("Updates can only install themselves on the Windows PC app.")
+                raise RuntimeError("Updates can only install themselves in the installed PC app.")
             if not self.pc or not os.path.isfile(self.exe_path()):
                 raise RuntimeError("There's no update downloaded to install.")
             version = self.pc["version"]
@@ -435,6 +449,14 @@ def launch_installer(exe, log_file):
                    check=True, capture_output=True, creationflags=flags, timeout=60)
     subprocess.run(["schtasks", "/Run", "/TN", TASK], check=True, capture_output=True,
                    creationflags=flags, timeout=60)
+
+
+def request_install(deb, log_file):
+    """Asks the update service to install the downloaded package (asd-home-security-update.path
+    watches for this file). It takes the version and checksum from GitHub itself, not from here."""
+    request = os.path.join(os.path.dirname(deb), REQUEST)
+    with open(request, "w", encoding="utf-8") as f:
+        f.write(os.path.basename(deb))
 
 
 def add_routes(app, hub):

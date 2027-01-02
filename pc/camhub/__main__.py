@@ -14,14 +14,16 @@ import os
 import re
 import sys
 
+from . import platforms
 from .config import Config
 from .discovery import find_streams
 
 FROZEN = getattr(sys, "frozen", False)  # running as the installed camhub.exe
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if FROZEN:
-    # Program Files is read-only for normal use, so settings and logs live in ProgramData.
-    DATA_DIR = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "HomeCamera")
+    # The program's own folder is read-only for normal use, so settings and logs live elsewhere
+    # (ProgramData on Windows, /var/lib on Linux).
+    DATA_DIR = platforms.data_dir()
     DEFAULT_CONFIG = os.path.join(DATA_DIR, "config.json")
 else:
     DEFAULT_CONFIG = os.path.join(HERE, "config.json")
@@ -35,6 +37,8 @@ def setup_logging(log_dir):
                                               backupCount=2, encoding="utf-8")
     fh.setFormatter(fmt)
     root = logging.getLogger()
+    if any(isinstance(h, logging.handlers.RotatingFileHandler) for h in root.handlers):
+        return
     root.setLevel(logging.INFO)
     root.addHandler(fh)
     if sys.stderr:
@@ -59,6 +63,9 @@ class Hub:
         self.events.enrich = self.presence.tag_event
         self.health = HealthMonitor(self)
         self.backup = Backup(config, self.storage, self.events)
+        # Settings and history in one encrypted file, to restore on any computer (fullbackup.py).
+        from .fullbackup import FullBackup
+        self.full_backup = FullBackup(self)
         # Older recordings are made smaller after a few days (shrink.py).
         from .shrink import Shrinker
         self.shrinker = Shrinker(config, self.storage, busy=self._clip_busy, hub=self)
@@ -229,6 +236,7 @@ class Hub:
         self.health.start()
         self.storage.start_cleanup_thread()
         self.backup.start()
+        self.full_backup.start()
         self.shrinker.start()
         self.agents.start()
         self.summaries.start()
@@ -289,6 +297,7 @@ class Hub:
 
     def stop(self):
         self.health.stop()
+        self.full_backup.stop()
         self.shrinker.stop()
         self.agents.stop()
         self.summaries.stop()
@@ -354,16 +363,49 @@ class Hub:
 
 def use_ffmpeg_from(config):
     path = config.data.get("ffmpeg_path")
-    if not path and FROZEN:
-        # The installer puts ffmpeg.exe next to camhub.exe.
+    if not path and FROZEN and os.name == "nt":
+        # The Windows installer puts ffmpeg.exe next to camhub.exe (Linux uses the system's).
         path = os.path.join(os.path.dirname(sys.executable), "ffmpeg.exe")
     if path:
         os.environ["CAMHUB_FFMPEG"] = path
 
 
+def prepare_linux(path):
+    """First start after installing the Linux package: there is no wizard, so make the settings file."""
+    import json
+
+    from .config import DEFAULT_CONFIG as BASE
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(BASE, f, indent=2)
+
+
+def share_port(port):
+    """Leaves the viewer's port where the menu entry can read it (the settings file is private)."""
+    folder = os.environ.get("RUNTIME_DIRECTORY")     # set by systemd
+    if not folder:
+        return
+    try:
+        name = os.path.join(folder, "port")
+        with open(name, "w") as f:
+            f.write(str(int(port)))
+        os.chmod(name, 0o644)
+    except (OSError, ValueError):
+        logging.getLogger("camhub").warning("Couldn't save the port for the menu entry")
+
+
 def cmd_run(args):
     import uvicorn
 
+    if platforms.packaged_linux():
+        prepare_linux(args.config)
+    # A backup waiting to be restored goes in now, before anything opens the files it replaces.
+    from .fullbackup import WORK, apply_pending
+    data_dir = os.path.dirname(os.path.abspath(args.config))
+    if os.path.exists(os.path.join(data_dir, WORK, "restore", "ready.json")):
+        setup_logging(os.path.join(data_dir, "logs"))
+        apply_pending(args.config)
     config = Config(args.config)
     use_ffmpeg_from(config)
     from .server import create_app
@@ -371,8 +413,14 @@ def cmd_run(args):
     for c in config.cameras:
         if not re.match(r"^[A-Za-z0-9-]+$", c["id"]):
             sys.exit(f"Camera id '{c['id']}' may only use letters, numbers and dashes.")
-    setup_logging(os.path.join(os.path.dirname(os.path.abspath(args.config)), "logs"))
+    setup_logging(os.path.join(data_dir, "logs"))
     log = logging.getLogger("camhub")
+    if platforms.packaged_linux():
+        share_port(config.server["port"])
+        if not config.server.get("password_hash"):
+            from .firstrun import wait_for_password
+            if not wait_for_password(config):
+                return
     if not config.server.get("password_hash"):
         sys.exit("No password set yet. Run:  python -m camhub set-password")
     hub = Hub(config)
@@ -384,7 +432,9 @@ def cmd_run(args):
         ssl = {"ssl_certfile": s["https_cert"], "ssl_keyfile": s["https_key"]}
     log.info("A.S.D Home Security running on %s://%s:%s", "https" if ssl else "http", s["host"], s["port"])
     server = uvicorn.Server(uvicorn.Config(app, host=s["host"], port=int(s["port"]), log_level="warning",
-                                           access_log=False, log_config=None, **ssl))
+                                           access_log=False, log_config=None,
+                                           # A live picture left open must not hold up stopping.
+                                           timeout_graceful_shutdown=5, **ssl))
 
     async def serve():
         # The away-access port runs in the same loop and can be switched on and off from Settings.
@@ -528,6 +578,8 @@ def cmd_setup(args):
 
 
 def main():
+    if platforms.packaged_linux():
+        platforms.use_system_libraries()
     p = argparse.ArgumentParser(prog="camhub")
     p.add_argument("--config", default=DEFAULT_CONFIG)
     from . import __version__

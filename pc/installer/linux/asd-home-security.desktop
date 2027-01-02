@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=A.S.D Home Security
+Comment=Live cameras and recordings
+Exec=asd-home-security open
+Icon=asd-home-security
+Terminal=false
+Categories=AudioVideo;Video;
+Actions=restart;
+
+[Desktop Action restart]
+Name=Restart the recorder
+Exec=asd-home-security restart

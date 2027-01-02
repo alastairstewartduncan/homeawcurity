@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  if ! getent passwd homecamera >/dev/null; then
+    adduser --system --group --home /var/lib/homecamera --no-create-home --quiet homecamera
+  fi
+  # The Zigbee stick is a serial port, which this group may use.
+  adduser --quiet homecamera dialout || true
+  for d in /var/lib/homecamera /var/lib/homecamera-recordings; do
+    [ -d "$d" ] || install -d -o homecamera -g homecamera -m 0750 "$d"
+  done
+  if [ -d /run/systemd/system ]; then
+    udevadm control --reload >/dev/null 2>&1 || true
+    udevadm trigger --subsystem-match=tty >/dev/null 2>&1 || true
+    systemctl daemon-reload
+    systemctl enable --quiet asd-home-security.service asd-home-security-update.path
+    systemctl start asd-home-security-update.path
+    systemctl restart asd-home-security.service
+  fi
+  # Most home computers have no firewall on. If this one does, let the phone and TV in.
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "^Status: active"; then
+    ufw allow 8080/tcp comment "A.S.D Home Security" >/dev/null || true
+  fi
+fi

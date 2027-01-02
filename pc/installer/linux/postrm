@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+# The settings and recordings are always kept, also on "purge": Linux Mint's menu purges when a
+# program is uninstalled there. The README says how to delete them.

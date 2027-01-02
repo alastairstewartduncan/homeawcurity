@@ -121,8 +121,9 @@ function buildLive() {
   $$('.cam', wrap).forEach(c => c.stopListening && c.stopListening());
   wrap.innerHTML = '';
   if (!status.cameras.length) {
-    wrap.innerHTML = '<div class="card empty">No camera is set up yet. <button class="primary" id="go-settings">Set up a camera</button></div>';
+    wrap.innerHTML = '<div class="card empty">No camera is set up yet. <button class="primary" id="go-settings">Set up a camera</button> <button id="go-restore">Restore a backup</button></div>';
     $('#go-settings').addEventListener('click', () => showTab('settings'));
+    $('#go-restore').addEventListener('click', () => { settingsSection = 'fullbackup'; showTab('settings'); });
   }
   for (const c of status.cameras) {
     const el = $('#cam-tpl').content.firstElementChild.cloneNode(true);
@@ -989,6 +990,7 @@ const SETTINGS_SECTIONS = [
   ['vehicles', 'Cars and vans', '<path d="M5 16V11.5L7 7h10l2 4.5V16M4 16h16v2.5H4zM5 11.5h14"/>'],
   ['smarthome', 'Smart home', '<path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/><path d="M10 19v-4h4v4"/>'],
   ['storage', 'Recordings and backup', '<ellipse cx="12" cy="6" rx="7.5" ry="2.5"/><path d="M4.5 6v12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5V6M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5"/>'],
+  ['fullbackup', 'Back up and restore', '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5"/><path d="M12 8v4.5l3 1.8"/>'],
   ['aiusage', 'AI usage and cost', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
   ['away', 'Away from home and TV', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>'],
   ['app', 'Updates and look', '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'],
@@ -1028,6 +1030,7 @@ async function buildSettings() {
   groups.storage.push(storageCard());
   try { groups.storage.push(await shrinkCard()); } catch (e) { /* older PC */ }
   if (window.backupCard) groups.storage.push(await backupCard());
+  if (window.fullBackupCards) { try { groups.fullbackup.push(...await window.fullBackupCards()); } catch (e) { /* older PC */ } }
   if (window.summaryCard) groups.storage.push(await window.summaryCard());
   if (window.timelapseCard) groups.storage.push(await window.timelapseCard());
   if (window.searchCard) groups.storage.push(await window.searchCard());
@@ -1175,7 +1178,7 @@ function aboutCard() {
       `, built ${esc(built.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23'}))}` : ''}.</p>
     ${phone ? `<p>Phone app: version ${esc(phone)}.</p>` : ''}
     <p class="muted">Each new download has a higher version number. Updates install by themselves (see
-      Updates above), or run the newest HomeCameraSetup.exe from the
+      Updates above), or run the newest installer from the
       <a href="https://github.com/alastairstewartduncan/homeawcurity/releases/tag/latest" target="_blank" rel="noopener">download page</a>.
       Your settings and recordings are kept.</p>
     ${v.commit ? `<p class="muted">Build ${esc(v.commit)}</p>` : ''}

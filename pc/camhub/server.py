@@ -10,7 +10,7 @@ import time
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from . import BUILT, COMMIT, __version__, auth, backup, fastweb, glance, perf
+from . import BUILT, COMMIT, __version__, auth, backup, fastweb, fullbackup, glance, perf
 
 log = logging.getLogger("camhub.server")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -623,6 +623,7 @@ def create_app(hub):
         return {"retention_days": days, "min_free_gb": free}
 
     backup.add_routes(app, hub)
+    fullbackup.add_routes(app, hub)
     if getattr(hub, "shrinker", None) is not None:
         from . import shrink
         shrink.add_routes(app, hub)

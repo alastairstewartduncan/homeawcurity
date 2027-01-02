@@ -137,6 +137,17 @@ programs, after checking the download against GitHub for itself.
   to H.264 in its app.
 - Keep the camera's own SD card recording on. It's a second copy if the PC is ever off.
 
+### Back up everything, and move to another computer
+
+**Settings > Back up and restore** makes one encrypted file with all the settings, sign-ins, paired sensors,
+known faces and cars, and the whole history (temperatures, weather, noise, doors, visitors). Camera videos aren't
+in it. Choose a backup password, and where to save it (OneDrive, Google Drive, a USB drive or this computer); it's
+then made every night. Keep the password safe: without it the file can't be opened.
+
+To move or reinstall: install A.S.D Home Security, skip the camera, open **Settings > Back up and restore**, choose
+the backup and type its password. The app restarts as it was on the old computer, and you sign in with the old
+password. A backup made on Windows also works on Linux.
+
 ### Off-site backup (OneDrive or Google Drive)
 
 So you keep the footage if the PC is stolen, open **Settings > Recordings and backup > Off-site backup**, tick

@@ -346,6 +346,34 @@ jobs:
           Get-Content "$env:ProgramData\HomeCamera\logs\camhub.log" -ErrorAction SilentlyContinue
           if (-not $ok -or $r.StatusCode -ne 200) { throw "installed A.S.D Home Security is not working" }
 
+          # Back up, change something, restore: the installed app restarts itself into the backup, and
+          # the sign-ins Windows locks to a PC come through it.
+          $h = @{ Authorization = "Bearer $(($r.Content | ConvertFrom-Json).token)" }
+          $api = "http://localhost:8080/api/fullbackup"
+          function Settle { foreach ($i in 1..60) { Start-Sleep 2; $d = Invoke-RestMethod $api -Headers $h; if (-not $d.busy) { if ($d.error) { throw "backup: $($d.error)" }; return $d } }; throw "the backup never finished" }
+          $data = "$env:ProgramData\HomeCamera"
+          New-Item -ItemType Directory -Force "$data\ring" | Out-Null
+          Set-Content "$data\ring\token.bin" ("PLAIN1:" + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"refresh_token": "ci-ring"}'))) -NoNewline
+          Invoke-RestMethod $api -Method Put -Headers $h -ContentType application/json -Body '{"password": "ci-backup-123"}' | Out-Null
+          Invoke-RestMethod "$api/run" -Method Post -Headers $h | Out-Null
+          $d = Settle
+          Invoke-RestMethod http://localhost:8080/api/storage -Method Put -Headers $h -ContentType application/json -Body '{"retention_days": 7}' | Out-Null
+          Invoke-RestMethod "$api/check" -Method Post -Headers $h -ContentType application/json -Body (@{ id = $d.files[0].id; password = "ci-backup-123" } | ConvertTo-Json) | Out-Null
+          Settle | Out-Null
+          $go = Invoke-RestMethod "$api/restore" -Method Post -Headers $h -ContentType application/json -Body '{}'
+          if (-not $go.restarting) { Get-Content "$data\logs\camhub.log" -Tail 40; throw "the app couldn't restart itself for the restore" }
+          $back = $null
+          foreach ($i in 1..40) {
+            Start-Sleep 3
+            try { $back = (Invoke-RestMethod $api -Headers $h -TimeoutSec 5).restored; if ($back) { break } } catch {}
+          }
+          Get-Content "$data\logs\camhub.log" -Tail 15
+          if (-not $back.ok) { throw "the restore didn't work: $($back.error)" }
+          $days = (Invoke-RestMethod http://localhost:8080/api/status -Headers $h).retention_days
+          if ($days -ne 30) { throw "the restored settings aren't the backed up ones (keeps $days days)" }
+          if (-not (Get-Content "$data\ring\token.bin" -Raw).StartsWith("DPAPI1:")) { throw "the Ring sign-in wasn't locked to this PC again" }
+          Write-Host "Backup restored, and A.S.D Home Security restarted itself into it."
+
           # Automatic update: the same way camhub.exe starts an installer it downloaded
           # (a one-off task, so it survives camhub.exe being stopped), install over the top.
           python -c "import sys; sys.path.insert(0, '.'); from camhub.updater import launch_installer; launch_installer(sys.argv[1], sys.argv[2])" $setup "$PWD\update.log"
@@ -483,8 +511,11 @@ jobs:
       - name: Check it shows a camera, finds its models and restarts quickly
         run: installer/linux/ci-check.sh camera
 
+      - name: Check a backup made on Windows restores onto it
+        run: installer/linux/ci-check.sh restore
+
       - name: Check it updates itself
-        run: installer/linux/ci-check.sh update
+        run: PASSWORD=windows-password installer/linux/ci-check.sh update
 
       - name: Check uninstalling keeps the settings
         run: installer/linux/ci-check.sh remove

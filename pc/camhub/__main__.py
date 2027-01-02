@@ -37,6 +37,8 @@ def setup_logging(log_dir):
                                               backupCount=2, encoding="utf-8")
     fh.setFormatter(fmt)
     root = logging.getLogger()
+    if any(isinstance(h, logging.handlers.RotatingFileHandler) for h in root.handlers):
+        return
     root.setLevel(logging.INFO)
     root.addHandler(fh)
     if sys.stderr:
@@ -61,6 +63,9 @@ class Hub:
         self.events.enrich = self.presence.tag_event
         self.health = HealthMonitor(self)
         self.backup = Backup(config, self.storage, self.events)
+        # Settings and history in one encrypted file, to restore on any computer (fullbackup.py).
+        from .fullbackup import FullBackup
+        self.full_backup = FullBackup(self)
         # Older recordings are made smaller after a few days (shrink.py).
         from .shrink import Shrinker
         self.shrinker = Shrinker(config, self.storage, busy=self._clip_busy, hub=self)
@@ -231,6 +236,7 @@ class Hub:
         self.health.start()
         self.storage.start_cleanup_thread()
         self.backup.start()
+        self.full_backup.start()
         self.shrinker.start()
         self.agents.start()
         self.summaries.start()
@@ -291,6 +297,7 @@ class Hub:
 
     def stop(self):
         self.health.stop()
+        self.full_backup.stop()
         self.shrinker.stop()
         self.agents.stop()
         self.summaries.stop()
@@ -393,6 +400,12 @@ def cmd_run(args):
 
     if platforms.packaged_linux():
         prepare_linux(args.config)
+    # A backup waiting to be restored goes in now, before anything opens the files it replaces.
+    from .fullbackup import WORK, apply_pending
+    data_dir = os.path.dirname(os.path.abspath(args.config))
+    if os.path.exists(os.path.join(data_dir, WORK, "restore", "ready.json")):
+        setup_logging(os.path.join(data_dir, "logs"))
+        apply_pending(args.config)
     config = Config(args.config)
     use_ffmpeg_from(config)
     from .server import create_app
@@ -400,7 +413,7 @@ def cmd_run(args):
     for c in config.cameras:
         if not re.match(r"^[A-Za-z0-9-]+$", c["id"]):
             sys.exit(f"Camera id '{c['id']}' may only use letters, numbers and dashes.")
-    setup_logging(os.path.join(os.path.dirname(os.path.abspath(args.config)), "logs"))
+    setup_logging(os.path.join(data_dir, "logs"))
     log = logging.getLogger("camhub")
     if platforms.packaged_linux():
         share_port(config.server["port"])

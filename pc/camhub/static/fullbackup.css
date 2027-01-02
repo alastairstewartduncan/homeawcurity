@@ -1,0 +1,14 @@
+/* Settings > Back up and restore (fullbackup.js) */
+.fb-text { grid-column: 1 / -1; width: 100%; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+.fb-intro { margin-top: 0; }
+.fb-list { margin: 0 0 12px; padding-left: 20px; }
+.fb-list li { margin: 4px 0; }
+.fb-files { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; }
+.fb-file { display: flex; align-items: center; gap: 8px; padding: 10px 12px; flex-wrap: wrap; }
+.fb-file + .fb-file { border-top: 1px solid var(--line); }
+.fb-file label { flex: 1; min-width: 180px; display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.fb-found { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 4px; }
+.fb-found h3 { font-size: 15px; margin: 12px 0 6px; }
+.fb-wait { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .7); }
+.fb-wait .card { max-width: 420px; }
+.fb-pick { grid-column: 1 / -1; max-width: 100%; }

@@ -2,7 +2,7 @@
 # Tries the installed Linux package on a real system (used by .github/workflows/build.yml, from pc/).
 set -euo pipefail
 WEB=http://localhost:8080
-PASSWORD=ci-password-123
+PASSWORD=${PASSWORD:-ci-password-123}
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
 field() { python3 -c "import json, sys; d = json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
@@ -60,6 +60,44 @@ camera() {
   [ $((SECONDS - t)) -lt 35 ] || fail "restarting takes too long"
 }
 
+restore() {
+  # A backup as made on a Windows PC: its folders, COM port and password, and some history.
+  local d; d=$(mktemp -d)
+  python - "$d" <<'EOF'
+import json, os, sqlite3, sys
+sys.path.insert(0, ".")
+from camhub import fullbackup as fb
+from camhub.auth import hash_password
+data = os.path.join(sys.argv[1], "HomeCamera")
+os.makedirs(os.path.join(data, "stats"))
+with open(os.path.join(data, "config.json"), "w") as f:
+    json.dump({"server": {"password_hash": hash_password("windows-password"), "secret": "x" * 64},
+               "storage": {"path": "D:/Cameras", "retention_days": 21}, "doors": {"enabled": True, "port": "COM4"},
+               "backup": {"enabled": True, "folder": "C:\\Users\\a\\OneDrive"}}, f)
+db = sqlite3.connect(os.path.join(data, "stats", "climate.db"))
+db.execute("CREATE TABLE marker (t INTEGER)")
+db.execute("INSERT INTO marker VALUES (42)")
+db.commit()
+db.close()
+salt = os.urandom(16)
+fb.write_backup(data, os.path.join(sys.argv[1], "pc.backup"), fb.derive_key("backup-password", salt), salt)
+EOF
+  api --data-binary "@$d/pc.backup" $WEB/api/fullbackup/upload
+  api -d '{"id": "upload", "password": "backup-password"}' $WEB/api/fullbackup/check
+  local i; for i in $(seq 30); do
+    if api -d '{}' $WEB/api/fullbackup/restore 2>/dev/null; then break; fi
+    sleep 1
+  done
+  PASSWORD=windows-password
+  wait_for 60 "can't sign in with the Windows password after the restore" login
+  local c; c=$(sudo cat /var/lib/homecamera/config.json)
+  [ "$(field 'd["storage"]["path"], d["storage"]["retention_days"], d["doors"]["port"], d["backup"]["folder"]' <<<"$c")" = \
+    "('/var/lib/homecamera-recordings', 21, 'auto', '')" ] || fail "the restored settings aren't right for Linux"
+  [ "$(sudo python3 -c 'import sqlite3; print(sqlite3.connect("/var/lib/homecamera/stats/climate.db").execute("SELECT t FROM marker").fetchone()[0])')" = 42 ] ||
+    fail "the history didn't come across"
+  systemctl is-active asd-home-security
+}
+
 update() {
   # The same package with a higher version, on a pretend download page.
   local d new; d=$(mktemp -d); new=${APP_VERSION%.*}.$((${APP_VERSION##*.} + 1))
@@ -89,4 +127,4 @@ remove() {
   sudo test -s /var/lib/homecamera/config.json || fail "the settings were deleted"
 }
 
-case "$1" in first-run) first_run ;; camera) camera ;; update) update ;; remove) remove ;; esac
+case "$1" in first-run) first_run ;; camera) camera ;; restore) restore ;; update) update ;; remove) remove ;; esac

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<script src="/static/locale.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0B1020">
+<title>A.S.D Home Security</title>
+<link rel="icon" href="/favicon.svg">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
+  .login { width: 100%; max-width: 380px; padding: 32px 28px 24px; text-align: center; }
+  .login .logo { width: 72px; height: 72px; display: block; margin: 0 auto 14px;
+    filter: drop-shadow(0 10px 24px rgba(59,130,246,.45)); }
+  .login h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: .05em; line-height: 1.1; }
+  .login .tag { font-size: 11px; font-weight: 600; letter-spacing: .3em; text-transform: uppercase; color: var(--accent-2); margin-bottom: 18px; }
+  .login input { width: 100%; padding: 13px 14px; margin: 18px 0 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--panel-2); }
+  .login button { width: 100%; padding: 13px; border-radius: 12px; font-size: 16px; }
+  .error { color: var(--rec); min-height: 22px; margin-top: 10px; }
+  #server { font-size: 13px; }
+</style>
+</head>
+<body>
+<form class="card login" id="f">
+  <img class="logo" src="/favicon.svg" alt="">
+  <h1>A.S.D</h1>
+  <div class="tag">Home Security</div>
+  <div id="here">
+  <div class="muted">Welcome. Choose a password. You'll use it on this computer and in the phone app.</div>
+  <input type="password" id="p" autocomplete="new-password" placeholder="Password (at least 8 characters)" aria-label="Password" minlength="8" autofocus required>
+  <input type="password" id="p2" autocomplete="new-password" placeholder="Type it again" aria-label="Type the password again" style="margin-top:0" required>
+  <button class="primary" type="submit">Save and start</button>
+  <div class="muted" style="margin-top:14px">Moving from another computer? Choose a password now, then restore your backup in Settings.</div>
+  </div>
+  <div id="away" class="muted hidden">A.S.D Home Security isn't set up yet. Open it on the computer it's installed on and choose a password there.</div>
+  <div class="error" id="e" role="alert"></div>
+</form>
+<script>
+const el = (id) => document.getElementById(id);
+fetch('/api/first-run').then((r) => r.json()).then((j) => {
+  el('here').classList.toggle('hidden', !j.here);
+  el('away').classList.toggle('hidden', j.here);
+}).catch(() => {});
+// The recorder takes a few seconds to start once it has a password.
+async function openWhenReady() {
+  for (let i = 0; i < 60; i++) {
+    await new Promise((done) => setTimeout(done, 1500));
+    try {
+      const r = await fetch('/api/first-run', {cache: 'no-store'});
+      if (r.status === 401 || r.status === 404) { location.href = '/login'; return; }
+    } catch (err) { /* not listening yet */ }
+  }
+  el('e').textContent = "It's taking longer than expected. Reload this page in a minute.";
+}
+el('f').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const e = el('e'), button = ev.target.querySelector('button');
+  if (el('p').value !== el('p2').value) { e.textContent = "The two passwords don't match."; return; }
+  e.textContent = '';
+  button.disabled = true;
+  try {
+    const r = await fetch('/api/first-run', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({password: el('p').value})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { e.textContent = j.error || "That didn't work. Try again."; button.disabled = false; return; }
+    button.textContent = 'Starting…';
+    openWhenReady();
+  } catch (err) { e.textContent = "That didn't work. Try again."; button.disabled = false; }
+});
+</script>
+</body>
+</html>

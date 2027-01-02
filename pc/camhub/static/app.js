@@ -1175,7 +1175,7 @@ function aboutCard() {
       `, built ${esc(built.toLocaleString([], {dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23'}))}` : ''}.</p>
     ${phone ? `<p>Phone app: version ${esc(phone)}.</p>` : ''}
     <p class="muted">Each new download has a higher version number. Updates install by themselves (see
-      Updates above), or run the newest HomeCameraSetup.exe from the
+      Updates above), or run the newest installer from the
       <a href="https://github.com/alastairstewartduncan/homeawcurity/releases/tag/latest" target="_blank" rel="noopener">download page</a>.
       Your settings and recordings are kept.</p>
     ${v.commit ? `<p class="muted">Build ${esc(v.commit)}</p>` : ''}

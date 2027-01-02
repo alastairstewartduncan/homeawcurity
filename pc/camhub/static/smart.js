@@ -193,7 +193,7 @@
       ${data.models && data.models.faces === 'ArcFace' ? `<p class="muted small" style="margin-top:0">Using the ArcFace face model,
         which knows faces that are small, side-on or in the dark. Dark pictures are brightened before faces and plates are read.</p>` : ''}
       ${data.faces_available ? '' : `<p class="warn-box">Face recognition isn't installed on this PC yet. Install the newest
-        HomeCameraSetup.exe and it will be added.</p>`}
+        version and it will be added.</p>`}
       <div class="smart-opts">
         <label class="check"><input type="checkbox" class="f-on" ${f.enabled ? 'checked' : ''}> Recognise faces (alert only for strangers)</label>
         <label class="check">If a face can't be seen
@@ -225,7 +225,7 @@
         clothes, so it learns by itself. When someone's back is to the camera and they match, there's no "person seen" alert.
         A clear face it doesn't know always counts as a stranger, whatever they're wearing. Needs face recognition on.</p>
       ${data.bodies_available ? '' : `<p class="warn-box">Body recognition isn't installed on this PC yet. Install the newest
-        HomeCameraSetup.exe and it will be added.</p>`}
+        version and it will be added.</p>`}
       <h3>People you know</h3>
       <div class="people"></div>
       <div class="smart-add">

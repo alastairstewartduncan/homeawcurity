@@ -1,0 +1,9 @@
+[Unit]
+Description=Keeps this computer awake while A.S.D Home Security is recording
+PartOf=asd-home-security.service
+After=systemd-logind.service
+
+[Service]
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle:handle-lid-switch --mode=block "--who=A.S.D Home Security" "--why=Recording cameras" /usr/bin/sleep infinity
+Restart=on-failure
+RestartSec=30

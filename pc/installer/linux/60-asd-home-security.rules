@@ -1,0 +1,4 @@
+# Sonoff Zigbee sticks (ZBDongle-E, ZBDongle-P and the MG21/MG24 ones): stop ModemManager treating
+# them as a mobile modem, which upsets them for the first half minute.
+ACTION!="remove", SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", ENV{ID_MM_DEVICE_IGNORE}="1"
+ACTION!="remove", SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ENV{ID_MM_DEVICE_IGNORE}="1"

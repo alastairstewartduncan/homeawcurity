@@ -40,7 +40,7 @@ import shutil
 import threading
 import time
 
-from . import pcstats
+from . import pcstats, platforms
 from . import tamper as tampermod
 
 log = logging.getLogger("camhub.health")
@@ -98,8 +98,11 @@ def restart_notice(prev, boot, now, version, planned):
         msg = (f"The PC was off or restarting from about {_clock_text(last)} for {_duration(off)}, so "
                f"nothing was recorded then. Recording is back on since {_clock_text(now)}. ")
         if not planned_stop:
-            msg += ("If you didn't restart it, it may have been a power cut or Windows Update. Turning off "
-                    "automatic restarts in Windows Update (active hours) avoids gaps at night.")
+            if os.name == "nt" or not platforms.packaged():
+                msg += ("If you didn't restart it, it may have been a power cut or Windows Update. Turning off "
+                        "automatic restarts in Windows Update (active hours) avoids gaps at night.")
+            else:
+                msg += "If you didn't restart it, it may have been a power cut."
         return title, msg.strip()
     if planned_stop:
         return None

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+# Before the program's files are replaced: a running copy must not read half of a new version.
+if [ "$1" = upgrade ] && [ -d /run/systemd/system ]; then
+  systemctl stop asd-home-security.service || true
+fi

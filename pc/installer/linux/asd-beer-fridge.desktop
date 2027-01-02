@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Beer Fridge
+Comment=The most sophisticated fridge in Lancashire
+Exec=asd-home-security fridge
+Icon=asd-beer-fridge
+Terminal=false
+Categories=Utility;
+

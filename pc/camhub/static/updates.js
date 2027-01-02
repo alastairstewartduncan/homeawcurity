@@ -58,7 +58,7 @@ function drawUpdates(card, s) {
         <select id="up-from">${hourOptions(s.night_start)}</select> and
         <select id="up-to">${hourOptions(s.night_end)}</select>, and never while a camera is recording.
         Recording pauses for about a minute while it installs.
-        ${s.can_install ? '' : '<br>Only the installed Windows app can update itself.'}</div></div>
+        ${s.can_install ? '' : '<br>Only the installed app can update itself.'}</div></div>
     <div class="field"><label for="up-key">GitHub key (only for a private project)</label>
       <input type="password" id="up-key" autocomplete="off" placeholder="${s.has_token ? 'Saved. Paste a new one to replace it.' : 'github_pat_…'}">
       <div class="hint">Not needed while the A.S.D Home Security project on GitHub is public. Only if it's made private again:

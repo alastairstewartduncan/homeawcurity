@@ -1,0 +1,35 @@
+#!/bin/sh
+# A.S.D Home Security: opens the viewer, and a few jobs for looking after the recorder.
+SERVICE=asd-home-security.service
+CONFIG=/var/lib/homecamera/config.json
+PORT=$(cat /run/asd-home-security/port 2>/dev/null)
+case "$PORT" in ''|*[!0-9]*) PORT=8080 ;; esac
+
+open_page() {
+  url="http://localhost:$PORT$1"
+  # Straight after switching on, the recorder may still be starting.
+  i=0
+  while [ $i -lt 20 ] && ! [ -e /run/asd-home-security/port ]; do sleep 1; i=$((i + 1)); done
+  # The usual browser. Firefox plays the cameras' H.265 recordings on Linux; Chrome often can't.
+  exec xdg-open "$url"
+}
+
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+case "${1:-open}" in
+  open) open_page / ;;
+  fridge) open_page /fridge ;;
+  climate) open_page /climate ;;
+  restart) exec systemctl restart "$SERVICE" ;;
+  status) exec systemctl status --no-pager "$SERVICE" ;;
+  logs) as_root tail -n 100 /var/lib/homecamera/logs/camhub.log ;;
+  password)
+    as_root runuser -u homecamera -- sh -c "umask 077; cd /var/lib/homecamera && exec /opt/asd-home-security/camhub --config $CONFIG set-password" &&
+      as_root systemctl restart "$SERVICE" && echo "Restarted with the new password." ;;
+  address)
+    for ip in $(hostname -I); do case "$ip" in *:*|172.17.*) ;; *) echo "http://$ip:$PORT" ;; esac; done ;;
+  *)
+    echo "Usage: asd-home-security [open|fridge|climate|address|status|restart|logs|password]"
+    echo "  address   what to type into the phone app to reach this computer"
+    exit 2 ;;
+esac

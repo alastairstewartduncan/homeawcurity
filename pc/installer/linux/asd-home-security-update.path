@@ -1,0 +1,8 @@
+[Unit]
+Description=Watches for an A.S.D Home Security update to install
+
+[Path]
+PathExists=/var/lib/homecamera/updates/install-now
+
+[Install]
+WantedBy=multi-user.target

@@ -311,8 +311,8 @@
           <select class="lg-days">${[7, 14, 30, 60, 90, 180, 365].map(d => `<option value="${d}">${d} days</option>`).join('')}</select></label>
       </div>
       ${lg.people && !smart.settings.faces.enabled ? '<p class="warn-box">People are only logged while "Recognise faces" is on in the Smart tab.</p>' : ''}
-      ${smart.faces_available ? '' : '<p class="warn-box">Face recognition isn\'t installed on this PC yet, so people can\'t be logged. Install the newest HomeCameraSetup.exe.</p>'}
-      ${lg.plates && !smart.plates_available ? '<p class="warn-box">Number plate reading isn\'t installed on this PC yet, so vehicles are logged without their plate. Install the newest HomeCameraSetup.exe.</p>' : ''}
+      ${smart.faces_available ? '' : '<p class="warn-box">Face recognition isn\'t installed on this PC yet, so people can\'t be logged. Install the newest version.</p>'}
+      ${lg.plates && !smart.plates_available ? '<p class="warn-box">Number plate reading isn\'t installed on this PC yet, so vehicles are logged without their plate. Install the newest version.</p>' : ''}
       ${noProperty.length ? `<p class="warn-box">Nothing is logged on ${esc(noProperty.join(', '))} until you draw your property for it
         (Smart tab, Our property). That keeps people in the street out of the log.</p>` : ''}
       <p class="muted small">UK GDPR: a camera that records beyond your boundary and logs who it sees makes you responsible for that

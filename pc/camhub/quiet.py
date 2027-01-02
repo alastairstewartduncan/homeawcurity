@@ -3,7 +3,7 @@
 Search indexing, captions, AI descriptions of recordings and shrinking old recordings can all
 be done a few minutes late without anyone noticing. Watching the cameras can't. So:
 
-- background_thread() marks the thread it's called from as below-normal priority on Windows,
+- background_thread() marks the thread it's called from as below-normal priority,
   so when the processor is short, Windows gives it to the recorder and the viewer first.
 - wait_until_quiet() holds a job back while the PC has been busy (processor at BUSY_PERCENT or
   more over the last half minute, from the Server tab's readings), for at most MAX_WAIT
@@ -11,6 +11,7 @@ be done a few minutes late without anyone noticing. Watching the cameras can't. 
 """
 import logging
 import os
+import threading
 import time
 
 log = logging.getLogger("camhub.quiet")
@@ -25,9 +26,14 @@ _told = {}
 
 
 def background_thread():
-    """Lowers the calling thread's priority (Windows only; elsewhere does nothing)."""
+    """Lowers the calling thread's priority."""
     if os.name != "nt":
-        return False
+        try:
+            # On Linux this is for one thread, and ffmpeg started from it gets the same.
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+            return True
+        except (AttributeError, OSError):
+            return False
     try:
         import ctypes
         k32 = ctypes.windll.kernel32

@@ -1,0 +1,9 @@
+{
+  "pr": 130,
+  "version": "next",
+  "date": "2027-01-02",
+  "kind": "new",
+  "title": "Runs on Linux",
+  "text": "A.S.D Home Security can now be installed on a Linux computer, such as an older PC running Linux Mint. It starts with the computer, updates itself, and takes a full backup made on Windows.",
+  "where": "HomeSecurity-Linux.deb on the download page"
+}

@@ -26,8 +26,10 @@
   bar.className = 'toolbar live-bar';
   bar.innerHTML = `<div class="seg view-seg" title="How to show the cameras">
       <button data-v="each">Each camera</button><button data-v="grid">Grid</button></div>
+    <button class="live-order ghost">Change camera order</button>
     <button class="tvmode-btn ghost" title="Every camera full screen, with a clock: for a spare screen or TV (Esc to leave)">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>TV mode</span></button>`;
+  q('.live-order', bar).addEventListener('click', () => window.openCamOrder());
   bar.classList.add('hidden');   // shown once there's a camera
   live.before(bar);
   // Watch on TV sits in the top bar, so it doesn't take a row of its own above the picture.
@@ -76,8 +78,8 @@
 
   // Live cameras, then Ring doorbells (their latest picture live, and their recordings to play back).
   const liveCams = () => (typeof status === 'object' && status && status.cameras) || [];
-  const cams = () => liveCams().concat(((typeof status === 'object' && status && status.extra_cameras) || [])
-    .filter(c => c.ring).map(c => ({...c, ring: true, online: true})));
+  const cams = () => sortCams(liveCams().concat(((typeof status === 'object' && status && status.extra_cameras) || [])
+    .filter(c => c.ring).map(c => ({...c, ring: true, online: true}))));
   const colorOf = (id) => COLORS[Math.max(0, cams().findIndex(c => c.id === id)) % COLORS.length];
   const liveTabOpen = () => !tab.classList.contains('hidden');
 
@@ -92,7 +94,7 @@
     if (grid) {
       // Stop the single-camera pictures and recordings so the grid has the bandwidth.
       qa('#live .cam').forEach(c => c.stopListening && c.stopListening());
-      qa('#live img').forEach(img => img.removeAttribute('src'));
+      qa('#live .video-wrap img').forEach(img => img.removeAttribute('src'));
       qa('#live video').forEach(v => v.pause());
       build();
       load();
@@ -522,7 +524,7 @@
       qa('.gv-tile video', tiles).forEach(v => v.pause());
       // showTab() restarts the single-camera pictures; keep them off while the grid is showing.
     } else {
-      qa('#live img').forEach(img => img.removeAttribute('src'));
+      qa('#live .video-wrap img').forEach(img => img.removeAttribute('src'));
       if (s.head == null) showLive(); else sync(true);
     }
   }).observe(tab, {attributes: true, attributeFilter: ['class']});
@@ -542,6 +544,7 @@
     const many = cams().length > 1;
     bar.classList.toggle('hidden', !cams().length);
     q('.view-seg', bar).classList.toggle('hidden', !many);
+    q('.live-order', bar).classList.toggle('hidden', !many);
     if (!many && s.on && !s.tv) setMode(false);
     else if (many && !s.on && store('homecamera.view') === 'grid' && !s.tried) { s.tried = true; setMode(true); }
     if (s.on) updateTiles();
@@ -549,6 +552,7 @@
   const prev = window.onAlertStatus;
   window.onAlertStatus = (st) => { if (prev) prev(st); onStatus(); };
   window.gridActive = () => s.on;
+  window.refreshGrid = () => { if (s.on) build(); };
 
   // ---------- TV mode: every camera filling the screen, with a clock and the home status ----------
   const tvTop = q('.tv-top', view);

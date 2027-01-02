@@ -1,6 +1,7 @@
 'use strict';
-// The home screen (top of the Live tab): one clear status, "All quiet" or "2 things to check"
-// with what they are, and today's events beside (PC) or under (phone) the live picture.
+// The Today tab: one clear status, "All quiet" or "2 things to check"
+// with what they are, and today's events underneath. The Live tab only shows the cameras, so the
+// number of things to check is a badge on the Today button.
 // The colours of the kinds (person, car, parcel, animal, door, movement) match the timeline.
 (function () {
   const KINDS = {
@@ -25,7 +26,9 @@
   const tm = (iso) => String(iso || '').slice(11, 16);
   const camLabel = (id) => (id && typeof camName === 'function' ? camName(id) : '');
 
-  const tab = document.getElementById('tab-live');
+  const tab = document.getElementById('tab-today');
+  const liveTab = document.getElementById('tab-live');
+  const showing = () => !tab.classList.contains('hidden') || !liveTab.classList.contains('hidden');
   const box = document.createElement('div');
   box.id = 'home-status';
   box.className = 'home-status card hidden';
@@ -41,8 +44,7 @@
       </div>
     </div>
     <ul class="hs-checks"></ul>`;
-  const layout = tab.querySelector('.live-layout');
-  tab.insertBefore(box, tab.querySelector('#glance') || layout);
+  tab.prepend(box);
   // Today's counts (people, cars, parcels, animals) sit along the bottom of the status card.
   const glance = document.getElementById('glance');
   if (glance) box.appendChild(glance);
@@ -80,11 +82,11 @@
       : '<svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>';
     $('.hs-head', box).textContent = H.headline;
     $('.hs-detail', box).textContent = H.detail + (H.away && !check ? ' Everyone is out, alerts are on.' : '');
+    drawBadge(check ? (H.checks || []).length : 0);
     drawClimate();
     const list = $('.hs-checks', box);
     const checks = H.checks || [];
-    // On phones the list starts folded so the live picture stays the main thing; tap the arrow to open it.
-    if (open === null) open = !window.matchMedia('(max-width: 760px)').matches;
+    if (open === null) open = true;
     const more = $('.hs-more', box);
     more.classList.toggle('hidden', !checks.length);
     more.setAttribute('aria-expanded', String(open));
@@ -119,6 +121,12 @@
         });
       }
     }
+  }
+
+  function drawBadge(n) {
+    const b = document.querySelector('nav button[data-tab="today"]'); if (!b) return;
+    if (n) b.dataset.count = n > 9 ? '9+' : n; else delete b.dataset.count;
+    b.setAttribute('aria-label', n ? `Today, ${n} ${n === 1 ? 'thing' : 'things'} to check` : 'Today');
   }
 
   // ---------- garden temperature (Sonoff sensors), tap for the graphs on Stats ----------
@@ -178,7 +186,7 @@
   $('.hs-seen', box).addEventListener('click', () => seen(null));
   $('.hs-more', box).addEventListener('click', () => { open = !open; draw(); });
 
-  // ---------- today's events (beside or under the picture) ----------
+  // ---------- today's events ----------
   function drawEvents() {
     const panel = document.getElementById('live-events');
     if (!panel) return;
@@ -218,7 +226,7 @@
     if (prevEvent) prevEvent(ev);
     if (ev && ev.type !== 'heartbeat') soon();
   };
-  setInterval(() => { if (!tab.classList.contains('hidden') && !document.hidden) load(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !tab.classList.contains('hidden')) load(); });
+  setInterval(() => { if (showing() && !document.hidden) load(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && showing()) load(); });
   load();
 })();

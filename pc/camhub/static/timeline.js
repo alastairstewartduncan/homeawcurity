@@ -63,7 +63,11 @@
       </div>
       <div class="tl-ticks"></div>
       <div class="tl-legend" role="group" aria-label="Jump to the latest of each kind"></div>`;
-    player.after(box);
+    // The day's timeline is in the camera's drop-down (cams.js), when it has one.
+    const panel = q('.cam-panel', el);
+    if (panel) q('.tapo-row', panel).after(box); else player.after(box);
+    el.redrawTimeline = () => render(s);
+    el.timelineLive = () => { if (s.playing) goLive(s); };
 
     const s = {
       camId, el, wrap, player, box, video: q('video', player), bar: q('.tl-bar', box),

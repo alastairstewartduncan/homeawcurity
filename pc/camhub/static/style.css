@@ -417,13 +417,13 @@ nav button span { white-space: nowrap; }
 nav { align-self: center; }
 .tv-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; }
 .tv-btn svg { width: 18px; height: 18px; }
-@media (min-width: 761px) and (max-width: 1540px) {
+@media (min-width: 761px) and (max-width: 1640px) {
   header { gap: 12px; padding-left: 14px; padding-right: 14px; }
   .brand-text small { display: none; }
   nav button { padding: 8px 10px; gap: 6px; }
   #logout span, .tv-btn span, .ask-btn span { display: none; }
 }
-@media (min-width: 761px) and (max-width: 1300px) {
+@media (min-width: 761px) and (max-width: 1540px) {
   /* Narrow PC windows: icons only, except the open tab. */
   nav button:not(.active) span { display: none; }
   .brand-text { display: none; }
@@ -432,12 +432,6 @@ nav { align-self: center; }
 /* ---- Live: tools float over the picture ---- */
 .live-layout { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
 .live-layout > * { min-width: 0; }
-@media (min-width: 1200px) {
-  .live-layout { grid-template-columns: minmax(0, 1fr) 300px; }
-  .live-layout > :not(.live-events) { grid-column: 1; }
-  .live-layout > .live-events { grid-column: 2; grid-row: 1 / span 9; position: sticky;
-    top: calc(var(--header-h) + 20px); max-height: calc(100vh - var(--header-h) - 40px); overflow: auto; }
-}
 .live-bar { margin-bottom: 0; }
 .video-wrap { max-height: calc(100vh - 230px); }
 .overlay-tools { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 3;
@@ -556,8 +550,6 @@ h2.has-help { display: flex; align-items: center; gap: 6px; }
 .card .muted, .hint { line-height: 1.45; }
 
 @media (max-width: 760px) {
-  /* Live on phones: the picture with its tools on top; turning by swiping, so no arrow pad. */
-  .cam-tools { display: none !important; }
   #live .cam .cam-head { padding: 10px 14px; }
   .overlay-tools { bottom: 8px; gap: 2px; padding: 4px; }
   .overlay-tools button { width: 38px; height: 38px; }

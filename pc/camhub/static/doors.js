@@ -70,7 +70,7 @@
       <span class="small ${low ? 'warn-text' : 'muted'}">${s.battery}%</span>`;
   }
 
-  // ---------- the strips on the Live tab ----------
+  // ---------- the strips on the Today tab ----------
   function roomStrip() {
     let el = $('#rooms-strip');
     const list = rooms().filter(s => s.room && s.room.temperature != null);
@@ -79,7 +79,7 @@
       el = h('<button class="doors-strip rooms-strip" id="rooms-strip" type="button"></button>');
       el.addEventListener('click', () => showTab('doors'));
       const after = $('#doors-strip') || $('#glance');
-      if (after) after.before(el); else $('#tab-live').prepend(el);
+      if (after) after.before(el); else $('#tab-today').prepend(el);
     }
     el.innerHTML = `${icon('room')}<span class="rs-list">${list.map(s => `<span class="rs-room ${s.room.stale ? 'old' : ''}">
       <span class="muted">${esc(s.name)}</span> <b>${deg(s.room.temperature)}</b></span>`).join('')}</span>
@@ -94,7 +94,7 @@
 
   function doorStrip() {
     let el = $('#doors-strip');
-    const live = $('#tab-live');
+    const live = $('#tab-today');
     if (!live) return;
     const sensors = D ? D.sensors.filter(s => ['door', 'window', 'gate'].includes(s.role)) : [];
     if (!D || !D.settings.enabled || !sensors.length) { if (el) el.remove(); return; }

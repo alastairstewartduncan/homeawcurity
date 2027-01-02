@@ -167,30 +167,43 @@
   async function drawTiles(wrap) {
     let r;
     try { r = await api('/api/ring'); } catch (e) { return; }
-    $$('.ring-tile', wrap).forEach(t => t.remove());
     R = R && card && card.isConnected ? R : r;
-    if (!r.signed_in || !r.settings.enabled) return;
-    for (const d of r.devices.filter(x => x.use)) {
+    const use = r.signed_in && r.settings.enabled ? r.devices.filter(x => x.use) : [];
+    $$('.ring-tile', wrap).forEach(t => { if (!use.some(d => String(d.id) === t.dataset.ring)) t.remove(); });
+    for (const d of use) {
       const last = r.recent.find(e => e.camera === d.camera);
       const pic = fresh[d.id] || (last && last.picture);
-      const el = document.createElement('div'); el.className = 'cam ring-tile'; el.dataset.ring = d.id;
-      el.innerHTML = `<div class="cam-head"><span class="name">${esc(d.name)}</span><span class="pill">Ring</span></div>
-        <div class="video-wrap ring-pic">${pic ? `<img alt="Latest picture from ${esc(d.name)}" src="${esc(pic)}" data-src="${esc(pic)}">`
-          : '<div class="msg">No picture yet</div>'}</div>
-        <div class="cam-tools"><button class="ring-new">New picture</button>
-          <span class="muted small">${last ? esc(last.title) + ' · ' + esc(when(last.time)) : 'No presses yet'}</span>
-          <span class="muted small" style="flex-basis:100%">Ring's live video only plays in the Ring app; this shows its pictures.</span></div>`;
-      $('.ring-new', el).addEventListener('click', async (ev) => {
-        const b = ev.currentTarget; b.disabled = true; b.textContent = 'Asking the doorbell…';
-        try {
-          const res = await api(`/api/ring/devices/${d.id}/picture`, {method: 'POST'});
-          if (res.ok) { fresh[d.id] = res.picture; drawTiles(wrap); return; }
-          toast(res.message);
-        } catch (e) { toast(e.message); }
-        b.disabled = false; b.textContent = 'New picture';
-      });
-      wrap.appendChild(el);
+      let el = $$('.ring-tile', wrap).find(t => t.dataset.ring === String(d.id));
+      const made = !el;
+      if (made) {
+        el = document.createElement('div'); el.className = 'cam ring-tile'; el.dataset.ring = d.id; el.dataset.key = d.camera;
+        el.innerHTML = `<div class="cam-head"><span class="name"></span><span class="pill">Ring</span></div>
+          <div class="video-wrap ring-pic"></div>
+          <button class="cam-drop" type="button" aria-expanded="false"><span>Controls and settings</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="cam-panel hidden"><div class="cam-tools"><button class="ring-new">New picture</button>
+            <span class="muted small ring-last"></span>
+            <span class="muted small" style="flex-basis:100%">Ring's live video only plays in the Ring app; this shows its pictures.</span></div></div>`;
+        $('.ring-new', el).addEventListener('click', async (ev) => {
+          const b = ev.currentTarget; b.disabled = true; b.textContent = 'Asking the doorbell…';
+          try {
+            const res = await api(`/api/ring/devices/${d.id}/picture`, {method: 'POST'});
+            if (res.ok) { fresh[d.id] = res.picture; await drawTiles(wrap); } else toast(res.message);
+          } catch (e) { toast(e.message); }
+          b.disabled = false; b.textContent = 'New picture';
+        });
+        wrap.appendChild(el);
+        if (window.setupCamPanel) window.setupCamPanel(el, d.camera, true);
+      }
+      $('.name', el).textContent = d.name;
+      $('.ring-last', el).textContent = last ? `${last.title} · ${when(last.time)}` : 'No presses yet';
+      const box = $('.ring-pic', el);
+      if (made || box.dataset.pic !== (pic || '')) {
+        box.dataset.pic = pic || '';
+        box.innerHTML = pic ? `<img alt="Latest picture from ${esc(d.name)}" src="${esc(pic)}" data-src="${esc(pic)}">`
+          : '<div class="msg">No picture yet</div>';
+      }
     }
+    if (window.orderLive) window.orderLive();
     // With a doorbell to show, the "no camera yet" note isn't needed on the Live tab.
     const empty = $(':scope > .empty', wrap);
     if (empty) empty.classList.toggle('hidden', !!$('.ring-tile', wrap));

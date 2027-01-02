@@ -55,6 +55,7 @@ Source: "ffmpeg\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "ffmpeg\ffprobe.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "register-task.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "restart.cmd"; DestDir: "{app}"; Flags: ignoreversion
+Source: "restart-quiet.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "find-camera.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "change-password.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "homecamera.ico"; DestDir: "{app}"; Flags: ignoreversion
@@ -92,6 +93,7 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM camhub.exe"; Flags: runhi
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM camtray.exe"; Flags: runhidden; RunOnceId: "KillTray"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Home Camera Tray"""; Flags: runhidden; RunOnceId: "DeleteTrayTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Home Camera"""; Flags: runhidden; RunOnceId: "DeleteTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Home Camera Restart"""; Flags: runhidden; RunOnceId: "DeleteRestartTask"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Home Camera"""; Flags: runhidden; RunOnceId: "Firewall"
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Home Camera away access"""; Flags: runhidden; RunOnceId: "FirewallAway"
 
